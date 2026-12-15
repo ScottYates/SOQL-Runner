@@ -896,6 +896,16 @@ class SaveAndLoadTest(HistoryTestCase):
 
         self.assertEqual(reloaded.queries("a@b.com"), ["two", "three"])
 
+    def test_a_limit_of_zero_keeps_nothing_when_loading(self):
+        store = history.History(self.path, limit=10)
+        store.add("a@b.com", "SELECT 1")
+        store.save()
+
+        reloaded = history.History(self.path, limit=0)
+        reloaded.load()
+
+        self.assertEqual(reloaded.queries("a@b.com"), [])
+
     def test_a_missing_file_loads_as_empty(self):
         store = history.History(self.tmp / "nothing.ini", limit=10)
 
@@ -1037,7 +1047,7 @@ class History:
         for section in parser.sections():
             keys = sorted(parser.options(section), key=_sort_key)
             queries = [decode_query(parser.get(section, key)) for key in keys]
-            if 0 < self.limit < len(queries):
+            if len(queries) > self.limit:
                 queries = queries[len(queries) - self.limit :]
             self._data[section] = queries
 
@@ -1079,13 +1089,13 @@ class History:
 
 Run: `python -m unittest discover -s tests -t . -v -p "test_history.py"`
 
-Expected: PASS, 17 tests, `OK`
+Expected: PASS, 18 tests, `OK`
 
 - [ ] **Step 5: Run the whole suite**
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 50 tests, `OK`
+Expected: 51 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1372,7 +1382,7 @@ Expected: PASS, 8 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 58 tests, `OK`
+Expected: 59 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1739,7 +1749,7 @@ Expected: PASS, 9 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 67 tests, `OK`
+Expected: 68 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2225,7 +2235,7 @@ Expected: PASS, 2 tests, `OK`. If it reports a skip with "no display available",
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 69 tests, `OK`
+Expected: 70 tests, `OK`
 
 - [ ] **Step 7: Commit**
 
@@ -2450,7 +2460,7 @@ Expected: PASS, 5 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 74 tests, `OK`
+Expected: 75 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2685,7 +2695,7 @@ Everything lives in the project folder. Nothing is written to `%TEMP%`.
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 76 tests, `OK`
+Expected: 77 tests, `OK`
 
 - [ ] **Step 7: Start the tool and check it by hand**
 
