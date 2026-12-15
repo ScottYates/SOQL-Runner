@@ -192,6 +192,29 @@ class LoadSettingsTest(SettingsTestCase):
         with self.assertRaises(settings.ConfigError):
             settings.load_settings(config)
 
+    def test_an_absolute_script_path_is_kept(self):
+        absolute = (self.tmp / "export.py").resolve()
+        config = self.write_config(f"[script:export]\npath = {absolute}\n")
+
+        result = settings.load_settings(config)
+
+        self.assertEqual(result.scripts[0].resolved_path, absolute)
+
+    def test_a_negative_history_limit_raises(self):
+        config = self.write_config("[settings]\nhistory_limit = -1\n")
+
+        with self.assertRaises(settings.ConfigError):
+            settings.load_settings(config)
+
+    def test_the_error_carries_the_path_and_the_message(self):
+        config = self.tmp / "missing.ini"
+
+        with self.assertRaises(settings.ConfigError) as caught:
+            settings.load_settings(config)
+
+        self.assertEqual(caught.exception.path, config)
+        self.assertEqual(caught.exception.message, "file not found")
+
     def test_a_history_limit_that_is_not_a_number_raises(self):
         config = self.write_config("[settings]\nhistory_limit = lots\n")
 
@@ -451,7 +474,7 @@ def load_settings(config_path: Path, history_path: Path | None = None) -> Settin
 
 Run: `python -m unittest discover -s tests -t . -v -p "test_settings.py"`
 
-Expected: PASS, 16 tests, `OK`
+Expected: PASS, 19 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -581,6 +604,10 @@ class SubstituteTest(unittest.TestCase):
     def test_a_quoted_value_with_its_own_quote_is_rejected(self):
         with self.assertRaises(ValueError):
             scriptdef.tokenize_params("--name 'O'Brien'")
+
+    def test_a_double_quoted_value_with_its_own_quote_is_rejected(self):
+        with self.assertRaises(ValueError):
+            scriptdef.tokenize_params('--name "O"Brien"')
 
     def test_a_login_containing_a_placeholder_is_not_rewritten(self):
         tokens = scriptdef.tokenize_params("--login {login} --soql {soql}")
@@ -748,13 +775,13 @@ def describe_command(argv: list[str]) -> str:
 
 Run: `python -m unittest discover -s tests -t . -v -p "test_scriptdef.py"`
 
-Expected: PASS, 18 tests, `OK`
+Expected: PASS, 19 tests, `OK`
 
 - [ ] **Step 5: Run the whole suite**
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 34 tests, `OK`
+Expected: 38 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -788,6 +815,7 @@ Create `tests/test_history.py`:
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from soqlrunner import history
 
@@ -932,6 +960,20 @@ class SaveAndLoadTest(HistoryTestCase):
 
         self.assertEqual(store.queries("a@b.com"), [])
 
+    def test_a_failed_write_leaves_the_saved_file_alone(self):
+        store = history.History(self.path, limit=10)
+        store.add("a@b.com", "SELECT 1")
+        store.save()
+        before = self.path.read_text(encoding="utf-8")
+        store.add("a@b.com", "SELECT 2")
+
+        with mock.patch.object(history.os, "replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                store.save()
+
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertFalse(self.path.with_name(self.path.name + ".tmp").exists())
+
     def test_an_unreadable_file_raises(self):
         self.path.write_text("this is not an ini file\n", encoding="utf-8")
         store = history.History(self.path, limit=10)
@@ -985,6 +1027,7 @@ it cannot break the file structure.
 from __future__ import annotations
 
 import configparser
+import os
 from pathlib import Path
 
 # The history file gives one section per login, so the name DEFAULT is not
@@ -1083,8 +1126,16 @@ class History:
             for index, query in enumerate(queries, start=1):
                 parser.set(login, str(index), encode_query(query))
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("w", encoding="utf-8", newline="\n") as handle:
-            parser.write(handle)
+        # The file is written beside itself and moved into place, so a failure
+        # half way through cannot leave a truncated history behind.
+        temporary = self.path.with_name(self.path.name + ".tmp")
+        try:
+            with temporary.open("w", encoding="utf-8", newline="\n") as handle:
+                parser.write(handle)
+            os.replace(temporary, self.path)
+        except OSError:
+            temporary.unlink(missing_ok=True)
+            raise
 
     def queries(self, login: str) -> list[str]:
         """The saved queries for one login, oldest first."""
@@ -1108,13 +1159,13 @@ class History:
 
 Run: `python -m unittest discover -s tests -t . -v -p "test_history.py"`
 
-Expected: PASS, 18 tests, `OK`
+Expected: PASS, 19 tests, `OK`
 
 - [ ] **Step 5: Run the whole suite**
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 52 tests, `OK`
+Expected: 57 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1575,7 +1626,7 @@ Expected: PASS, 14 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 66 tests, `OK`
+Expected: 71 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1704,7 +1755,7 @@ import re
 import tkinter as tk
 from dataclasses import dataclass
 from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 from typing import TYPE_CHECKING
 
@@ -1804,7 +1855,11 @@ class OutputWindow:
 
         body = ttk.Frame(self.window, padding=(8, 0, 8, 0))
         body.pack(fill="both", expand=True)
-        self._text = ScrolledText(body, wrap="none", font=("Consolas", 10))
+        # Read only from the start: the pane shows what the script printed,
+        # and a stray keystroke must not be able to change it.
+        self._text = ScrolledText(
+            body, wrap="none", font=("Consolas", 10), state="disabled"
+        )
         self._text.pack(fill="both", expand=True)
         self._text.tag_configure(MATCH_TAG, background="#ffe680", foreground="black")
         self._text.tag_configure(CURRENT_TAG, background="#ff9f43", foreground="black")
@@ -1815,7 +1870,9 @@ class OutputWindow:
         ttk.Button(bottom, text="Save to file", command=self.save_to_file).pack(side="left", padx=(6, 0))
         self._stop_button = ttk.Button(bottom, text="Stop", command=self._stop)
         self._stop_button.pack(side="left", padx=(6, 0))
-        ttk.Label(bottom, textvariable=self._status_var).pack(side="right")
+        # The command line is long, so the label wraps instead of pushing the
+        # window wider.
+        ttk.Label(bottom, textvariable=self._status_var, wraplength=480).pack(side="right")
 
     def set_stop_callback(self, callback) -> None:
         """The callback the Stop button calls."""
@@ -1839,6 +1896,10 @@ class OutputWindow:
     def append_lines(self, lines: list[str]) -> None:
         """Add several lines of output."""
         self._lines.extend(lines)
+        # The view follows the new lines only when it was already at the
+        # bottom, so scrolling back to read something is not undone by the
+        # next batch.
+        at_bottom = self._text.yview()[1] >= 0.999
         if self._needle:
             # The whole output is rebuilt once per batch, not once per line,
             # so a search typed during a long run does not get slower per line.
@@ -1847,6 +1908,8 @@ class OutputWindow:
             self._text.configure(state="normal")
             self._text.insert("end", "".join(line + "\n" for line in lines))
             self._text.configure(state="disabled")
+        if at_bottom:
+            self._text.see("end")
 
     def set_lines(self, lines: list[str]) -> None:
         """Replace everything that was captured."""
@@ -1955,14 +2018,25 @@ class OutputWindow:
         )
         if not path:
             return
-        Path(path).write_text("\n".join(self._lines) + "\n", encoding="utf-8")
+        try:
+            Path(path).write_text("\n".join(self._lines) + "\n", encoding="utf-8")
+        except OSError as exc:
+            # A full disk or a read-only folder must not look like a save
+            # that worked.
+            messagebox.showerror(
+                "SOQL Runner",
+                f"The output could not be saved:\n\n{exc}",
+                parent=self.window,
+            )
 
     def set_result(self, result: RunResult) -> None:
         """Show how the run ended: the exit code, the elapsed time and the command."""
         self._stop_button.configure(state="disabled")
+        # The command is flattened to one line, so a multi-line query cannot
+        # make this label ask for a tall strip of window.
+        command = " ".join(describe_command(result.command).split())
         self._status_var.set(
-            f"exit {result.exit_code} in {result.duration_seconds:.1f}s: "
-            f"{describe_command(result.command)}"
+            f"exit {result.exit_code} in {result.duration_seconds:.1f}s: {command}"
         )
 ```
 
@@ -1976,7 +2050,7 @@ Expected: PASS, 12 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 78 tests, `OK`
+Expected: 83 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2268,7 +2342,11 @@ class MainWindow:
         )
         master.bind("<F5>", lambda _event: self.on_run())
 
-        ttk.Label(right, textvariable=self._status_var).pack(anchor="w", pady=(8, 0))
+        # The command line can be long, so the label wraps inside the pane
+        # instead of asking for a wider window.
+        ttk.Label(right, textvariable=self._status_var, wraplength=700).pack(
+            anchor="w", pady=(8, 0)
+        )
 
         for login in self.settings.logins:
             self._login_list.insert("end", self._login_label(login))
@@ -2378,6 +2456,10 @@ class MainWindow:
 
     def _refresh_status(self) -> None:
         """The command line for the next run, plus the result of the last one."""
+        if self._runner.is_running:
+            # Editing the query during a run must not replace what is running
+            # with what would run next.
+            return
         login = self.selected_login()
         script = self.selected_script()
         if login is None or script is None:
@@ -2390,7 +2472,9 @@ class MainWindow:
             # window says so instead of closing.
             self._status_var.set(f"[error] {exc}")
             return
-        text = "Will run: " + describe_command(argv)
+        # Flattened to one line, so a multi-line query does not make the label
+        # ask for a tall strip of window.
+        text = "Will run: " + " ".join(describe_command(argv).split())
         if self._last_result:
             text += "   |   " + self._last_result
         self._status_var.set(text)
@@ -2425,13 +2509,12 @@ class MainWindow:
             dialogs.warn(self.master, f"The parameter template cannot be used:\n\n{exc}")
             return
 
-        if self.history.limit > 0:
-            self.history.add(login.name, query)
-            try:
-                self.history.save()
-            except OSError as exc:
-                dialogs.warn(self.master, f"Could not save the history file:\n{exc}")
-            self._refresh_history(login)
+        # A previous run's poll is still scheduled, and it would drain this
+        # run as well and report its end twice. It is cancelled before the new
+        # output window exists, so it cannot write into it.
+        if self._poll_id is not None:
+            self.master.after_cancel(self._poll_id)
+            self._poll_id = None
 
         # A second run replaces the first run's output window.
         if self._output is not None:
@@ -2463,12 +2546,20 @@ class MainWindow:
             self._last_result = problem
             self._refresh_status()
             return
-        self._status_var.set("Running: " + describe_command(argv))
-        if self._poll_id is not None:
-            # A previous run's poll is still scheduled, and it would drain this
-            # run as well and report its end twice.
-            self.master.after_cancel(self._poll_id)
-            self._poll_id = None
+
+        # The query is saved only once the run has really started, so a run
+        # that never began does not leave the query in the history.
+        if self.history.limit > 0:
+            self.history.add(login.name, query)
+            try:
+                self.history.save()
+            except OSError as exc:
+                dialogs.warn(self.master, f"Could not save the history file:\n{exc}")
+            self._refresh_history(login)
+
+        # Flattened to one line, so a multi-line query does not make the label
+        # ask for a tall strip of window.
+        self._status_var.set("Running: " + " ".join(describe_command(argv).split()))
         self._poll()
 
     @staticmethod
@@ -2509,6 +2600,10 @@ class MainWindow:
 
     def stop_run(self) -> None:
         """End the running script."""
+        if not self._runner.is_running:
+            # The run already ended, so there is nothing to stop and its
+            # result must not be reported as stopped.
+            return
         self._stopping = True
         self._runner.stop()
 
@@ -2537,7 +2632,7 @@ Expected: PASS, 2 tests, `OK`. If it reports a skip with "no display available",
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 80 tests, `OK`
+Expected: 85 tests, `OK`
 
 - [ ] **Step 7: Commit**
 
@@ -2571,6 +2666,7 @@ Create `tests/test_entry.py`:
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 import soql_runner
 
@@ -2633,6 +2729,26 @@ class LoadConfigTest(unittest.TestCase):
 
         self.assertIsNotNone(result)
         self.assertEqual(len(calls), 1)
+
+    def test_an_open_opens_the_folder_and_tries_again(self):
+        config = self.tmp / "missing.ini"
+        calls = []
+
+        def report(path, message):
+            calls.append(path)
+            if len(calls) == 1:
+                return "open"
+            return "exit"
+
+        with mock.patch.object(soql_runner.dialogs, "open_folder") as open_folder:
+            result, action = soql_runner.load_config(
+                config, self.tmp / "query-history.ini", report
+            )
+
+        self.assertIsNone(result)
+        self.assertEqual(action, "exit")
+        self.assertEqual(len(calls), 2)
+        open_folder.assert_called_once_with(config.parent)
 
 
 class ArgumentTest(unittest.TestCase):
@@ -2756,13 +2872,13 @@ if __name__ == "__main__":
 
 Run: `python -m unittest discover -s tests -t . -v -p "test_entry.py"`
 
-Expected: PASS, 5 tests, `OK`
+Expected: PASS, 6 tests, `OK`
 
 - [ ] **Step 5: Run the whole suite**
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 85 tests, `OK`
+Expected: 91 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2876,6 +2992,11 @@ class EndToEndTest(unittest.TestCase):
                 break
             time.sleep(0.02)
 
+        if not runner.finished:
+            # A loop that ran out of time must not be read as a pass.
+            runner.stop()
+            self.fail("the example script did not finish within 30 seconds")
+
         output = "\n".join(lines)
         self.assertIn("scott@example.com", output)
         self.assertIn("SELECT Id FROM Account LIMIT 10", output)
@@ -2944,8 +3065,9 @@ description = Example script
 - `[script:<name>]` holds one runnable script per section.
   - `path` is the script, relative to the folder holding the config file.
   - `params` is the command line template. `{login}` and `{soql}` are
-    replaced with the selected login and the query. Quote the query so it
-    stays one argument.
+    replaced with the selected login and the query. Each placeholder becomes
+    one argument whatever it contains, so the query needs no quoting; quotes
+    around a placeholder are allowed and are removed.
   - `description` is optional and shown in the script list.
   - `python` is optional and overrides the interpreter.
 - With one script the list is hidden. With more, pick one from the drop
@@ -3003,7 +3125,7 @@ Everything lives in the project folder. Nothing is written to `%TEMP%`.
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 87 tests, `OK`
+Expected: 93 tests, `OK`
 
 - [ ] **Step 7: Start the tool and check it by hand**
 
@@ -3016,7 +3138,8 @@ Check by hand, in this order:
    line, with the login and the query in it.
 4. Run opens the output window and it fills with the login, the query and
    the argument list.
-5. Searching for `soql` highlights the line and the match count says 1.
+5. Searching for `soql` highlights the query line and the argument list, and
+   the match count says 2.
 6. Run again: the history list for that login now holds the query, and
    `config/query-history.ini` on disk holds it too.
 7. Close the window. It exits cleanly.
