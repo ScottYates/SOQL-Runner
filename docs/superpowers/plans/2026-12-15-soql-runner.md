@@ -20,6 +20,7 @@
 - The package is `soqlrunner`. The entry script is `soql_runner.py`. Never give a module the same name as the package.
 - The child process runs with the script's own folder as its working directory, and its argument list is passed to `subprocess.Popen` as a list. Never build a shell command string.
 - Parameter templates are expanded by replacing the literal text `{login}` and `{soql}` inside each token after tokenising. Never use `str.format` on a query.
+- The tokeniser keeps a quoted region in one token wherever the quote appears, whether it opens the token (`--soql "{soql}"`) or sits inside it (`--soql="{soql}"`), and removes the quote characters. Backslashes are never escapes, so a Windows path survives intact.
 - Files are written with `encoding="utf-8"`. History files are written with `newline="\n"`.
 - Config and history files are READ with `encoding="utf-8-sig"`, which accepts a file with or without a UTF-8 byte order mark. PowerShell 5.1 and several editors write a BOM by default, and a BOM would otherwise make the file look like it has no sections at all.
 - One conventional commit per task. Nothing is pushed.
@@ -527,6 +528,32 @@ class SubstituteTest(unittest.TestCase):
 
         self.assertEqual(result, ["--soql", "SELECT Id FROM Account WHERE x = 1"])
 
+    def test_a_query_with_quotes_and_shell_characters_stays_one_argument(self):
+        query = "SELECT Id FROM Account WHERE X = \"a b\" AND Y LIKE '%a&b%' AND Z = 'x|y'"
+
+        tokens = scriptdef.tokenize_params('--soql "{soql}"')
+        result = scriptdef.substitute(tokens, "a@b.com", query)
+
+        self.assertEqual(result, ["--soql", query])
+
+    def test_a_quote_inside_a_token_stays_one_argument(self):
+        tokens = scriptdef.tokenize_params('--soql="{soql}"')
+
+        result = scriptdef.substitute(tokens, "a@b.com", "SELECT Id FROM Account")
+
+        self.assertEqual(result, ["--soql=SELECT Id FROM Account"])
+
+    def test_an_unterminated_quote_is_rejected(self):
+        with self.assertRaises(ValueError):
+            scriptdef.tokenize_params('--soql "SELECT Id')
+
+    def test_a_login_containing_a_placeholder_is_not_rewritten(self):
+        tokens = scriptdef.tokenize_params("--login {login} --soql {soql}")
+
+        result = scriptdef.substitute(tokens, "{soql}", "SELECT 1")
+
+        self.assertEqual(result, ["--login", "{soql}", "--soql", "SELECT 1"])
+
 
 class BuildArgvTest(unittest.TestCase):
     def test_uses_the_running_interpreter_and_the_script(self):
@@ -550,7 +577,7 @@ class BuildArgvTest(unittest.TestCase):
 
         argv = scriptdef.build_argv(entry, "a@b.com", "SELECT 1")
 
-        self.assertNotIn("SELECT 1", argv)
+        self.assertEqual(argv[2:], ["--login", "a@b.com"])
 
 
 class DescribeCommandTest(unittest.TestCase):
@@ -578,7 +605,7 @@ never re-read as a template.
 
 from __future__ import annotations
 
-import shlex
+import re
 import subprocess
 import sys
 
@@ -587,28 +614,54 @@ from .settings import ScriptEntry
 LOGIN_TOKEN = "{login}"
 SOQL_TOKEN = "{soql}"
 
+_PLACEHOLDER = re.compile(r"\{login\}|\{soql\}")
+
 
 def tokenize_params(text: str) -> list[str]:
-    """Split a parameter template into tokens, keeping quoted regions together.
+    """Split a parameter template into tokens.
 
-    posix=False keeps backslashes in Windows paths instead of treating them
-    as escapes.
+    Whitespace separates tokens. A quoted region stays in one token even when
+    it holds spaces, and the quote characters are removed, whether the quote
+    opens the token or sits inside it. Backslashes are never treated as
+    escapes, so a Windows path survives intact.
+
+    Raises ValueError when a quote is never closed.
     """
-    lexer = shlex.shlex(text, posix=False)
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    tokens = []
-    for token in lexer:
-        if len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'":
-            token = token[1:-1]
-        tokens.append(token)
+    tokens: list[str] = []
+    current: list[str] = []
+    quote: str | None = None
+    for char in text:
+        if quote is not None:
+            if char == quote:
+                quote = None
+            else:
+                current.append(char)
+            continue
+        if char in "\"'":
+            quote = char
+            continue
+        if char.isspace():
+            if current:
+                tokens.append("".join(current))
+                current = []
+            continue
+        current.append(char)
+    if quote is not None:
+        raise ValueError(f"unterminated quote in the parameter template: {text!r}")
+    if current:
+        tokens.append("".join(current))
     return tokens
 
 
 def substitute(tokens: list[str], login: str, soql: str) -> list[str]:
-    """Replace the login and query placeholders inside each token."""
+    """Replace the login and query placeholders inside each token.
+
+    One pass, so a login that happens to contain the text {soql} is not
+    rewritten by the query.
+    """
+    values = {LOGIN_TOKEN: login, SOQL_TOKEN: soql}
     return [
-        token.replace(LOGIN_TOKEN, login).replace(SOQL_TOKEN, soql)
+        _PLACEHOLDER.sub(lambda match: values[match.group(0)], token)
         for token in tokens
     ]
 
@@ -621,7 +674,11 @@ def build_argv(entry: ScriptEntry, login: str, soql: str) -> list[str]:
 
 
 def describe_command(argv: list[str]) -> str:
-    """A readable rendering of a command line for the status line."""
+    """A readable rendering of a command line for the status line.
+
+    This is the Windows command line quoting, which is what the user sees and
+    can copy on this machine.
+    """
     return subprocess.list2cmdline(list(argv))
 ```
 
@@ -629,13 +686,13 @@ def describe_command(argv: list[str]) -> str:
 
 Run: `python -m unittest discover -s tests -t . -v -p "test_scriptdef.py"`
 
-Expected: PASS, 11 tests, `OK`
+Expected: PASS, 15 tests, `OK`
 
 - [ ] **Step 5: Run the whole suite**
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 26 tests, `OK`
+Expected: 30 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -962,7 +1019,7 @@ Expected: PASS, 15 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 41 tests, `OK`
+Expected: 45 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1249,7 +1306,7 @@ Expected: PASS, 8 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 49 tests, `OK`
+Expected: 53 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1616,7 +1673,7 @@ Expected: PASS, 9 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 58 tests, `OK`
+Expected: 62 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2102,7 +2159,7 @@ Expected: PASS, 2 tests, `OK`. If it reports a skip with "no display available",
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 60 tests, `OK`
+Expected: 64 tests, `OK`
 
 - [ ] **Step 7: Commit**
 
@@ -2327,7 +2384,7 @@ Expected: PASS, 5 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 65 tests, `OK`
+Expected: 69 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2562,7 +2619,7 @@ Everything lives in the project folder. Nothing is written to `%TEMP%`.
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 67 tests, `OK`
+Expected: 71 tests, `OK`
 
 - [ ] **Step 7: Start the tool and check it by hand**
 

@@ -123,9 +123,9 @@ Default location: the folder holding the config file, named `query-history.ini`.
 The `params` string is turned into an argument list, then the placeholders are replaced. Two steps, in this order:
 
 1. **Tokenise.** Split the params string into tokens, keeping quoted regions together:
-   `--login {login} --soql "{soql}"` becomes `['--login', '{login}', '--soql', '"{soql}"']`.
-   Implementation: `shlex.shlex(text, posix=False)` with `whitespace_split = True` and `commenters = ''`, then strip one matching pair of surrounding quotes from each token. `posix=False` matters on Windows: it keeps backslashes in paths like `C:\temp\out.csv` instead of treating them as escapes.
-2. **Substitute.** Within each token, the literal text `{login}` and `{soql}` is replaced wherever it appears. So `--login {login}`, `--login={login}` and `--soql "{soql}"` all work.
+   `--login {login} --soql "{soql}"` becomes `['--login', '{login}', '--soql', '{soql}']`.
+   Whitespace separates tokens. A quoted region stays in one token even when it holds spaces, and the quote characters are removed, whether the quote opens the token (`--soql "{soql}"`) or sits inside it (`--soql="{soql}"`). Backslashes are never treated as escapes, so a Windows path such as `C:\temp\out.csv` survives intact. A quote that is never closed is a configuration error, reported as such.
+2. **Substitute.** Within each token, the literal text `{login}` and `{soql}` is replaced wherever it appears, in a single pass so a replacement is never re-read as a template. So `--login {login}`, `--login={login}` and `--soql "{soql}"` all work.
 
 The result is an argument list passed to `subprocess.Popen` as a list. There is no shell, so a query containing spaces, quotes, `&`, `|`, or `>` cannot be reinterpreted by a shell, and Windows path quoting stays the caller's problem rather than the tool's.
 
