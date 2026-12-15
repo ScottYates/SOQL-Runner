@@ -2177,10 +2177,12 @@ class MainWindow:
         self.history = history
         self._runner = ScriptRunner()
         self._output: OutputWindow | None = None
+        self._stopping = False
 
         self.master = master
         master.title("SOQL Runner")
         master.geometry("1100x700")
+        master.protocol("WM_DELETE_WINDOW", self._on_close)
 
         self._script_var = tk.StringVar(value="")
         self._status_var = tk.StringVar(value="")
@@ -2376,6 +2378,9 @@ class MainWindow:
         if not query:
             messagebox.showwarning("SOQL Runner", "Enter a SOQL query first.")
             return
+        if self._runner.is_running:
+            messagebox.showwarning("SOQL Runner", "A run is already in progress.")
+            return
 
         argv = build_argv(script, login.name, query)
         if self.history.limit > 0:
@@ -2388,8 +2393,13 @@ class MainWindow:
                 )
             self._refresh_history(login)
 
+        # A second run replaces the first run's output window.
+        if self._output is not None:
+            self._output.window.destroy()
+        self._stopping = False
         self._output = OutputWindow(self.master, f"Output - {login.name}")
         self._output.set_stop_callback(self.stop_run)
+        self._output.window.protocol("WM_DELETE_WINDOW", self._on_output_closed)
         self._output.enable_stop()
 
         problem = self._script_problem(script)
@@ -2418,19 +2428,43 @@ class MainWindow:
             self._output.append_lines(lines)
         if self._runner.finished:
             result = self._runner.result
-            if result is not None and self._output is not None:
-                if result.exit_code != 0:
-                    self._output.append_lines([f"[exit code {result.exit_code}]"])
-                self._output.set_result(result)
-                self._status_var.set(
-                    f"Finished: exit {result.exit_code} in {result.duration_seconds:.1f}s"
-                )
+            if result is not None:
+                if self._stopping:
+                    # The user ended the run, so its exit code says nothing
+                    # about the script. Say what happened instead of it.
+                    if self._output is not None:
+                        self._output.append_lines(["[stopped by the user]"])
+                        self._output.disable_stop()
+                    self._status_var.set("Stopped")
+                else:
+                    if self._output is not None:
+                        if result.exit_code != 0:
+                            self._output.append_lines([f"[exit code {result.exit_code}]"])
+                        self._output.set_result(result)
+                    self._status_var.set(
+                        f"Finished: exit {result.exit_code} in {result.duration_seconds:.1f}s"
+                    )
             return
         self.master.after(60, self._poll)
 
     def stop_run(self) -> None:
         """End the running script."""
+        self._stopping = True
         self._runner.stop()
+
+    def _on_output_closed(self) -> None:
+        """Closing the output window ends a run that is still going."""
+        if self._runner.is_running:
+            self.stop_run()
+        if self._output is not None:
+            self._output.window.destroy()
+        self._output = None
+
+    def _on_close(self) -> None:
+        """Closing the main window ends a run that is still going."""
+        if self._runner.is_running:
+            self.stop_run()
+        self.master.destroy()
 ```
 
 - [ ] **Step 5: Run the test to verify it passes**
@@ -2443,7 +2477,7 @@ Expected: PASS, 2 tests, `OK`. If it reports a skip with "no display available",
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 76 tests, `OK`
+Expected: 79 tests, `OK`
 
 - [ ] **Step 7: Commit**
 
@@ -2668,7 +2702,7 @@ Expected: PASS, 5 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 81 tests, `OK`
+Expected: 84 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2909,7 +2943,7 @@ Everything lives in the project folder. Nothing is written to `%TEMP%`.
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 83 tests, `OK`
+Expected: 86 tests, `OK`
 
 - [ ] **Step 7: Start the tool and check it by hand**
 
