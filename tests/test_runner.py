@@ -156,6 +156,22 @@ class RestartTest(RunnerTestCase):
 
             self.assertEqual(lines, ["RUN2"])
 
+    def test_a_new_run_starts_with_no_result(self):
+        first = self.write_script("print('RUN1')\n", name="first.py")
+        second = self.write_script(
+            "import time\ntime.sleep(5)\nprint('RUN2')\n", name="second.py"
+        )
+
+        runner = ScriptRunner()
+        runner.start([sys.executable, str(first)], cwd=self.tmp)
+        self.drain(runner)
+        self.assertIsNotNone(runner.result)
+
+        runner.start([sys.executable, str(second)], cwd=self.tmp)
+
+        self.assertIsNone(runner.result)
+        runner.stop()
+
 
 class ChildEnvironmentTest(RunnerTestCase):
     def test_the_child_runs_unbuffered_and_in_utf8(self):

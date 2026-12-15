@@ -34,6 +34,7 @@ class ScriptRunner:
         self._lines: queue.Queue = queue.Queue()
         self._result: RunResult | None = None
         self._finished = False
+        self._lock = threading.Lock()
 
     @property
     def finished(self) -> bool:
@@ -83,14 +84,15 @@ class ScriptRunner:
             env=environment,
         )
         # The state is only replaced once the child is really running, so a
-        # failed start leaves the previous run's result alone. The process is
-        # set before the result is cleared, so a superseded run's pump can
-        # never publish its result over the new one.
+        # failed start leaves the previous run's result alone. The swap and
+        # the pump's publishing of a result take the same lock, so a
+        # superseded run's pump can never publish over the new one.
         lines: queue.Queue = queue.Queue()
-        self._lines = lines
-        self._process = process
-        self._result = None
-        self._finished = False
+        with self._lock:
+            self._lines = lines
+            self._process = process
+            self._result = None
+            self._finished = False
         # The thread is given the process, the queue and the start time of
         # this run, so a later run cannot take them over mid-flight.
         threading.Thread(
@@ -130,20 +132,25 @@ class ScriptRunner:
             duration_seconds=time.monotonic() - started_at,
             command=tuple(process.args),
         )
-        if self._process is process:
-            self._result = result
+        with self._lock:
+            if self._process is process:
+                self._result = result
         lines.put(_EOF)
 
     def read_lines(self) -> list[str]:
         """The lines produced since the last call, in order."""
         out: list[str] = []
+        with self._lock:
+            pending = self._lines
         while True:
             try:
-                item = self._lines.get_nowait()
+                item = pending.get_nowait()
             except queue.Empty:
                 break
             if item is _EOF:
-                self._finished = True
+                with self._lock:
+                    if pending is self._lines:
+                        self._finished = True
                 break
             out.append(item)
         return out
