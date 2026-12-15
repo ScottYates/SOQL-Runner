@@ -113,10 +113,10 @@ Default location: the folder holding the config file, named `query-history.ini`.
 2 = SELECT Name FROM Contact
 ```
 
-- One section per login. The section name is the login exactly as written, including case.
+- One section per login. The section name is the login exactly as written, including case. `DEFAULT` is not reserved in this file, so a login called `DEFAULT`, and one called `default-login`, both round trip.
 - Keys are consecutive integers starting at 1, oldest first. Newest is last.
 - Each value is a single query, stored with `\n` escapes so a query always occupies one line and the file stays hand-editable.
-- `history_limit` in the main config caps entries per login. Default 100. When the cap is hit, the oldest entries are dropped.
+- `history_limit` in the main config caps entries per login. Default 100. When the cap is hit, the oldest entries are dropped, both when a query is added and when the file is read.
 
 ### 4.4 Parameter substitution
 

@@ -861,15 +861,40 @@ class SaveAndLoadTest(HistoryTestCase):
         self.assertEqual(reloaded.queries("Scott@Example.com"), ["SELECT 1"])
         self.assertEqual(reloaded.queries("scott@example.com"), [])
 
-    def test_a_login_called_default_is_not_lost(self):
+    def test_logins_called_default_and_default_login_both_survive(self):
         store = history.History(self.path, limit=10)
         store.add("DEFAULT", "SELECT 1")
+        store.add("default-login", "SELECT 2")
 
         store.save()
         reloaded = history.History(self.path, limit=10)
         reloaded.load()
 
         self.assertEqual(reloaded.queries("DEFAULT"), ["SELECT 1"])
+        self.assertEqual(reloaded.queries("default-login"), ["SELECT 2"])
+
+    def test_two_logins_round_trip_through_one_file(self):
+        store = history.History(self.path, limit=10)
+        store.add("a@b.com", "SELECT 1")
+        store.add("c@d.com", "SELECT 2")
+
+        store.save()
+        reloaded = history.History(self.path, limit=10)
+        reloaded.load()
+
+        self.assertEqual(reloaded.queries("a@b.com"), ["SELECT 1"])
+        self.assertEqual(reloaded.queries("c@d.com"), ["SELECT 2"])
+
+    def test_the_limit_also_applies_when_loading(self):
+        store = history.History(self.path, limit=10)
+        for query in ("one", "two", "three"):
+            store.add("a@b.com", query)
+        store.save()
+
+        reloaded = history.History(self.path, limit=2)
+        reloaded.load()
+
+        self.assertEqual(reloaded.queries("a@b.com"), ["two", "three"])
 
     def test_a_missing_file_loads_as_empty(self):
         store = history.History(self.tmp / "nothing.ini", limit=10)
@@ -885,7 +910,7 @@ class SaveAndLoadTest(HistoryTestCase):
         with self.assertRaises(history.HistoryError):
             store.load()
 
-    def test_keys_in_a_default_section_are_not_queries(self):
+    def test_a_default_section_does_not_leak_into_other_logins(self):
         self.path.write_text(
             "[DEFAULT]\nq = shared\n\n[a@b.com]\n1 = SELECT 1\n", encoding="utf-8"
         )
@@ -933,8 +958,10 @@ from __future__ import annotations
 import configparser
 from pathlib import Path
 
-RESERVED_SECTION = "DEFAULT"
-ALIAS_SECTION = "default-login"
+# The history file gives one section per login, so the name DEFAULT is not
+# reserved here. Moving the parser's own default section out of the way lets
+# a login called DEFAULT, and one called default-login, both round trip.
+PARSER_DEFAULT_SECTION = "__soqlrunner_defaults__"
 
 _ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\"}
 
@@ -977,16 +1004,8 @@ def decode_query(value: str) -> str:
     return "".join(out)
 
 
-def _section_for(login: str) -> str:
-    return ALIAS_SECTION if login == RESERVED_SECTION else login
-
-
-def _login_for(section: str) -> str:
-    return RESERVED_SECTION if section == ALIAS_SECTION else section
-
-
 def _sort_key(key: str) -> tuple[int, str]:
-    return (int(key), "") if key.isdigit() else (10 ** 9, key)
+    return (int(key), "") if key.isdecimal() else (10 ** 9, key)
 
 
 class History:
@@ -1002,7 +1021,9 @@ class History:
         self._data = {}
         if not self.path.is_file():
             return
-        parser = configparser.ConfigParser(interpolation=None)
+        parser = configparser.ConfigParser(
+            interpolation=None, default_section=PARSER_DEFAULT_SECTION
+        )
         parser.optionxform = str
         try:
             with self.path.open("r", encoding="utf-8-sig") as handle:
@@ -1015,21 +1036,23 @@ class History:
         parser.defaults().clear()
         for section in parser.sections():
             keys = sorted(parser.options(section), key=_sort_key)
-            self._data[_login_for(section)] = [
-                decode_query(parser.get(section, key)) for key in keys
-            ]
+            queries = [decode_query(parser.get(section, key)) for key in keys]
+            if 0 < self.limit < len(queries):
+                queries = queries[len(queries) - self.limit :]
+            self._data[section] = queries
 
     def save(self) -> None:
         """Write the history file back out."""
-        parser = configparser.ConfigParser(interpolation=None)
+        parser = configparser.ConfigParser(
+            interpolation=None, default_section=PARSER_DEFAULT_SECTION
+        )
         parser.optionxform = str
         for login, queries in self._data.items():
             if not queries:
                 continue
-            section = _section_for(login)
-            parser.add_section(section)
+            parser.add_section(login)
             for index, query in enumerate(queries, start=1):
-                parser.set(section, str(index), encode_query(query))
+                parser.set(login, str(index), encode_query(query))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("w", encoding="utf-8", newline="\n") as handle:
             parser.write(handle)
@@ -1056,13 +1079,13 @@ class History:
 
 Run: `python -m unittest discover -s tests -t . -v -p "test_history.py"`
 
-Expected: PASS, 15 tests, `OK`
+Expected: PASS, 17 tests, `OK`
 
 - [ ] **Step 5: Run the whole suite**
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 48 tests, `OK`
+Expected: 50 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1349,7 +1372,7 @@ Expected: PASS, 8 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 56 tests, `OK`
+Expected: 58 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1716,7 +1739,7 @@ Expected: PASS, 9 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 65 tests, `OK`
+Expected: 67 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2202,7 +2225,7 @@ Expected: PASS, 2 tests, `OK`. If it reports a skip with "no display available",
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 67 tests, `OK`
+Expected: 69 tests, `OK`
 
 - [ ] **Step 7: Commit**
 
@@ -2427,7 +2450,7 @@ Expected: PASS, 5 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 72 tests, `OK`
+Expected: 74 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2615,8 +2638,8 @@ description = Example script
   - `python` is optional and overrides the interpreter.
 - With one script the list is hidden. With more, pick one from the drop
   down.
-- A login named `DEFAULT` is stored under the name `default-login` in the
-  history file, because `DEFAULT` is a reserved word in INI files.
+- A login named `DEFAULT` is an ordinary login in the history file. The
+  parser's own default section is moved out of the way so the name is free.
 
 ## The history file
 
@@ -2662,7 +2685,7 @@ Everything lives in the project folder. Nothing is written to `%TEMP%`.
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 74 tests, `OK`
+Expected: 76 tests, `OK`
 
 - [ ] **Step 7: Start the tool and check it by hand**
 
