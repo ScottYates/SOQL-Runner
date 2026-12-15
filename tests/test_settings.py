@@ -1,0 +1,134 @@
+"""Tests for the configuration reader."""
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from soqlrunner import settings
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+TMP_ROOT = PROJECT_ROOT / "tests" / ".tmp"
+
+CONFIG = """\
+[settings]
+history_limit = 7
+
+[logins]
+Scott@Example.com = Primary account
+ops@example.com =
+
+[script:export]
+path = scripts/example_export.py
+params = --login {login} --soql "{soql}"
+description = Export records
+"""
+
+
+class SettingsTestCase(unittest.TestCase):
+    def setUp(self):
+        TMP_ROOT.mkdir(parents=True, exist_ok=True)
+        self._scratch = TemporaryDirectory(dir=TMP_ROOT)
+        self.addCleanup(self._scratch.cleanup)
+        self.tmp = Path(self._scratch.name)
+
+    def write_config(self, text: str, name: str = "soql-runner.ini") -> Path:
+        path = self.tmp / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+
+class LoadSettingsTest(SettingsTestCase):
+    def test_reads_logins_scripts_and_the_limit(self):
+        config = self.write_config(CONFIG)
+
+        result = settings.load_settings(config)
+
+        self.assertEqual(
+            [login.name for login in result.logins],
+            ["Scott@Example.com", "ops@example.com"],
+        )
+        self.assertEqual(result.logins[0].description, "Primary account")
+        self.assertEqual(result.logins[1].description, "")
+        self.assertEqual(len(result.scripts), 1)
+        entry = result.scripts[0]
+        self.assertEqual(entry.name, "export")
+        self.assertEqual(entry.params, '--login {login} --soql "{soql}"')
+        self.assertEqual(entry.description, "Export records")
+        self.assertIsNone(entry.python)
+        self.assertEqual(
+            entry.resolved_path,
+            (config.parent / "scripts" / "example_export.py").resolve(),
+        )
+        self.assertEqual(result.history_limit, 7)
+
+    def test_login_key_case_is_preserved(self):
+        config = self.write_config("[logins]\nScott@Example.com = x\n")
+
+        result = settings.load_settings(config)
+
+        self.assertEqual(result.logins[0].name, "Scott@Example.com")
+
+    def test_a_percent_sign_in_a_value_is_allowed(self):
+        config = self.write_config("[logins]\na@b.com = Name LIKE '%x%'\n")
+
+        result = settings.load_settings(config)
+
+        self.assertEqual(result.logins[0].description, "Name LIKE '%x%'")
+
+    def test_missing_config_raises_with_the_path(self):
+        missing = self.tmp / "nope.ini"
+
+        with self.assertRaises(settings.ConfigError) as caught:
+            settings.load_settings(missing)
+
+        self.assertEqual(caught.exception.path, missing)
+
+    def test_unparseable_config_raises(self):
+        config = self.write_config("this is not an ini file\n")
+
+        with self.assertRaises(settings.ConfigError):
+            settings.load_settings(config)
+
+    def test_a_script_without_a_path_raises(self):
+        config = self.write_config("[script:broken]\nparams = --login {login}\n")
+
+        with self.assertRaises(settings.ConfigError):
+            settings.load_settings(config)
+
+    def test_a_history_limit_that_is_not_a_number_raises(self):
+        config = self.write_config("[settings]\nhistory_limit = lots\n")
+
+        with self.assertRaises(settings.ConfigError):
+            settings.load_settings(config)
+
+    def test_the_history_limit_defaults_to_100(self):
+        config = self.write_config("[logins]\na@b.com =\n")
+
+        self.assertEqual(settings.load_settings(config).history_limit, 100)
+
+    def test_the_history_path_defaults_next_to_the_config(self):
+        config = self.write_config("[logins]\na@b.com =\n")
+
+        result = settings.load_settings(config)
+
+        self.assertEqual(result.history_path, config.parent / "query-history.ini")
+
+    def test_an_explicit_history_path_is_kept(self):
+        config = self.write_config("[logins]\na@b.com =\n")
+        history = self.tmp / "elsewhere.ini"
+
+        result = settings.load_settings(config, history)
+
+        self.assertEqual(result.history_path, history)
+
+    def test_a_relative_script_path_resolves_against_the_config_folder(self):
+        config = self.write_config(
+            "[script:export]\npath = scripts/example_export.py\nparams =\n"
+        )
+
+        result = settings.load_settings(config)
+
+        self.assertEqual(
+            result.scripts[0].resolved_path,
+            (config.parent / "scripts" / "example_export.py").resolve(),
+        )

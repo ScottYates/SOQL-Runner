@@ -1,0 +1,153 @@
+"""Read the SOQL Runner configuration file.
+
+The file is an INI file read with interpolation disabled, so a SOQL query
+containing a percent sign is safe, and with option key casing left alone,
+so a login name keeps the case it was written with.
+"""
+
+from __future__ import annotations
+
+import configparser
+from dataclasses import dataclass
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CONFIG_NAME = "soql-runner.ini"
+DEFAULT_HISTORY_NAME = "query-history.ini"
+DEFAULT_HISTORY_LIMIT = 100
+
+
+class ConfigError(Exception):
+    """The configuration file is missing or cannot be parsed."""
+
+    def __init__(self, path: Path, message: str) -> None:
+        super().__init__(f"{path}: {message}")
+        self.path = Path(path)
+        self.message = message
+
+
+@dataclass(frozen=True)
+class Login:
+    """One login name from the config, with an optional description."""
+
+    name: str
+    description: str
+
+
+@dataclass(frozen=True)
+class ScriptEntry:
+    """One runnable script from the config."""
+
+    name: str
+    path: str
+    params: str
+    description: str
+    python: str | None
+    resolved_path: Path
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Everything the tool needs to start."""
+
+    config_path: Path
+    history_path: Path
+    logins: tuple[Login, ...]
+    scripts: tuple[ScriptEntry, ...]
+    history_limit: int
+
+
+def make_parser() -> configparser.ConfigParser:
+    """A parser configured for this tool's files."""
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.optionxform = str
+    return parser
+
+
+def default_config_path() -> Path:
+    """Where the config file lives when nothing is passed on the command line."""
+    return PROJECT_ROOT / "config" / DEFAULT_CONFIG_NAME
+
+
+def default_history_path(config_path: Path) -> Path:
+    """The history file sits next to the config file."""
+    return Path(config_path).parent / DEFAULT_HISTORY_NAME
+
+
+def resolve_script_path(config_path: Path, raw_path: str) -> Path:
+    """A relative script path is relative to the folder holding the config."""
+    candidate = Path(raw_path)
+    if candidate.is_absolute():
+        return candidate
+    return (Path(config_path).parent / candidate).resolve()
+
+
+def _read_logins(parser: configparser.ConfigParser) -> tuple[Login, ...]:
+    if not parser.has_section("logins"):
+        return ()
+    logins = []
+    for name in parser.options("logins"):
+        logins.append(Login(name=name, description=parser.get("logins", name, fallback="")))
+    return tuple(logins)
+
+
+def _read_scripts(parser: configparser.ConfigParser, config_path: Path) -> tuple[ScriptEntry, ...]:
+    scripts = []
+    for section in parser.sections():
+        if not section.startswith("script:"):
+            continue
+        name = section.split(":", 1)[1].strip()
+        if not name:
+            continue
+        raw_path = (parser.get(section, "path", fallback="") or "").strip()
+        if not raw_path:
+            raise ConfigError(config_path, f"section [{section}] has no 'path'")
+        python = (parser.get(section, "python", fallback="") or "").strip()
+        scripts.append(
+            ScriptEntry(
+                name=name,
+                path=raw_path,
+                params=parser.get(section, "params", fallback=""),
+                description=parser.get(section, "description", fallback=""),
+                python=python or None,
+                resolved_path=resolve_script_path(config_path, raw_path),
+            )
+        )
+    return tuple(scripts)
+
+
+def _read_history_limit(parser: configparser.ConfigParser, config_path: Path) -> int:
+    if not parser.has_section("settings"):
+        return DEFAULT_HISTORY_LIMIT
+    raw = (parser.get("settings", "history_limit", fallback="") or "").strip()
+    if not raw:
+        return DEFAULT_HISTORY_LIMIT
+    try:
+        limit = int(raw)
+    except ValueError as exc:
+        raise ConfigError(config_path, f"history_limit is not a number: {raw!r}") from exc
+    if limit < 0:
+        raise ConfigError(config_path, f"history_limit must not be negative: {limit}")
+    return limit
+
+
+def load_settings(config_path: Path, history_path: Path | None = None) -> Settings:
+    """Read the config file. Raises ConfigError when it cannot be used."""
+    config_path = Path(config_path)
+    if not config_path.is_file():
+        raise ConfigError(config_path, "file not found")
+    parser = make_parser()
+    try:
+        with config_path.open("r", encoding="utf-8") as handle:
+            parser.read_file(handle)
+    except configparser.Error as exc:
+        raise ConfigError(config_path, str(exc)) from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ConfigError(config_path, str(exc)) from exc
+    return Settings(
+        config_path=config_path,
+        history_path=Path(history_path) if history_path else default_history_path(config_path),
+        logins=_read_logins(parser),
+        scripts=_read_scripts(parser, config_path),
+        history_limit=_read_history_limit(parser, config_path),
+    )
