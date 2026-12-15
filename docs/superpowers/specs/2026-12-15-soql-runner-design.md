@@ -101,6 +101,7 @@ description = Export query results to CSV
   - `python` (optional): interpreter to use instead of the one running the GUI.
 - With exactly one script section the dropdown is hidden and that script always runs. With two or more, the dropdown appears.
 - Section names other than the ones above are ignored, so the config file can carry notes of any kind.
+- A `[DEFAULT]` section is ignored. Its keys are cleared from the parser after reading, because configparser would otherwise leak them into every other section: they would appear as logins, and a script section with no `path` of its own would silently inherit one.
 
 ### 4.3 History file
 

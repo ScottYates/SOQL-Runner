@@ -16,6 +16,7 @@
 - Python 3.12 with tkinter 8.6 is the target. Confirm with `python --version` and `python -c "import tkinter; print(tkinter.TkVersion)"` before starting.
 - Every test file lives under `tests/`. Every temporary fixture directory lives under `tests/.tmp/`. Nothing is written to `%TEMP%`.
 - `configparser` is always created with `interpolation=None` and `optionxform = str`. A SOQL query containing `%` must load, and a login name must keep its case.
+- A `[DEFAULT]` section in the config file is ignored. Its keys are cleared from the parser after reading, because configparser would otherwise leak them into every other section: as phantom logins, and as a script section silently inheriting a `path` it does not define.
 - The package is `soqlrunner`. The entry script is `soql_runner.py`. Never give a module the same name as the package.
 - The child process runs with the script's own folder as its working directory, and its argument list is passed to `subprocess.Popen` as a list. Never build a shell command string.
 - Parameter templates are expanded by replacing the literal text `{login}` and `{soql}` inside each token after tokenising. Never use `str.format` on a query.
@@ -210,6 +211,24 @@ class LoadSettingsTest(SettingsTestCase):
 
         self.assertEqual([login.name for login in result.logins], ["a@b.com"])
 
+    def test_a_login_that_shadows_a_default_key_is_kept(self):
+        config = self.write_config(
+            "[DEFAULT]\na@b.com = shared\n\n[logins]\na@b.com = mine\n"
+        )
+
+        result = settings.load_settings(config)
+
+        self.assertEqual([login.name for login in result.logins], ["a@b.com"])
+        self.assertEqual(result.logins[0].description, "mine")
+
+    def test_a_script_path_is_not_inherited_from_a_default_key(self):
+        config = self.write_config(
+            "[DEFAULT]\npath = shared.py\n\n[script:export]\nparams = --login {login}\n"
+        )
+
+        with self.assertRaises(settings.ConfigError):
+            settings.load_settings(config)
+
     def test_the_history_path_defaults_next_to_the_config(self):
         config = self.write_config("[logins]\na@b.com =\n")
 
@@ -338,8 +357,6 @@ def _read_logins(parser: configparser.ConfigParser) -> tuple[Login, ...]:
         return ()
     logins = []
     for name in parser.options("logins"):
-        if name in parser.defaults():
-            continue
         logins.append(Login(name=name, description=parser.get("logins", name, fallback="")))
     return tuple(logins)
 
@@ -397,6 +414,10 @@ def load_settings(config_path: Path, history_path: Path | None = None) -> Settin
         raise ConfigError(config_path, str(exc)) from exc
     except (OSError, UnicodeDecodeError) as exc:
         raise ConfigError(config_path, str(exc)) from exc
+    # A [DEFAULT] section would otherwise leak its keys into every other
+    # section: its options would be listed as logins, and a script section
+    # with no path of its own would silently inherit one. The tool ignores it.
+    parser.defaults().clear()
     return Settings(
         config_path=config_path,
         history_path=Path(history_path) if history_path else default_history_path(config_path),
@@ -410,7 +431,7 @@ def load_settings(config_path: Path, history_path: Path | None = None) -> Settin
 
 Run: `python -m unittest discover -s tests -t . -v -p "test_settings.py"`
 
-Expected: PASS, 13 tests, `OK`
+Expected: PASS, 15 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -614,7 +635,7 @@ Expected: PASS, 11 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 24 tests, `OK`
+Expected: 26 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -929,7 +950,7 @@ Expected: PASS, 14 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 38 tests, `OK`
+Expected: 40 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1216,7 +1237,7 @@ Expected: PASS, 8 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 46 tests, `OK`
+Expected: 48 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1583,7 +1604,7 @@ Expected: PASS, 9 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 55 tests, `OK`
+Expected: 57 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2069,7 +2090,7 @@ Expected: PASS, 2 tests, `OK`. If it reports a skip with "no display available",
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 57 tests, `OK`
+Expected: 59 tests, `OK`
 
 - [ ] **Step 7: Commit**
 
@@ -2294,7 +2315,7 @@ Expected: PASS, 5 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 62 tests, `OK`
+Expected: 64 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2529,7 +2550,7 @@ Everything lives in the project folder. Nothing is written to `%TEMP%`.
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 64 tests, `OK`
+Expected: 66 tests, `OK`
 
 - [ ] **Step 7: Start the tool and check it by hand**
 
