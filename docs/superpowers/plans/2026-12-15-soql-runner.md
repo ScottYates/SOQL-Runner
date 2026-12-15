@@ -785,6 +785,16 @@ class SaveAndLoadTest(HistoryTestCase):
         with self.assertRaises(history.HistoryError):
             store.load()
 
+    def test_keys_in_a_default_section_are_not_queries(self):
+        self.path.write_text(
+            "[DEFAULT]\nq = shared\n\n[a@b.com]\n1 = SELECT 1\n", encoding="utf-8"
+        )
+        store = history.History(self.path, limit=10)
+
+        store.load()
+
+        self.assertEqual(store.queries("a@b.com"), ["SELECT 1"])
+
 
 class EscapeTest(unittest.TestCase):
     def test_a_query_is_flattened_onto_one_line(self):
@@ -895,12 +905,14 @@ class History:
         parser = configparser.ConfigParser(interpolation=None)
         parser.optionxform = str
         try:
-            with self.path.open("r", encoding="utf-8") as handle:
+            with self.path.open("r", encoding="utf-8-sig") as handle:
                 parser.read_file(handle)
         except configparser.Error as exc:
             raise HistoryError(self.path, str(exc)) from exc
         except (OSError, UnicodeDecodeError) as exc:
             raise HistoryError(self.path, str(exc)) from exc
+        # A [DEFAULT] section would leak its keys into every login's list.
+        parser.defaults().clear()
         for section in parser.sections():
             keys = sorted(parser.options(section), key=_sort_key)
             self._data[_login_for(section)] = [
@@ -944,13 +956,13 @@ class History:
 
 Run: `python -m unittest discover -s tests -t . -v -p "test_history.py"`
 
-Expected: PASS, 14 tests, `OK`
+Expected: PASS, 15 tests, `OK`
 
 - [ ] **Step 5: Run the whole suite**
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 40 tests, `OK`
+Expected: 41 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1237,7 +1249,7 @@ Expected: PASS, 8 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 48 tests, `OK`
+Expected: 49 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1604,7 +1616,7 @@ Expected: PASS, 9 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 57 tests, `OK`
+Expected: 58 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2090,7 +2102,7 @@ Expected: PASS, 2 tests, `OK`. If it reports a skip with "no display available",
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 59 tests, `OK`
+Expected: 60 tests, `OK`
 
 - [ ] **Step 7: Commit**
 
@@ -2315,7 +2327,7 @@ Expected: PASS, 5 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 64 tests, `OK`
+Expected: 65 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2550,7 +2562,7 @@ Everything lives in the project folder. Nothing is written to `%TEMP%`.
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 66 tests, `OK`
+Expected: 67 tests, `OK`
 
 - [ ] **Step 7: Start the tool and check it by hand**
 
