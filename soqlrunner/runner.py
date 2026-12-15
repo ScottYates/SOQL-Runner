@@ -6,6 +6,7 @@ through a queue so the UI can pick it up on its own schedule.
 
 from __future__ import annotations
 
+import os
 import queue
 import subprocess
 import threading
@@ -33,7 +34,6 @@ class ScriptRunner:
         self._lines: queue.Queue = queue.Queue()
         self._result: RunResult | None = None
         self._finished = False
-        self._started_at = 0.0
 
     @property
     def finished(self) -> bool:
@@ -50,14 +50,26 @@ class ScriptRunner:
         return self._process is not None and self._process.poll() is None
 
     def start(self, argv: list[str], cwd: Path) -> None:
-        """Start the child process. Raises RuntimeError if one is already running."""
+        """Start the child process.
+
+        Raises RuntimeError if one is already running, and lets the operating
+        system's own error through if the process cannot be started at all.
+        The previous run's result is left alone in that case, so a failed
+        start cannot lose it.
+
+        A run has to be drained to finished before another one is started,
+        otherwise the output of the first run is thrown away.
+        """
         if self.is_running:
             raise RuntimeError("a run is already in progress")
-        lines: queue.Queue = queue.Queue()
-        self._lines = lines
-        self._result = None
-        self._finished = False
-        self._started_at = time.monotonic()
+        environment = dict(os.environ)
+        # A Python child block buffers stdout when it is a pipe, so its output
+        # would only appear once the script finished. These two settings make
+        # the output arrive as it is produced, and make the child's encoding
+        # agree with what this module decodes.
+        environment["PYTHONUNBUFFERED"] = "1"
+        environment["PYTHONIOENCODING"] = "utf-8"
+        started_at = time.monotonic()
         process = subprocess.Popen(
             argv,
             cwd=str(cwd),
@@ -68,13 +80,20 @@ class ScriptRunner:
             encoding="utf-8",
             errors="replace",
             bufsize=1,
+            env=environment,
         )
+        # The state is only replaced once the child is really running, so a
+        # failed start leaves the previous run's result alone.
+        lines: queue.Queue = queue.Queue()
+        self._lines = lines
+        self._result = None
+        self._finished = False
         self._process = process
-        # The thread is given the process, the queue and the start time of this
-        # run, so a later run cannot take them over mid-flight.
+        # The thread is given the process, the queue and the start time of
+        # this run, so a later run cannot take them over mid-flight.
         threading.Thread(
             target=self._pump,
-            args=(process, lines, self._started_at),
+            args=(process, lines, started_at),
             daemon=True,
         ).start()
 
@@ -85,15 +104,25 @@ class ScriptRunner:
         started_at: float,
     ) -> None:
         stdout = process.stdout
-        if stdout is not None:
-            try:
-                for line in stdout:
-                    lines.put(line.rstrip("\r\n"))
-            finally:
-                # The pipe is closed here so the file handle is not left open
-                # for the garbage collector to complain about.
-                stdout.close()
-        code = process.wait()
+        code = -1
+        try:
+            if stdout is not None:
+                try:
+                    for line in stdout:
+                        lines.put(line.rstrip("\r\n"))
+                finally:
+                    # The pipe is closed here so the file handle is not left
+                    # open for the garbage collector to complain about.
+                    stdout.close()
+            code = process.wait()
+        except Exception as exc:
+            # Whatever went wrong, the run still has to end, so the caller
+            # gets a result and the end of the output.
+            lines.put(f"[the output could not be read: {exc}]")
+            code = process.poll()
+            if code is None:
+                process.kill()
+                code = process.wait()
         result = RunResult(
             exit_code=code,
             duration_seconds=time.monotonic() - started_at,
