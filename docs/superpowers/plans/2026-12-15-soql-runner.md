@@ -6,7 +6,7 @@
 
 **Architecture:** A thin tkinter layer over four pure-Python modules that hold every rule that can fail silently: `settings.py` reads the config, `scriptdef.py` expands the parameter template into an argument list, `history.py` stores queries per login, `runner.py` starts the child process and streams its output. The GUI lives in `ui.py` (main window), `output.py` (output window plus the search functions it calls) and `dialogs.py` (modal prompts). The search matching rules are module-level functions in `output.py` so they can be tested without creating a window.
 
-**Tech Stack:** Python 3.12, tkinter 8.6 (ships with Python), `configparser`, `subprocess`, `shlex`, `unittest`. No third-party packages.
+**Tech Stack:** Python 3.12, tkinter 8.6 (ships with Python), `configparser`, `subprocess`, `re`, `unittest`. No third-party packages.
 
 **Spec:** `docs/superpowers/specs/2026-12-15-soql-runner-design.md`
 
@@ -547,6 +547,18 @@ class SubstituteTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             scriptdef.tokenize_params('--soql "SELECT Id')
 
+    def test_an_apostrophe_in_a_value_is_not_a_quote(self):
+        tokens = scriptdef.tokenize_params("--name O'Brien --soql {soql}")
+
+        self.assertEqual(
+            tokens, ["--name", "O'Brien", "--soql", "{soql}"]
+        )
+
+    def test_an_empty_quoted_region_stays_an_empty_argument(self):
+        tokens = scriptdef.tokenize_params('--prefix "" --soql "{soql}"')
+
+        self.assertEqual(tokens, ["--prefix", "", "--soql", "{soql}"])
+
     def test_a_login_containing_a_placeholder_is_not_rewritten(self):
         tokens = scriptdef.tokenize_params("--login {login} --soql {soql}")
 
@@ -622,15 +634,19 @@ def tokenize_params(text: str) -> list[str]:
 
     Whitespace separates tokens. A quoted region stays in one token even when
     it holds spaces, and the quote characters are removed, whether the quote
-    opens the token or sits inside it. Backslashes are never treated as
-    escapes, so a Windows path survives intact.
+    opens the token or sits inside it after an equals sign. Backslashes are
+    never treated as escapes, so a Windows path survives intact.
+
+    A quote only opens a region at the start of a token or straight after an
+    equals sign, so an apostrophe in a plain value is just a character.
 
     Raises ValueError when a quote is never closed.
     """
     tokens: list[str] = []
     current: list[str] = []
+    started = False
     quote: str | None = None
-    for char in text:
+    for index, char in enumerate(text):
         if quote is not None:
             if char == quote:
                 quote = None
@@ -638,17 +654,25 @@ def tokenize_params(text: str) -> list[str]:
                 current.append(char)
             continue
         if char in "\"'":
-            quote = char
+            previous = text[index - 1] if index else ""
+            if not started or previous == "=":
+                quote = char
+                started = True
+                continue
+            current.append(char)
+            started = True
             continue
         if char.isspace():
-            if current:
+            if started:
                 tokens.append("".join(current))
                 current = []
+                started = False
             continue
         current.append(char)
+        started = True
     if quote is not None:
         raise ValueError(f"unterminated quote in the parameter template: {text!r}")
-    if current:
+    if started:
         tokens.append("".join(current))
     return tokens
 
@@ -686,13 +710,13 @@ def describe_command(argv: list[str]) -> str:
 
 Run: `python -m unittest discover -s tests -t . -v -p "test_scriptdef.py"`
 
-Expected: PASS, 15 tests, `OK`
+Expected: PASS, 17 tests, `OK`
 
 - [ ] **Step 5: Run the whole suite**
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 30 tests, `OK`
+Expected: 32 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1019,7 +1043,7 @@ Expected: PASS, 15 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 45 tests, `OK`
+Expected: 47 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1306,7 +1330,7 @@ Expected: PASS, 8 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 53 tests, `OK`
+Expected: 55 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1673,7 +1697,7 @@ Expected: PASS, 9 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 62 tests, `OK`
+Expected: 64 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2159,7 +2183,7 @@ Expected: PASS, 2 tests, `OK`. If it reports a skip with "no display available",
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 64 tests, `OK`
+Expected: 66 tests, `OK`
 
 - [ ] **Step 7: Commit**
 
@@ -2384,7 +2408,7 @@ Expected: PASS, 5 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 69 tests, `OK`
+Expected: 71 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2619,7 +2643,7 @@ Everything lives in the project folder. Nothing is written to `%TEMP%`.
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 71 tests, `OK`
+Expected: 73 tests, `OK`
 
 - [ ] **Step 7: Start the tool and check it by hand**
 

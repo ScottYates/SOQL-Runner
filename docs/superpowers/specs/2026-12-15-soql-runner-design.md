@@ -124,7 +124,7 @@ The `params` string is turned into an argument list, then the placeholders are r
 
 1. **Tokenise.** Split the params string into tokens, keeping quoted regions together:
    `--login {login} --soql "{soql}"` becomes `['--login', '{login}', '--soql', '{soql}']`.
-   Whitespace separates tokens. A quoted region stays in one token even when it holds spaces, and the quote characters are removed, whether the quote opens the token (`--soql "{soql}"`) or sits inside it (`--soql="{soql}"`). Backslashes are never treated as escapes, so a Windows path such as `C:\temp\out.csv` survives intact. A quote that is never closed is a configuration error, reported as such.
+   Whitespace separates tokens. A quoted region stays in one token even when it holds spaces, and the quote characters are removed, whether the quote opens the token (`--soql "{soql}"`) or sits inside it straight after an equals sign (`--soql="{soql}"`). A quote only opens a region at the start of a token or straight after an equals sign, so an apostrophe in a plain value is just a character. Backslashes are never treated as escapes, so a Windows path such as `C:\temp\out.csv` survives intact. An empty quoted region is an empty argument, not a missing one. A quote that is never closed is a configuration error, reported as such.
 2. **Substitute.** Within each token, the literal text `{login}` and `{soql}` is replaced wherever it appears, in a single pass so a replacement is never re-read as a template. So `--login {login}`, `--login={login}` and `--soql "{soql}"` all work.
 
 The result is an argument list passed to `subprocess.Popen` as a list. There is no shell, so a query containing spaces, quotes, `&`, `|`, or `>` cannot be reinterpreted by a shell, and Windows path quoting stays the caller's problem rather than the tool's.
@@ -251,7 +251,7 @@ The GUI layer is not unit tested. Its wiring is checked by hand once the core is
 | Package with a testable core | The rules that fail silently (argument splitting, key casing, `%` in queries, history order) are exactly the ones worth a unit test. |
 | History in a separate INI file | As requested, and it keeps the machine-managed file apart from the hand-edited one. |
 | Literal token substitution, not `str.format` | A query may contain braces. |
-| `posix=False` tokenising | Keeps Windows backslash paths intact. |
+| A hand-written tokeniser | A quote only opens a region at the start of a token or straight after an equals sign, so `--soql "{soql}"` and `--soql="{soql}"` both work while an apostrophe in a plain value stays a character. Backslashes are never escapes, so a Windows path survives intact. |
 | Child runs with the script's own folder as its working directory | Relative paths inside the user's script behave the same on every run, and files the script writes land next to it. |
 
 ## 10. Acceptance criteria
