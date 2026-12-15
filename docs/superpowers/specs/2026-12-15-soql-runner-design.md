@@ -194,6 +194,7 @@ Search operates on the full captured output held in memory, not on the visible t
 | --- | --- |
 | Config file missing | Dialog with the exact path and three buttons: Retry, Open config folder, Exit. |
 | Config file unparseable | Dialog with the path, the parser error text, and the same three buttons. |
+| Config file starts with a UTF-8 byte order mark | The file is read as `utf-8-sig`, so it loads with or without a BOM. PowerShell 5.1 and several editors write a BOM by default, and without this a BOM would look like the file has no sections at all. |
 | History file unparseable | Dialog with the path and the parser error. History is then treated as empty; the run continues. |
 | Script file missing | Error line in the output window: the resolved path and "file not found". No child is started. |
 | Script path is not a `.py` file | Warning line in the output window naming the file. No child is started. |

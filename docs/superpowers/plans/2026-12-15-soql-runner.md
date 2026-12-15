@@ -20,6 +20,7 @@
 - The child process runs with the script's own folder as its working directory, and its argument list is passed to `subprocess.Popen` as a list. Never build a shell command string.
 - Parameter templates are expanded by replacing the literal text `{login}` and `{soql}` inside each token after tokenising. Never use `str.format` on a query.
 - Files are written with `encoding="utf-8"`. History files are written with `newline="\n"`.
+- Config and history files are READ with `encoding="utf-8-sig"`, which accepts a file with or without a UTF-8 byte order mark. PowerShell 5.1 and several editors write a BOM by default, and a BOM would otherwise make the file look like it has no sections at all.
 - One conventional commit per task. Nothing is pushed.
 - The GUI is not unit tested beyond a construction smoke test. Its wiring is checked by hand.
 
@@ -192,6 +193,23 @@ class LoadSettingsTest(SettingsTestCase):
 
         self.assertEqual(settings.load_settings(config).history_limit, 100)
 
+    def test_a_byte_order_mark_does_not_break_the_file(self):
+        config = self.tmp / "bom.ini"
+        config.write_bytes(b"\xef\xbb\xbf[logins]\na@b.com = x\n")
+
+        result = settings.load_settings(config)
+
+        self.assertEqual(result.logins[0].name, "a@b.com")
+
+    def test_keys_in_a_default_section_are_not_logins(self):
+        config = self.write_config(
+            "[DEFAULT]\npath = shared.py\n\n[logins]\na@b.com = x\n"
+        )
+
+        result = settings.load_settings(config)
+
+        self.assertEqual([login.name for login in result.logins], ["a@b.com"])
+
     def test_the_history_path_defaults_next_to_the_config(self):
         config = self.write_config("[logins]\na@b.com =\n")
 
@@ -320,6 +338,8 @@ def _read_logins(parser: configparser.ConfigParser) -> tuple[Login, ...]:
         return ()
     logins = []
     for name in parser.options("logins"):
+        if name in parser.defaults():
+            continue
         logins.append(Login(name=name, description=parser.get("logins", name, fallback="")))
     return tuple(logins)
 
@@ -371,7 +391,7 @@ def load_settings(config_path: Path, history_path: Path | None = None) -> Settin
         raise ConfigError(config_path, "file not found")
     parser = make_parser()
     try:
-        with config_path.open("r", encoding="utf-8") as handle:
+        with config_path.open("r", encoding="utf-8-sig") as handle:
             parser.read_file(handle)
     except configparser.Error as exc:
         raise ConfigError(config_path, str(exc)) from exc
@@ -390,7 +410,7 @@ def load_settings(config_path: Path, history_path: Path | None = None) -> Settin
 
 Run: `python -m unittest discover -s tests -t . -v -p "test_settings.py"`
 
-Expected: PASS, 11 tests, `OK`
+Expected: PASS, 13 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -594,7 +614,7 @@ Expected: PASS, 11 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 22 tests, `OK`
+Expected: 24 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -909,7 +929,7 @@ Expected: PASS, 14 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 36 tests, `OK`
+Expected: 38 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1196,7 +1216,7 @@ Expected: PASS, 8 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 44 tests, `OK`
+Expected: 46 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1563,7 +1583,7 @@ Expected: PASS, 9 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 53 tests, `OK`
+Expected: 55 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2049,7 +2069,7 @@ Expected: PASS, 2 tests, `OK`. If it reports a skip with "no display available",
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 55 tests, `OK`
+Expected: 57 tests, `OK`
 
 - [ ] **Step 7: Commit**
 
@@ -2274,7 +2294,7 @@ Expected: PASS, 5 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 60 tests, `OK`
+Expected: 62 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2509,7 +2529,7 @@ Everything lives in the project folder. Nothing is written to `%TEMP%`.
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 62 tests, `OK`
+Expected: 64 tests, `OK`
 
 - [ ] **Step 7: Start the tool and check it by hand**
 
