@@ -1,0 +1,94 @@
+"""Tests for turning a parameter template into a real argument list."""
+
+import sys
+import unittest
+from pathlib import Path
+
+from soqlrunner import scriptdef
+from soqlrunner.settings import ScriptEntry
+
+
+def make_entry(params: str, python: str | None = None) -> ScriptEntry:
+    return ScriptEntry(
+        name="export",
+        path="scripts/example_export.py",
+        params=params,
+        description="",
+        python=python,
+        resolved_path=Path("C:/work/scripts/example_export.py"),
+    )
+
+
+class TokenizeTest(unittest.TestCase):
+    def test_splits_on_whitespace(self):
+        self.assertEqual(
+            scriptdef.tokenize_params("--login {login} --soql {soql}"),
+            ["--login", "{login}", "--soql", "{soql}"],
+        )
+
+    def test_keeps_a_quoted_region_together(self):
+        self.assertEqual(
+            scriptdef.tokenize_params('--soql "SELECT Id FROM Account"'),
+            ["--soql", "SELECT Id FROM Account"],
+        )
+
+    def test_keeps_windows_backslashes(self):
+        self.assertEqual(
+            scriptdef.tokenize_params(r'--out "C:\temp\out.csv"'),
+            ["--out", r"C:\temp\out.csv"],
+        )
+
+    def test_an_empty_template_gives_no_tokens(self):
+        self.assertEqual(scriptdef.tokenize_params(""), [])
+
+
+class SubstituteTest(unittest.TestCase):
+    def test_replaces_the_tokens_inside_a_token(self):
+        self.assertEqual(
+            scriptdef.substitute(["--login={login}", "--soql={soql}"], "a@b.com", "SELECT 1"),
+            ["--login=a@b.com", "--soql=SELECT 1"],
+        )
+
+    def test_a_query_containing_braces_is_not_rescanned(self):
+        tokens = scriptdef.tokenize_params('--soql "{soql}"')
+
+        result = scriptdef.substitute(tokens, "a@b.com", "SELECT '{login}' FROM Account")
+
+        self.assertEqual(result, ["--soql", "SELECT '{login}' FROM Account"])
+
+    def test_a_query_with_spaces_stays_one_argument(self):
+        tokens = scriptdef.tokenize_params('--soql "{soql}"')
+
+        result = scriptdef.substitute(tokens, "a@b.com", "SELECT Id FROM Account WHERE x = 1")
+
+        self.assertEqual(result, ["--soql", "SELECT Id FROM Account WHERE x = 1"])
+
+
+class BuildArgvTest(unittest.TestCase):
+    def test_uses_the_running_interpreter_and_the_script(self):
+        entry = make_entry("--login {login}")
+
+        argv = scriptdef.build_argv(entry, "a@b.com", "SELECT 1")
+
+        self.assertEqual(argv[0], sys.executable)
+        self.assertEqual(argv[1], str(entry.resolved_path))
+        self.assertEqual(argv[2:], ["--login", "a@b.com"])
+
+    def test_honours_a_configured_interpreter(self):
+        entry = make_entry("--login {login}", python="C:/Python/python.exe")
+
+        argv = scriptdef.build_argv(entry, "a@b.com", "SELECT 1")
+
+        self.assertEqual(argv[0], "C:/Python/python.exe")
+
+    def test_a_template_without_the_query_token_passes_no_query(self):
+        entry = make_entry("--login {login}")
+
+        argv = scriptdef.build_argv(entry, "a@b.com", "SELECT 1")
+
+        self.assertNotIn("SELECT 1", argv)
+
+
+class DescribeCommandTest(unittest.TestCase):
+    def test_quotes_an_argument_with_spaces(self):
+        self.assertEqual(scriptdef.describe_command(["a b", "c"]), '"a b" c')
