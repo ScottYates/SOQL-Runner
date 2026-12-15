@@ -92,6 +92,9 @@ def _read_logins(parser: configparser.ConfigParser) -> tuple[Login, ...]:
 
 
 def _read_scripts(parser: configparser.ConfigParser, config_path: Path) -> tuple[ScriptEntry, ...]:
+    # Imported here because scriptdef imports this module for ScriptEntry.
+    from .scriptdef import tokenize_params
+
     scripts = []
     for section in parser.sections():
         if not section.startswith("script:"):
@@ -103,11 +106,19 @@ def _read_scripts(parser: configparser.ConfigParser, config_path: Path) -> tuple
         if not raw_path:
             raise ConfigError(config_path, f"section [{section}] has no 'path'")
         python = (parser.get(section, "python", fallback="") or "").strip()
+        params = parser.get(section, "params", fallback="")
+        try:
+            tokenize_params(params)
+        except ValueError as exc:
+            # An unbalanced quote would otherwise crash the window at startup.
+            raise ConfigError(
+                config_path, f"section [{section}] has an unusable params template: {exc}"
+            ) from exc
         scripts.append(
             ScriptEntry(
                 name=name,
                 path=raw_path,
-                params=parser.get(section, "params", fallback=""),
+                params=params,
                 description=parser.get(section, "description", fallback=""),
                 python=python or None,
                 resolved_path=resolve_script_path(config_path, raw_path),

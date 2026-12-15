@@ -95,6 +95,14 @@ class LoadSettingsTest(SettingsTestCase):
         with self.assertRaises(settings.ConfigError):
             settings.load_settings(config)
 
+    def test_a_params_template_with_an_unbalanced_quote_raises(self):
+        config = self.write_config(
+            "[script:broken]\npath = export.py\nparams = --soql \"{soql}\n"
+        )
+
+        with self.assertRaises(settings.ConfigError):
+            settings.load_settings(config)
+
     def test_a_history_limit_that_is_not_a_number_raises(self):
         config = self.write_config("[settings]\nhistory_limit = lots\n")
 

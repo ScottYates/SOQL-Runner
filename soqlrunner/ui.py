@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
+from . import dialogs
 from .history import History
 from .output import OutputWindow
 from .runner import ScriptRunner
@@ -30,6 +31,8 @@ class MainWindow:
         self._runner = ScriptRunner()
         self._output: OutputWindow | None = None
         self._stopping = False
+        self._last_result = ""
+        self._poll_id: str | None = None
 
         self.master = master
         master.title("SOQL Runner")
@@ -38,6 +41,7 @@ class MainWindow:
 
         self._script_var = tk.StringVar(value="")
         self._status_var = tk.StringVar(value="")
+        self._warning_var = tk.StringVar(value="")
 
         panes = ttk.PanedWindow(master, orient="horizontal")
         panes.pack(fill="both", expand=True, padx=8, pady=8)
@@ -55,6 +59,9 @@ class MainWindow:
         login_scroll.pack(side="right", fill="y")
         self._login_list.configure(yscrollcommand=login_scroll.set)
         self._login_list.bind("<<ListboxSelect>>", self._on_login_selected)
+        ttk.Label(
+            left, textvariable=self._warning_var, foreground="#b00020", wraplength=320
+        ).pack(anchor="w")
 
         ttk.Label(left, text="History").pack(anchor="w", pady=(10, 0))
         history_box = ttk.Frame(left)
@@ -71,17 +78,15 @@ class MainWindow:
 
         script_row = ttk.Frame(right)
         script_row.pack(fill="x")
-        ttk.Label(script_row, text="Script:").pack(side="left")
-        self._script_box = ttk.Combobox(
-            script_row, textvariable=self._script_var, state="readonly", width=32
-        )
-        self._script_box.bind("<<ComboboxSelected>>", lambda _event: self._refresh_status())
         if len(self.settings.scripts) > 1:
+            ttk.Label(script_row, text="Script:").pack(side="left")
+            self._script_box = ttk.Combobox(
+                script_row, textvariable=self._script_var, state="readonly", width=32
+            )
+            self._script_box.bind("<<ComboboxSelected>>", lambda _event: self._refresh_status())
             self._script_box.pack(side="left", padx=(6, 0))
             self._script_box["values"] = [self._script_label(s) for s in self.settings.scripts]
             self._script_var.set(self._script_box["values"][0])
-        else:
-            self._script_box.pack_forget()
 
         ttk.Label(right, text="SOQL").pack(anchor="w", pady=(10, 0))
         self._editor = ScrolledText(right, wrap="none", font=("Consolas", 11), height=14)
@@ -103,6 +108,15 @@ class MainWindow:
         if self.settings.logins:
             self._login_list.selection_set(0)
             self._on_login_selected()
+        missing = []
+        if not self.settings.logins:
+            missing.append("no logins are configured")
+        if not self.settings.scripts:
+            missing.append("no scripts are configured")
+        if missing:
+            self._warning_var.set(
+                f"Warning: {' and '.join(missing)} in {self.settings.config_path}."
+            )
         self._refresh_status()
 
     @staticmethod
@@ -185,70 +199,78 @@ class MainWindow:
         if login is None:
             return
         if not messagebox.askyesno(
-            "SOQL Runner", f"Delete the saved queries for {login.name}?"
+            "SOQL Runner", f"Delete the saved queries for {login.name}?", parent=self.master
         ):
             return
         self.history.clear(login.name)
         try:
             self.history.save()
         except OSError as exc:
-            messagebox.showwarning(
-                "SOQL Runner", f"Could not save the history file:\n{exc}"
-            )
+            dialogs.warn(self.master, f"Could not save the history file:\n{exc}")
         self._refresh_history(login)
 
     def _refresh_status(self) -> None:
+        """The command line for the next run, plus the result of the last one."""
         login = self.selected_login()
         script = self.selected_script()
         if login is None or script is None:
-            self._status_var.set("")
+            self._status_var.set(self._last_result)
             return
-        argv = build_argv(script, login.name, self.query_text())
-        self._status_var.set("Will run: " + describe_command(argv))
+        try:
+            argv = build_argv(script, login.name, self.query_text())
+        except ValueError as exc:
+            # A hand-edited params template can still be wrong here, so the
+            # window says so instead of closing.
+            self._status_var.set(f"[error] {exc}")
+            return
+        text = "Will run: " + describe_command(argv)
+        if self._last_result:
+            text += "   |   " + self._last_result
+        self._status_var.set(text)
 
     def on_run(self) -> None:
         """Run the configured script with the login and the query."""
         if not self.settings.logins:
-            messagebox.showwarning(
-                "SOQL Runner", "The configuration file defines no logins."
-            )
+            dialogs.warn(self.master, "The configuration file defines no logins.")
             return
         login = self.selected_login()
         if login is None:
-            messagebox.showwarning("SOQL Runner", "Select a login first.")
+            dialogs.warn(self.master, "Select a login first.")
             return
         if not self.settings.scripts:
-            messagebox.showwarning(
-                "SOQL Runner", "The configuration file defines no scripts."
-            )
+            dialogs.warn(self.master, "The configuration file defines no scripts.")
             return
         script = self.selected_script()
         if script is None:
-            messagebox.showwarning("SOQL Runner", "Select a script first.")
+            dialogs.warn(self.master, "Select a script first.")
             return
         query = self.query_text().strip()
         if not query:
-            messagebox.showwarning("SOQL Runner", "Enter a SOQL query first.")
+            dialogs.warn(self.master, "Enter a SOQL query first.")
             return
         if self._runner.is_running:
-            messagebox.showwarning("SOQL Runner", "A run is already in progress.")
+            dialogs.warn(self.master, "A run is already in progress.")
             return
 
-        argv = build_argv(script, login.name, query)
+        try:
+            argv = build_argv(script, login.name, query)
+        except ValueError as exc:
+            dialogs.warn(self.master, f"The parameter template cannot be used:\n\n{exc}")
+            return
+
         if self.history.limit > 0:
             self.history.add(login.name, query)
             try:
                 self.history.save()
             except OSError as exc:
-                messagebox.showwarning(
-                    "SOQL Runner", f"Could not save the history file:\n{exc}"
-                )
+                dialogs.warn(self.master, f"Could not save the history file:\n{exc}")
             self._refresh_history(login)
 
         # A second run replaces the first run's output window.
         if self._output is not None:
             self._output.window.destroy()
         self._stopping = False
+        self._last_result = ""
         self._output = OutputWindow(self.master, f"Output - {login.name}")
         self._output.set_stop_callback(self.stop_run)
         self._output.window.protocol("WM_DELETE_WINDOW", self._on_output_closed)
@@ -258,18 +280,35 @@ class MainWindow:
         if problem is not None:
             self._output.append_lines([problem])
             self._output.disable_stop()
-            self._status_var.set(problem)
+            self._last_result = problem
+            self._refresh_status()
             return
 
-        self._runner.start(argv, cwd=script.resolved_path.parent)
+        try:
+            self._runner.start(argv, cwd=script.resolved_path.parent)
+        except (OSError, RuntimeError) as exc:
+            # The child could not be started at all, for example because the
+            # configured interpreter does not exist. Say so where the output
+            # would have been, and take the Stop button away.
+            problem = f"[error] the script could not be started: {exc}"
+            self._output.append_lines([problem])
+            self._output.disable_stop()
+            self._last_result = problem
+            self._refresh_status()
+            return
         self._status_var.set("Running: " + describe_command(argv))
+        if self._poll_id is not None:
+            # A previous run's poll is still scheduled, and it would drain this
+            # run as well and report its end twice.
+            self.master.after_cancel(self._poll_id)
+            self._poll_id = None
         self._poll()
 
     @staticmethod
     def _script_problem(script: ScriptEntry) -> str | None:
         """A message when the script cannot be run, or None when it can."""
         if not script.resolved_path.is_file():
-            return f"[error] script not found: {script.resolved_path}"
+            return f"[error] file not found: {script.resolved_path}"
         if script.resolved_path.suffix.lower() != ".py":
             return f"[warning] not a python script: {script.resolved_path}"
         return None
@@ -279,6 +318,7 @@ class MainWindow:
         if lines and self._output is not None:
             self._output.append_lines(lines)
         if self._runner.finished:
+            self._poll_id = None
             result = self._runner.result
             if result is not None:
                 if self._stopping:
@@ -287,17 +327,18 @@ class MainWindow:
                     if self._output is not None:
                         self._output.append_lines(["[stopped by the user]"])
                         self._output.disable_stop()
-                    self._status_var.set("Stopped")
+                    self._last_result = "Stopped"
                 else:
                     if self._output is not None:
                         if result.exit_code != 0:
                             self._output.append_lines([f"[exit code {result.exit_code}]"])
                         self._output.set_result(result)
-                    self._status_var.set(
+                    self._last_result = (
                         f"Finished: exit {result.exit_code} in {result.duration_seconds:.1f}s"
                     )
+                self._refresh_status()
             return
-        self.master.after(60, self._poll)
+        self._poll_id = self.master.after(60, self._poll)
 
     def stop_run(self) -> None:
         """End the running script."""
