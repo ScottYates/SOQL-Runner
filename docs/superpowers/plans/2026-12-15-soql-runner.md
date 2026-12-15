@@ -1281,6 +1281,22 @@ class RestartTest(RunnerTestCase):
 
             self.assertEqual(lines, ["RUN2"])
 
+    def test_a_new_run_starts_with_no_result(self):
+        first = self.write_script("print('RUN1')\n", name="first.py")
+        second = self.write_script(
+            "import time\ntime.sleep(5)\nprint('RUN2')\n", name="second.py"
+        )
+
+        runner = ScriptRunner()
+        runner.start([sys.executable, str(first)], cwd=self.tmp)
+        self.drain(runner)
+        self.assertIsNotNone(runner.result)
+
+        runner.start([sys.executable, str(second)], cwd=self.tmp)
+
+        self.assertIsNone(runner.result)
+        runner.stop()
+
 
 class ChildEnvironmentTest(RunnerTestCase):
     def test_the_child_runs_unbuffered_and_in_utf8(self):
@@ -1397,6 +1413,7 @@ class ScriptRunner:
         self._lines: queue.Queue = queue.Queue()
         self._result: RunResult | None = None
         self._finished = False
+        self._lock = threading.Lock()
 
     @property
     def finished(self) -> bool:
@@ -1446,14 +1463,15 @@ class ScriptRunner:
             env=environment,
         )
         # The state is only replaced once the child is really running, so a
-        # failed start leaves the previous run's result alone. The process is
-        # set before the result is cleared, so a superseded run's pump can
-        # never publish its result over the new one.
+        # failed start leaves the previous run's result alone. The swap and
+        # the pump's publishing of a result take the same lock, so a
+        # superseded run's pump can never publish over the new one.
         lines: queue.Queue = queue.Queue()
-        self._lines = lines
-        self._process = process
-        self._result = None
-        self._finished = False
+        with self._lock:
+            self._lines = lines
+            self._process = process
+            self._result = None
+            self._finished = False
         # The thread is given the process, the queue and the start time of
         # this run, so a later run cannot take them over mid-flight.
         threading.Thread(
@@ -1493,20 +1511,25 @@ class ScriptRunner:
             duration_seconds=time.monotonic() - started_at,
             command=tuple(process.args),
         )
-        if self._process is process:
-            self._result = result
+        with self._lock:
+            if self._process is process:
+                self._result = result
         lines.put(_EOF)
 
     def read_lines(self) -> list[str]:
         """The lines produced since the last call, in order."""
         out: list[str] = []
+        with self._lock:
+            pending = self._lines
         while True:
             try:
-                item = self._lines.get_nowait()
+                item = pending.get_nowait()
             except queue.Empty:
                 break
             if item is _EOF:
-                self._finished = True
+                with self._lock:
+                    if pending is self._lines:
+                        self._finished = True
                 break
             out.append(item)
         return out
@@ -1527,13 +1550,13 @@ class ScriptRunner:
 
 Run: `python -m unittest discover -s tests -t . -v -p "test_runner.py"`
 
-Expected: PASS, 13 tests, `OK`
+Expected: PASS, 14 tests, `OK`
 
 - [ ] **Step 5: Run the whole suite**
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 64 tests, `OK`
+Expected: 65 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1900,7 +1923,7 @@ Expected: PASS, 9 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 73 tests, `OK`
+Expected: 74 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2386,7 +2409,7 @@ Expected: PASS, 2 tests, `OK`. If it reports a skip with "no display available",
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 75 tests, `OK`
+Expected: 76 tests, `OK`
 
 - [ ] **Step 7: Commit**
 
@@ -2611,7 +2634,7 @@ Expected: PASS, 5 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 80 tests, `OK`
+Expected: 81 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2852,7 +2875,7 @@ Everything lives in the project folder. Nothing is written to `%TEMP%`.
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 82 tests, `OK`
+Expected: 83 tests, `OK`
 
 - [ ] **Step 7: Start the tool and check it by hand**
 
