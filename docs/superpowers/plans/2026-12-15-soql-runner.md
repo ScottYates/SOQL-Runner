@@ -1257,7 +1257,10 @@ class RestartTest(RunnerTestCase):
         first_result = runner.result
 
         with self.assertRaises(OSError):
-            runner.start([sys.executable, str(self.tmp / "missing.py")], cwd=self.tmp)
+            # The missing file is the program itself. A missing file passed as
+            # an argument would be the interpreter's problem, not a failure
+            # to start.
+            runner.start([str(self.tmp / "missing.py")], cwd=self.tmp)
 
         self.assertEqual(runner.result, first_result)
         self.assertTrue(runner.finished)
