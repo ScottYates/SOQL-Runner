@@ -7,7 +7,7 @@ never re-read as a template.
 
 from __future__ import annotations
 
-import shlex
+import re
 import subprocess
 import sys
 
@@ -16,28 +16,54 @@ from .settings import ScriptEntry
 LOGIN_TOKEN = "{login}"
 SOQL_TOKEN = "{soql}"
 
+_PLACEHOLDER = re.compile(r"\{login\}|\{soql\}")
+
 
 def tokenize_params(text: str) -> list[str]:
-    """Split a parameter template into tokens, keeping quoted regions together.
+    """Split a parameter template into tokens.
 
-    posix=False keeps backslashes in Windows paths instead of treating them
-    as escapes.
+    Whitespace separates tokens. A quoted region stays in one token even when
+    it holds spaces, and the quote characters are removed, whether the quote
+    opens the token or sits inside it. Backslashes are never treated as
+    escapes, so a Windows path survives intact.
+
+    Raises ValueError when a quote is never closed.
     """
-    lexer = shlex.shlex(text, posix=False)
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    tokens = []
-    for token in lexer:
-        if len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'":
-            token = token[1:-1]
-        tokens.append(token)
+    tokens: list[str] = []
+    current: list[str] = []
+    quote: str | None = None
+    for char in text:
+        if quote is not None:
+            if char == quote:
+                quote = None
+            else:
+                current.append(char)
+            continue
+        if char in "\"'":
+            quote = char
+            continue
+        if char.isspace():
+            if current:
+                tokens.append("".join(current))
+                current = []
+            continue
+        current.append(char)
+    if quote is not None:
+        raise ValueError(f"unterminated quote in the parameter template: {text!r}")
+    if current:
+        tokens.append("".join(current))
     return tokens
 
 
 def substitute(tokens: list[str], login: str, soql: str) -> list[str]:
-    """Replace the login and query placeholders inside each token."""
+    """Replace the login and query placeholders inside each token.
+
+    One pass, so a login that happens to contain the text {soql} is not
+    rewritten by the query.
+    """
+    values = {LOGIN_TOKEN: login, SOQL_TOKEN: soql}
     return [
-        token.replace(LOGIN_TOKEN, login).replace(SOQL_TOKEN, soql)
+        _PLACEHOLDER.sub(lambda match: values[match.group(0)], token)
         for token in tokens
     ]
 
@@ -50,5 +76,9 @@ def build_argv(entry: ScriptEntry, login: str, soql: str) -> list[str]:
 
 
 def describe_command(argv: list[str]) -> str:
-    """A readable rendering of a command line for the status line."""
+    """A readable rendering of a command line for the status line.
+
+    This is the Windows command line quoting, which is what the user sees and
+    can copy on this machine.
+    """
     return subprocess.list2cmdline(list(argv))

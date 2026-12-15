@@ -63,6 +63,32 @@ class SubstituteTest(unittest.TestCase):
 
         self.assertEqual(result, ["--soql", "SELECT Id FROM Account WHERE x = 1"])
 
+    def test_a_query_with_quotes_and_shell_characters_stays_one_argument(self):
+        query = "SELECT Id FROM Account WHERE X = \"a b\" AND Y LIKE '%a&b%' AND Z = 'x|y'"
+
+        tokens = scriptdef.tokenize_params('--soql "{soql}"')
+        result = scriptdef.substitute(tokens, "a@b.com", query)
+
+        self.assertEqual(result, ["--soql", query])
+
+    def test_a_quote_inside_a_token_stays_one_argument(self):
+        tokens = scriptdef.tokenize_params('--soql="{soql}"')
+
+        result = scriptdef.substitute(tokens, "a@b.com", "SELECT Id FROM Account")
+
+        self.assertEqual(result, ["--soql=SELECT Id FROM Account"])
+
+    def test_an_unterminated_quote_is_rejected(self):
+        with self.assertRaises(ValueError):
+            scriptdef.tokenize_params('--soql "SELECT Id')
+
+    def test_a_login_containing_a_placeholder_is_not_rewritten(self):
+        tokens = scriptdef.tokenize_params("--login {login} --soql {soql}")
+
+        result = scriptdef.substitute(tokens, "{soql}", "SELECT 1")
+
+        self.assertEqual(result, ["--login", "{soql}", "--soql", "SELECT 1"])
+
 
 class BuildArgvTest(unittest.TestCase):
     def test_uses_the_running_interpreter_and_the_script(self):
@@ -86,7 +112,7 @@ class BuildArgvTest(unittest.TestCase):
 
         argv = scriptdef.build_argv(entry, "a@b.com", "SELECT 1")
 
-        self.assertNotIn("SELECT 1", argv)
+        self.assertEqual(argv[2:], ["--login", "a@b.com"])
 
 
 class DescribeCommandTest(unittest.TestCase):
