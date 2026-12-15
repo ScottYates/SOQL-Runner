@@ -31,10 +31,12 @@ soql-runner/
   soqlrunner/
     __init__.py
     settings.py              main config load/save, path resolution
-    history.py               per-login query history, separate INI file
     scriptdef.py             script entry model + param template expansion
+    history.py               per-login query history, separate INI file
     runner.py                subprocess launch, streamed output
-    ui.py                    tkinter main window + output window
+    output.py                output window + the search logic behind it
+    ui.py                    main window, wires the widgets to the core
+    dialogs.py               modal dialogs and folder opening
   config/
     soql-runner.ini          hand-edited config
     query-history.ini        generated history, one section per login
@@ -42,16 +44,22 @@ soql-runner/
     example_export.py        example target script, prints to stdout
   tests/
     test_settings.py
-    test_history.py
     test_scriptdef.py
+    test_history.py
     test_runner.py
+    test_output.py
+    test_ui.py
+    test_entry.py
+    test_end_to_end.py
   docs/superpowers/specs/     this document
   README.md
 ```
 
-The tkinter layer only draws and wires events. All logic that can be wrong lives in `settings.py`, `history.py`, `scriptdef.py`, and `runner.py`, which are pure Python and unit tested.
+The tkinter layer only draws and wires events. All logic that can be wrong lives in `settings.py`, `history.py`, `scriptdef.py`, `runner.py`, and the search functions in `output.py`, which are pure Python and unit tested.
 
 The package is named `soqlrunner` while the entry script is `soql_runner.py`. They are deliberately not the same name: a package and a module of the same name in one folder is a footgun, because `import soql_runner` would resolve to the package rather than to the script that is running.
+
+The GUI is split across three files so each has one responsibility: `ui.py` owns the main window, `output.py` owns the output window and the search functions it calls, `dialogs.py` owns the modal dialogs. `output.py` holds its search logic as module-level functions rather than methods, so the matching rules can be tested without creating a window.
 
 ## 4. Configuration
 
@@ -96,7 +104,7 @@ description = Export query results to CSV
 
 ### 4.3 History file
 
-Default location: `<project root>/config/query-history.ini`, created on first run if absent. It is a separate file from the main config and is machine-managed.
+Default location: the folder holding the config file, named `query-history.ini`. With the default config path that is `<project root>/config/query-history.ini`. Created on first run if absent. Override with `--history PATH`. It is a separate file from the main config and is machine-managed.
 
 ```ini
 [scott@example.com]
@@ -116,11 +124,11 @@ The `params` string is turned into an argument list, then the placeholders are r
 1. **Tokenise.** Split the params string into tokens, keeping quoted regions together:
    `--login {login} --soql "{soql}"` becomes `['--login', '{login}', '--soql', '"{soql}"']`.
    Implementation: `shlex.shlex(text, posix=False)` with `whitespace_split = True` and `commenters = ''`, then strip one matching pair of surrounding quotes from each token. `posix=False` matters on Windows: it keeps backslashes in paths like `C:\temp\out.csv` instead of treating them as escapes.
-2. **Substitute.** Replace the literal tokens `{login}` and `{soql}` with the selected login and the query text.
+2. **Substitute.** Within each token, the literal text `{login}` and `{soql}` is replaced wherever it appears. So `--login {login}`, `--login={login}` and `--soql "{soql}"` all work.
 
 The result is an argument list passed to `subprocess.Popen` as a list. There is no shell, so a query containing spaces, quotes, `&`, `|`, or `>` cannot be reinterpreted by a shell, and Windows path quoting stays the caller's problem rather than the tool's.
 
-Placeholders are literal tokens, not `str.format` fields, so a query containing `{` or `}` is safe. Substitution happens after tokenising, and only on whole tokens: a query that itself contains the text `{login}` is inserted verbatim and is not replaced a second time.
+Placeholders are literal text, not `str.format` fields, so a query containing `{` or `}` is safe. Substitution happens after tokenising and the SOQL is inserted verbatim, so a query that itself contains the text `{login}` is never re-scanned and is passed through unchanged.
 
 If the params template does not contain `{soql}`, the query is not passed to the script. That is allowed and not an error; the status line shows the resolved command so the user can see what ran.
 
@@ -205,7 +213,7 @@ No condition closes the tool unexpectedly. A child process that hangs can always
 
 - `test_settings.py`
   - Parses a config fixture with a mixed-case login and a script section.
-  - Login key case survives a save and reload round trip.
+  - Login key case is preserved on load.
   - A config containing `%` in a value loads without an interpolation error.
   - A relative script path resolves against the config file's folder.
   - `history_limit` defaults to 100 and takes an override from `[settings]`.
@@ -220,6 +228,7 @@ No condition closes the tool unexpectedly. A child process that hangs can always
   - Ordering: oldest first, newest last.
   - The cap drops the oldest entries.
   - A limit of 0 keeps nothing.
+  - A login name keeps its case through a save and reload round trip.
   - Round trip through a file with a multi-line query, a `%` in the query, and a query containing a `#`.
 - `test_runner.py`
   - Runs a small script and captures stdout.
