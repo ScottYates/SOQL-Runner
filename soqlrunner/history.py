@@ -10,8 +10,10 @@ from __future__ import annotations
 import configparser
 from pathlib import Path
 
-RESERVED_SECTION = "DEFAULT"
-ALIAS_SECTION = "default-login"
+# The history file gives one section per login, so the name DEFAULT is not
+# reserved here. Moving the parser's own default section out of the way lets
+# a login called DEFAULT, and one called default-login, both round trip.
+PARSER_DEFAULT_SECTION = "__soqlrunner_defaults__"
 
 _ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\"}
 
@@ -54,16 +56,8 @@ def decode_query(value: str) -> str:
     return "".join(out)
 
 
-def _section_for(login: str) -> str:
-    return ALIAS_SECTION if login == RESERVED_SECTION else login
-
-
-def _login_for(section: str) -> str:
-    return RESERVED_SECTION if section == ALIAS_SECTION else section
-
-
 def _sort_key(key: str) -> tuple[int, str]:
-    return (int(key), "") if key.isdigit() else (10 ** 9, key)
+    return (int(key), "") if key.isdecimal() else (10 ** 9, key)
 
 
 class History:
@@ -79,7 +73,9 @@ class History:
         self._data = {}
         if not self.path.is_file():
             return
-        parser = configparser.ConfigParser(interpolation=None)
+        parser = configparser.ConfigParser(
+            interpolation=None, default_section=PARSER_DEFAULT_SECTION
+        )
         parser.optionxform = str
         try:
             with self.path.open("r", encoding="utf-8-sig") as handle:
@@ -92,21 +88,23 @@ class History:
         parser.defaults().clear()
         for section in parser.sections():
             keys = sorted(parser.options(section), key=_sort_key)
-            self._data[_login_for(section)] = [
-                decode_query(parser.get(section, key)) for key in keys
-            ]
+            queries = [decode_query(parser.get(section, key)) for key in keys]
+            if 0 < self.limit < len(queries):
+                queries = queries[len(queries) - self.limit :]
+            self._data[section] = queries
 
     def save(self) -> None:
         """Write the history file back out."""
-        parser = configparser.ConfigParser(interpolation=None)
+        parser = configparser.ConfigParser(
+            interpolation=None, default_section=PARSER_DEFAULT_SECTION
+        )
         parser.optionxform = str
         for login, queries in self._data.items():
             if not queries:
                 continue
-            section = _section_for(login)
-            parser.add_section(section)
+            parser.add_section(login)
             for index, query in enumerate(queries, start=1):
-                parser.set(section, str(index), encode_query(query))
+                parser.set(login, str(index), encode_query(query))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("w", encoding="utf-8", newline="\n") as handle:
             parser.write(handle)

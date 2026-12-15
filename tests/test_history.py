@@ -95,15 +95,40 @@ class SaveAndLoadTest(HistoryTestCase):
         self.assertEqual(reloaded.queries("Scott@Example.com"), ["SELECT 1"])
         self.assertEqual(reloaded.queries("scott@example.com"), [])
 
-    def test_a_login_called_default_is_not_lost(self):
+    def test_logins_called_default_and_default_login_both_survive(self):
         store = history.History(self.path, limit=10)
         store.add("DEFAULT", "SELECT 1")
+        store.add("default-login", "SELECT 2")
 
         store.save()
         reloaded = history.History(self.path, limit=10)
         reloaded.load()
 
         self.assertEqual(reloaded.queries("DEFAULT"), ["SELECT 1"])
+        self.assertEqual(reloaded.queries("default-login"), ["SELECT 2"])
+
+    def test_two_logins_round_trip_through_one_file(self):
+        store = history.History(self.path, limit=10)
+        store.add("a@b.com", "SELECT 1")
+        store.add("c@d.com", "SELECT 2")
+
+        store.save()
+        reloaded = history.History(self.path, limit=10)
+        reloaded.load()
+
+        self.assertEqual(reloaded.queries("a@b.com"), ["SELECT 1"])
+        self.assertEqual(reloaded.queries("c@d.com"), ["SELECT 2"])
+
+    def test_the_limit_also_applies_when_loading(self):
+        store = history.History(self.path, limit=10)
+        for query in ("one", "two", "three"):
+            store.add("a@b.com", query)
+        store.save()
+
+        reloaded = history.History(self.path, limit=2)
+        reloaded.load()
+
+        self.assertEqual(reloaded.queries("a@b.com"), ["two", "three"])
 
     def test_a_missing_file_loads_as_empty(self):
         store = history.History(self.tmp / "nothing.ini", limit=10)
@@ -119,7 +144,7 @@ class SaveAndLoadTest(HistoryTestCase):
         with self.assertRaises(history.HistoryError):
             store.load()
 
-    def test_keys_in_a_default_section_are_not_queries(self):
+    def test_a_default_section_does_not_leak_into_other_logins(self):
         self.path.write_text(
             "[DEFAULT]\nq = shared\n\n[a@b.com]\n1 = SELECT 1\n", encoding="utf-8"
         )
