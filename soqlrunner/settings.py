@@ -87,8 +87,6 @@ def _read_logins(parser: configparser.ConfigParser) -> tuple[Login, ...]:
         return ()
     logins = []
     for name in parser.options("logins"):
-        if name in parser.defaults():
-            continue
         logins.append(Login(name=name, description=parser.get("logins", name, fallback="")))
     return tuple(logins)
 
@@ -146,6 +144,10 @@ def load_settings(config_path: Path, history_path: Path | None = None) -> Settin
         raise ConfigError(config_path, str(exc)) from exc
     except (OSError, UnicodeDecodeError) as exc:
         raise ConfigError(config_path, str(exc)) from exc
+    # A [DEFAULT] section would otherwise leak its keys into every other
+    # section: its options would be listed as logins, and a script section
+    # with no path of its own would silently inherit one. The tool ignores it.
+    parser.defaults().clear()
     return Settings(
         config_path=config_path,
         history_path=Path(history_path) if history_path else default_history_path(config_path),

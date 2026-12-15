@@ -123,6 +123,24 @@ class LoadSettingsTest(SettingsTestCase):
 
         self.assertEqual([login.name for login in result.logins], ["a@b.com"])
 
+    def test_a_login_that_shadows_a_default_key_is_kept(self):
+        config = self.write_config(
+            "[DEFAULT]\na@b.com = shared\n\n[logins]\na@b.com = mine\n"
+        )
+
+        result = settings.load_settings(config)
+
+        self.assertEqual([login.name for login in result.logins], ["a@b.com"])
+        self.assertEqual(result.logins[0].description, "mine")
+
+    def test_a_script_path_is_not_inherited_from_a_default_key(self):
+        config = self.write_config(
+            "[DEFAULT]\npath = shared.py\n\n[script:export]\nparams = --login {login}\n"
+        )
+
+        with self.assertRaises(settings.ConfigError):
+            settings.load_settings(config)
+
     def test_the_history_path_defaults_next_to_the_config(self):
         config = self.write_config("[logins]\na@b.com =\n")
 
