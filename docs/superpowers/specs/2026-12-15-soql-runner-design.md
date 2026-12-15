@@ -146,6 +146,10 @@ If the params template does not contain `{soql}`, the query is not passed to the
 9. The output window opens and streams the child's stdout and stderr as lines arrive, interleaved in arrival order.
 10. The child exits. Exit code and elapsed time appear on the output window status line. A non-zero exit code is shown as an error line in the output, and the window stays open.
 
+The child is started with `PYTHONUNBUFFERED=1` and `PYTHONIOENCODING=utf-8` in its environment. A Python child block buffers its stdout when it is a pipe, so without the first setting the output would only appear once the script finished; the second makes the child's encoding agree with what the tool decodes.
+
+A run has to be drained before another one starts. Starting a second run while the first has not been drained throws the first run's unread output away.
+
 ## 6. User interface
 
 ### 6.1 Main window
