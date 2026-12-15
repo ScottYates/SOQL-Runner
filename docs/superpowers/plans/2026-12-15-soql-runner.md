@@ -1125,6 +1125,7 @@ Create `tests/test_runner.py`:
 ```python
 """Tests for running the configured script and collecting its output."""
 
+import queue
 import sys
 import time
 import unittest
@@ -1309,6 +1310,44 @@ class ChildEnvironmentTest(RunnerTestCase):
         runner.stop()
 
         self.assertEqual(lines, ["early"])
+
+
+class BrokenPipeTest(RunnerTestCase):
+    """The pump has to end the run even when the output cannot be read."""
+
+    class BrokenProcess:
+        def __init__(self):
+            self.args = ("fake",)
+            self.stdout = self._lines()
+
+        def _lines(self):
+            yield "hello\n"
+            raise OSError("the pipe broke")
+
+        def wait(self, timeout=None):
+            return 0
+
+        def poll(self):
+            return 0
+
+        def kill(self):
+            return None
+
+    def test_a_broken_output_stream_still_ends_the_run(self):
+        runner = ScriptRunner()
+        process = self.BrokenProcess()
+        runner._process = process
+        lines: queue.Queue = queue.Queue()
+
+        runner._pump(process, lines, time.monotonic())
+
+        collected = []
+        while not lines.empty():
+            collected.append(lines.get_nowait())
+        self.assertIn("hello", collected)
+        self.assertTrue(any("could not be read" in line for line in collected))
+        self.assertIsNotNone(runner.result)
+        self.assertEqual(runner.result.exit_code, 0)
 ```
 
 - [ ] **Step 2: Run the test to verify it fails**
@@ -1407,12 +1446,14 @@ class ScriptRunner:
             env=environment,
         )
         # The state is only replaced once the child is really running, so a
-        # failed start leaves the previous run's result alone.
+        # failed start leaves the previous run's result alone. The process is
+        # set before the result is cleared, so a superseded run's pump can
+        # never publish its result over the new one.
         lines: queue.Queue = queue.Queue()
         self._lines = lines
+        self._process = process
         self._result = None
         self._finished = False
-        self._process = process
         # The thread is given the process, the queue and the start time of
         # this run, so a later run cannot take them over mid-flight.
         threading.Thread(
@@ -1486,13 +1527,13 @@ class ScriptRunner:
 
 Run: `python -m unittest discover -s tests -t . -v -p "test_runner.py"`
 
-Expected: PASS, 12 tests, `OK`
+Expected: PASS, 13 tests, `OK`
 
 - [ ] **Step 5: Run the whole suite**
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 63 tests, `OK`
+Expected: 64 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1859,7 +1900,7 @@ Expected: PASS, 9 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 72 tests, `OK`
+Expected: 73 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2345,7 +2386,7 @@ Expected: PASS, 2 tests, `OK`. If it reports a skip with "no display available",
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 74 tests, `OK`
+Expected: 75 tests, `OK`
 
 - [ ] **Step 7: Commit**
 
@@ -2570,7 +2611,7 @@ Expected: PASS, 5 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 79 tests, `OK`
+Expected: 80 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2811,7 +2852,7 @@ Everything lives in the project folder. Nothing is written to `%TEMP%`.
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 81 tests, `OK`
+Expected: 82 tests, `OK`
 
 - [ ] **Step 7: Start the tool and check it by hand**
 
