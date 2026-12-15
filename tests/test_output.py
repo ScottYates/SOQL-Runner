@@ -51,3 +51,25 @@ class FindMatchesTest(unittest.TestCase):
 
     def test_a_needle_longer_than_the_line_finds_nothing(self):
         self.assertEqual(output.find_matches(["ab"], "abcdef"), [])
+
+    def test_finds_two_hits_on_one_line(self):
+        matches = output.find_matches(["aXbXc"], "X", match_case=True)
+
+        self.assertEqual(
+            [(m.line_index, m.start, m.end) for m in matches],
+            [(0, 1, 2), (0, 3, 4)],
+        )
+
+    def test_regex_mode_honours_match_case(self):
+        matches = output.find_matches(
+            ["ID=42", "id=7"], r"id=\d+", match_case=True, use_regex=True
+        )
+
+        self.assertEqual([(m.line_index, m.start) for m in matches], [(1, 0)])
+
+    def test_offsets_stay_on_the_original_line_when_lowercasing_grows_it(self):
+        # Lowercasing this character makes the line one character longer, so
+        # offsets taken from the lowercased text would point one past the hit.
+        matches = output.find_matches(["\u0130x"], "x")
+
+        self.assertEqual([(m.start, m.end) for m in matches], [(1, 2)])

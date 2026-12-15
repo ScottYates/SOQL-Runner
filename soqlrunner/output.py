@@ -12,6 +12,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from tkinter import filedialog, ttk
 from tkinter.scrolledtext import ScrolledText
+from typing import TYPE_CHECKING
+
+from .scriptdef import describe_command
+
+if TYPE_CHECKING:
+    from .runner import RunResult
 
 MATCH_TAG = "match"
 CURRENT_TAG = "current"
@@ -38,22 +44,15 @@ def find_matches(
     """
     if not needle:
         return []
-    if use_regex:
-        flags = 0 if match_case else re.IGNORECASE
-        pattern = re.compile(needle, flags)
-        matches = []
-        for index, line in enumerate(lines):
-            for found in pattern.finditer(line):
-                matches.append(Match(index, found.start(), found.end()))
-        return matches
-    haystack = needle if match_case else needle.lower()
+    flags = 0 if match_case else re.IGNORECASE
+    # A literal needle is escaped, so the two modes differ only in that. The
+    # offsets come from the original line: lowercasing a line first would
+    # move them for the few characters whose lowercase form is longer.
+    pattern = re.compile(needle if use_regex else re.escape(needle), flags)
     matches = []
     for index, line in enumerate(lines):
-        target = line if match_case else line.lower()
-        start = target.find(haystack)
-        while start != -1:
-            matches.append(Match(index, start, start + len(needle)))
-            start = target.find(haystack, start + len(needle))
+        for found in pattern.finditer(line):
+            matches.append(Match(index, found.start(), found.end()))
     return matches
 
 
@@ -64,7 +63,7 @@ class OutputWindow:
         self._lines: list[str] = []
         self._matches: list[Match] = []
         self._match_lines: list[int] = []
-        self._position = 0
+        self._position = -1
         self._needle = ""
         self._match_case = False
         self._use_regex = False
@@ -103,13 +102,18 @@ class OutputWindow:
         ttk.Button(top, text="Next", command=self.next_match).pack(side="left", padx=(4, 0))
         ttk.Label(top, textvariable=self._count_var).pack(side="left", padx=(8, 0))
 
+        # The message about an invalid pattern sits directly under the search
+        # box, where the user is typing.
+        ttk.Label(self.window, textvariable=self._error_var, foreground="#b00020").pack(
+            anchor="w", padx=(8, 0)
+        )
+
         body = ttk.Frame(self.window, padding=(8, 0, 8, 0))
         body.pack(fill="both", expand=True)
         self._text = ScrolledText(body, wrap="none", font=("Consolas", 10))
         self._text.pack(fill="both", expand=True)
         self._text.tag_configure(MATCH_TAG, background="#ffe680", foreground="black")
         self._text.tag_configure(CURRENT_TAG, background="#ff9f43", foreground="black")
-        ttk.Label(body, textvariable=self._error_var, foreground="#b00020").pack(anchor="w")
 
         bottom = ttk.Frame(self.window, padding=(8, 8))
         bottom.pack(fill="x")
@@ -136,58 +140,60 @@ class OutputWindow:
 
     def append(self, line: str) -> None:
         """Add one line of output."""
-        self._lines.append(line)
-        if self._needle:
-            self._render()
-        else:
-            self._text.configure(state="normal")
-            self._text.insert("end", line + "\n")
-            self._text.configure(state="disabled")
+        self.append_lines([line])
 
     def append_lines(self, lines: list[str]) -> None:
         """Add several lines of output."""
-        for line in lines:
-            self.append(line)
+        self._lines.extend(lines)
+        if self._needle:
+            # The whole output is rebuilt once per batch, not once per line,
+            # so a search typed during a long run does not get slower per line.
+            self._render()
+        else:
+            self._text.configure(state="normal")
+            self._text.insert("end", "".join(line + "\n" for line in lines))
+            self._text.configure(state="disabled")
 
     def set_lines(self, lines: list[str]) -> None:
         """Replace everything that was captured."""
         self._lines = list(lines)
+        self._position = -1
         self._render()
 
     def apply_filter(self) -> None:
         """Re-run the search over the captured output."""
-        self._needle = self._search_var.get()
-        self._match_case = self._match_case_var.get()
-        self._use_regex = self._regex_var.get()
-        self._hide_non_matching = self._hide_var.get()
+        needle = self._search_var.get()
+        match_case = self._match_case_var.get()
+        use_regex = self._regex_var.get()
+        hide_non_matching = self._hide_var.get()
+        try:
+            find_matches(self._lines, needle, match_case, use_regex)
+        except re.error as exc:
+            # The pattern cannot be used, so the previous filter stays in
+            # effect and nothing is rebuilt.
+            self._error_var.set(str(exc))
+            return
+        self._error_var.set("")
+        self._needle = needle
+        self._match_case = match_case
+        self._use_regex = use_regex
+        self._hide_non_matching = hide_non_matching
+        self._position = -1
         self._render()
 
     def _render(self) -> None:
-        """Rebuild the visible text from the captured lines and the current filter."""
-        error = None
-        matches: list[Match] = []
-        if self._needle:
-            try:
-                matches = find_matches(
-                    self._lines, self._needle, self._match_case, self._use_regex
-                )
-            except re.error as exc:
-                error = str(exc)
-        self._matches = matches
-        self._match_lines = sorted({match.line_index for match in matches})
+        """Rebuild the visible text from the captured lines and the applied filter."""
+        self._matches = find_matches(
+            self._lines, self._needle, self._match_case, self._use_regex
+        )
+        self._match_lines = sorted({match.line_index for match in self._matches})
         if self._needle and self._hide_non_matching:
             visible = [self._lines[index] for index in self._match_lines]
         else:
             visible = list(self._lines)
         self._write_lines(visible)
-        self._highlight(visible)
-        self._position = 0
-        if error:
-            self._error_var.set(error)
-            self._count_var.set("invalid pattern")
-        else:
-            self._error_var.set("")
-            self._count_var.set(f"{len(self._matches)} matches")
+        self._highlight()
+        self._count_var.set(f"{len(self._matches)} matches")
 
     def _write_lines(self, lines: list[str]) -> None:
         self._text.configure(state="normal")
@@ -205,7 +211,7 @@ class OutputWindow:
                 return None
         return line_index + 1
 
-    def _highlight(self, visible: list[str]) -> None:
+    def _highlight(self) -> None:
         self._text.configure(state="normal")
         self._text.tag_remove(MATCH_TAG, "1.0", "end")
         self._text.tag_remove(CURRENT_TAG, "1.0", "end")
@@ -225,7 +231,12 @@ class OutputWindow:
     def _goto(self, step: int) -> None:
         if not self._matches:
             return
-        self._position = (self._position + step) % len(self._matches)
+        if self._position < 0:
+            # Nothing is selected yet, so the first Next goes to the first
+            # match and the first Previous goes to the last one.
+            self._position = 0 if step > 0 else len(self._matches) - 1
+        else:
+            self._position = (self._position + step) % len(self._matches)
         self._select_match(self._matches[self._position])
 
     def _select_match(self, match: Match) -> None:
@@ -252,9 +263,10 @@ class OutputWindow:
             return
         Path(path).write_text("\n".join(self._lines) + "\n", encoding="utf-8")
 
-    def set_result(self, result) -> None:
-        """Show how the run ended."""
+    def set_result(self, result: RunResult) -> None:
+        """Show how the run ended: the exit code, the elapsed time and the command."""
         self._stop_button.configure(state="disabled")
         self._status_var.set(
-            f"exit {result.exit_code} in {result.duration_seconds:.1f}s"
+            f"exit {result.exit_code} in {result.duration_seconds:.1f}s: "
+            f"{describe_command(result.command)}"
         )
