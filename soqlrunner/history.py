@@ -89,7 +89,7 @@ class History:
         for section in parser.sections():
             keys = sorted(parser.options(section), key=_sort_key)
             queries = [decode_query(parser.get(section, key)) for key in keys]
-            if 0 < self.limit < len(queries):
+            if len(queries) > self.limit:
                 queries = queries[len(queries) - self.limit :]
             self._data[section] = queries
 

@@ -130,6 +130,16 @@ class SaveAndLoadTest(HistoryTestCase):
 
         self.assertEqual(reloaded.queries("a@b.com"), ["two", "three"])
 
+    def test_a_limit_of_zero_keeps_nothing_when_loading(self):
+        store = history.History(self.path, limit=10)
+        store.add("a@b.com", "SELECT 1")
+        store.save()
+
+        reloaded = history.History(self.path, limit=0)
+        reloaded.load()
+
+        self.assertEqual(reloaded.queries("a@b.com"), [])
+
     def test_a_missing_file_loads_as_empty(self):
         store = history.History(self.tmp / "nothing.ini", limit=10)
 
