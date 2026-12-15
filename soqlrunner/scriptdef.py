@@ -28,18 +28,22 @@ def tokenize_params(text: str) -> list[str]:
     never treated as escapes, so a Windows path survives intact.
 
     A quote only opens a region at the start of a token or straight after an
-    equals sign, so an apostrophe in a plain value is just a character.
+    equals sign, so an apostrophe in a plain value is just a character. A
+    quoted value that contains its own quote character is rejected rather
+    than guessed at.
 
     Raises ValueError when a quote is never closed.
     """
     tokens: list[str] = []
     current: list[str] = []
     started = False
+    closed = False
     quote: str | None = None
     for index, char in enumerate(text):
         if quote is not None:
             if char == quote:
                 quote = None
+                closed = True
             else:
                 current.append(char)
             continue
@@ -49,6 +53,11 @@ def tokenize_params(text: str) -> list[str]:
                 quote = char
                 started = True
                 continue
+            if closed:
+                raise ValueError(
+                    "a quoted value in the parameter template contains its own "
+                    f"quote character: {text!r}"
+                )
             current.append(char)
             started = True
             continue
@@ -57,7 +66,13 @@ def tokenize_params(text: str) -> list[str]:
                 tokens.append("".join(current))
                 current = []
                 started = False
+                closed = False
             continue
+        if closed:
+            raise ValueError(
+                "a quoted value in the parameter template contains its own "
+                f"quote character: {text!r}"
+            )
         current.append(char)
         started = True
     if quote is not None:

@@ -94,6 +94,10 @@ class SubstituteTest(unittest.TestCase):
 
         self.assertEqual(tokens, ["--prefix", "", "--soql", "{soql}"])
 
+    def test_a_quoted_value_with_its_own_quote_is_rejected(self):
+        with self.assertRaises(ValueError):
+            scriptdef.tokenize_params("--name 'O'Brien'")
+
     def test_a_login_containing_a_placeholder_is_not_rewritten(self):
         tokens = scriptdef.tokenize_params("--login {login} --soql {soql}")
 
