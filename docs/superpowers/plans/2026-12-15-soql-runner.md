@@ -1615,18 +1615,18 @@ class FindMatchesTest(unittest.TestCase):
         self.assertEqual(matches, [])
 
     def test_regex_mode_finds_each_hit(self):
-        matches = output.find_matches(["id=42", "id=7"], r"id=\d+")
+        matches = output.find_matches(["id=42", "id=7"], r"id=\d+", use_regex=True)
 
         self.assertEqual([(m.line_index, m.start) for m in matches], [(0, 3), (1, 3)])
 
     def test_regex_mode_is_case_insensitive_by_default(self):
-        matches = output.find_matches(["ID=42"], "id=\\d+")
+        matches = output.find_matches(["ID=42"], "id=\\d+", use_regex=True)
 
         self.assertEqual(len(matches), 1)
 
     def test_an_invalid_pattern_raises(self):
         with self.assertRaises(re.error):
-            output.find_matches(["x"], "[")
+            output.find_matches(["x"], "[", use_regex=True)
 
     def test_an_empty_needle_finds_nothing(self):
         self.assertEqual(output.find_matches(["x"], ""), [])
