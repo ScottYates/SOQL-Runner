@@ -1,0 +1,129 @@
+"""Per-login query history, kept in its own INI file.
+
+One section per login with numbered keys in order, so the file stays
+readable and can be edited by hand. A query is flattened onto one line so
+it cannot break the file structure.
+"""
+
+from __future__ import annotations
+
+import configparser
+from pathlib import Path
+
+RESERVED_SECTION = "DEFAULT"
+ALIAS_SECTION = "default-login"
+
+_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\"}
+
+
+class HistoryError(Exception):
+    """The history file exists but cannot be read."""
+
+    def __init__(self, path: Path, message: str) -> None:
+        super().__init__(f"{path}: {message}")
+        self.path = Path(path)
+        self.message = message
+
+
+def encode_query(query: str) -> str:
+    """Flatten a query onto one line so it can live in an INI value."""
+    return (
+        query.replace("\\", "\\\\")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+
+
+def decode_query(value: str) -> str:
+    """Undo encode_query."""
+    out = []
+    index = 0
+    while index < len(value):
+        char = value[index]
+        if char == "\\" and index + 1 < len(value):
+            following = value[index + 1]
+            out.append(_ESCAPES.get(following, "\\" + following))
+            index += 2
+        elif char == "\\":
+            out.append("\\")
+            index += 1
+        else:
+            out.append(char)
+            index += 1
+    return "".join(out)
+
+
+def _section_for(login: str) -> str:
+    return ALIAS_SECTION if login == RESERVED_SECTION else login
+
+
+def _login_for(section: str) -> str:
+    return RESERVED_SECTION if section == ALIAS_SECTION else section
+
+
+def _sort_key(key: str) -> tuple[int, str]:
+    return (int(key), "") if key.isdigit() else (10 ** 9, key)
+
+
+class History:
+    """The saved queries for every login."""
+
+    def __init__(self, path: Path, limit: int = 100) -> None:
+        self.path = Path(path)
+        self.limit = limit
+        self._data: dict[str, list[str]] = {}
+
+    def load(self) -> None:
+        """Read the history file. A missing file simply means no history yet."""
+        self._data = {}
+        if not self.path.is_file():
+            return
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.optionxform = str
+        try:
+            with self.path.open("r", encoding="utf-8-sig") as handle:
+                parser.read_file(handle)
+        except configparser.Error as exc:
+            raise HistoryError(self.path, str(exc)) from exc
+        except (OSError, UnicodeDecodeError) as exc:
+            raise HistoryError(self.path, str(exc)) from exc
+        # A [DEFAULT] section would leak its keys into every login's list.
+        parser.defaults().clear()
+        for section in parser.sections():
+            keys = sorted(parser.options(section), key=_sort_key)
+            self._data[_login_for(section)] = [
+                decode_query(parser.get(section, key)) for key in keys
+            ]
+
+    def save(self) -> None:
+        """Write the history file back out."""
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.optionxform = str
+        for login, queries in self._data.items():
+            if not queries:
+                continue
+            section = _section_for(login)
+            parser.add_section(section)
+            for index, query in enumerate(queries, start=1):
+                parser.set(section, str(index), encode_query(query))
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("w", encoding="utf-8", newline="\n") as handle:
+            parser.write(handle)
+
+    def queries(self, login: str) -> list[str]:
+        """The saved queries for one login, oldest first."""
+        return list(self._data.get(login, []))
+
+    def add(self, login: str, query: str) -> None:
+        """Save a query for a login, dropping the oldest when the limit is reached."""
+        if self.limit <= 0:
+            return
+        entries = self._data.setdefault(login, [])
+        entries.append(query)
+        if len(entries) > self.limit:
+            del entries[: len(entries) - self.limit]
+
+    def clear(self, login: str) -> None:
+        """Forget the saved queries for one login."""
+        self._data[login] = []
