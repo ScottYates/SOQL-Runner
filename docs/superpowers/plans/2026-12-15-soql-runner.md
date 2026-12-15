@@ -559,6 +559,10 @@ class SubstituteTest(unittest.TestCase):
 
         self.assertEqual(tokens, ["--prefix", "", "--soql", "{soql}"])
 
+    def test_a_quoted_value_with_its_own_quote_is_rejected(self):
+        with self.assertRaises(ValueError):
+            scriptdef.tokenize_params("--name 'O'Brien'")
+
     def test_a_login_containing_a_placeholder_is_not_rewritten(self):
         tokens = scriptdef.tokenize_params("--login {login} --soql {soql}")
 
@@ -638,18 +642,22 @@ def tokenize_params(text: str) -> list[str]:
     never treated as escapes, so a Windows path survives intact.
 
     A quote only opens a region at the start of a token or straight after an
-    equals sign, so an apostrophe in a plain value is just a character.
+    equals sign, so an apostrophe in a plain value is just a character. A
+    quoted value that contains its own quote character is rejected rather
+    than guessed at.
 
     Raises ValueError when a quote is never closed.
     """
     tokens: list[str] = []
     current: list[str] = []
     started = False
+    closed = False
     quote: str | None = None
     for index, char in enumerate(text):
         if quote is not None:
             if char == quote:
                 quote = None
+                closed = True
             else:
                 current.append(char)
             continue
@@ -659,6 +667,11 @@ def tokenize_params(text: str) -> list[str]:
                 quote = char
                 started = True
                 continue
+            if closed:
+                raise ValueError(
+                    "a quoted value in the parameter template contains its own "
+                    f"quote character: {text!r}"
+                )
             current.append(char)
             started = True
             continue
@@ -667,7 +680,13 @@ def tokenize_params(text: str) -> list[str]:
                 tokens.append("".join(current))
                 current = []
                 started = False
+                closed = False
             continue
+        if closed:
+            raise ValueError(
+                "a quoted value in the parameter template contains its own "
+                f"quote character: {text!r}"
+            )
         current.append(char)
         started = True
     if quote is not None:
@@ -710,13 +729,13 @@ def describe_command(argv: list[str]) -> str:
 
 Run: `python -m unittest discover -s tests -t . -v -p "test_scriptdef.py"`
 
-Expected: PASS, 17 tests, `OK`
+Expected: PASS, 18 tests, `OK`
 
 - [ ] **Step 5: Run the whole suite**
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 32 tests, `OK`
+Expected: 33 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1043,7 +1062,7 @@ Expected: PASS, 15 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 47 tests, `OK`
+Expected: 48 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1330,7 +1349,7 @@ Expected: PASS, 8 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 55 tests, `OK`
+Expected: 56 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -1697,7 +1716,7 @@ Expected: PASS, 9 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 64 tests, `OK`
+Expected: 65 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2183,7 +2202,7 @@ Expected: PASS, 2 tests, `OK`. If it reports a skip with "no display available",
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 66 tests, `OK`
+Expected: 67 tests, `OK`
 
 - [ ] **Step 7: Commit**
 
@@ -2408,7 +2427,7 @@ Expected: PASS, 5 tests, `OK`
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 71 tests, `OK`
+Expected: 72 tests, `OK`
 
 - [ ] **Step 6: Commit**
 
@@ -2643,7 +2662,7 @@ Everything lives in the project folder. Nothing is written to `%TEMP%`.
 
 Run: `python -m unittest discover -s tests -t . -v`
 
-Expected: 73 tests, `OK`
+Expected: 74 tests, `OK`
 
 - [ ] **Step 7: Start the tool and check it by hand**
 
