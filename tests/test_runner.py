@@ -1,5 +1,6 @@
 """Tests for running the configured script and collecting its output."""
 
+import queue
 import sys
 import time
 import unittest
@@ -132,8 +133,9 @@ class RestartTest(RunnerTestCase):
         first_result = runner.result
 
         with self.assertRaises(OSError):
-            # The missing script is the program itself, so the operating
-            # system refuses to start it and the error comes from the start.
+            # The missing file is the program itself. A missing file passed as
+            # an argument would be the interpreter's problem, not a failure
+            # to start.
             runner.start([str(self.tmp / "missing.py")], cwd=self.tmp)
 
         self.assertEqual(runner.result, first_result)
@@ -183,3 +185,41 @@ class ChildEnvironmentTest(RunnerTestCase):
         runner.stop()
 
         self.assertEqual(lines, ["early"])
+
+
+class BrokenPipeTest(RunnerTestCase):
+    """The pump has to end the run even when the output cannot be read."""
+
+    class BrokenProcess:
+        def __init__(self):
+            self.args = ("fake",)
+            self.stdout = self._lines()
+
+        def _lines(self):
+            yield "hello\n"
+            raise OSError("the pipe broke")
+
+        def wait(self, timeout=None):
+            return 0
+
+        def poll(self):
+            return 0
+
+        def kill(self):
+            return None
+
+    def test_a_broken_output_stream_still_ends_the_run(self):
+        runner = ScriptRunner()
+        process = self.BrokenProcess()
+        runner._process = process
+        lines: queue.Queue = queue.Queue()
+
+        runner._pump(process, lines, time.monotonic())
+
+        collected = []
+        while not lines.empty():
+            collected.append(lines.get_nowait())
+        self.assertIn("hello", collected)
+        self.assertTrue(any("could not be read" in line for line in collected))
+        self.assertIsNotNone(runner.result)
+        self.assertEqual(runner.result.exit_code, 0)

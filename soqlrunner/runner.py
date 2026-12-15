@@ -83,12 +83,14 @@ class ScriptRunner:
             env=environment,
         )
         # The state is only replaced once the child is really running, so a
-        # failed start leaves the previous run's result alone.
+        # failed start leaves the previous run's result alone. The process is
+        # set before the result is cleared, so a superseded run's pump can
+        # never publish its result over the new one.
         lines: queue.Queue = queue.Queue()
         self._lines = lines
+        self._process = process
         self._result = None
         self._finished = False
-        self._process = process
         # The thread is given the process, the queue and the start time of
         # this run, so a later run cannot take them over mid-flight.
         threading.Thread(
