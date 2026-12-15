@@ -1478,7 +1478,6 @@ class ScriptRunner:
         except subprocess.TimeoutExpired:
             process.kill()
 ```
-```
 
 - [ ] **Step 4: Run the test to verify it passes**
 
