@@ -96,7 +96,7 @@ description = Export query results to CSV
 - `[logins]`: each key is a login name. The value is an optional description shown next to the name in the list. A login with no description is legal; use an empty value.
 - `[script:<name>]`: one section per runnable script. Any number of sections, including none.
   - `path` (required): path to the Python script, relative to the folder holding the config file. An absolute path is also accepted.
-  - `params` (required): template for the command line arguments.
+  - `params` (optional): template for the command line arguments. A section without it runs the script with no extra arguments.
   - `description` (optional): shown in the script dropdown.
   - `python` (optional): interpreter to use instead of the one running the GUI.
 - With exactly one script section the dropdown is hidden and that script always runs. With two or more, the dropdown appears.
