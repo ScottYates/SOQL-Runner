@@ -24,15 +24,19 @@ def tokenize_params(text: str) -> list[str]:
 
     Whitespace separates tokens. A quoted region stays in one token even when
     it holds spaces, and the quote characters are removed, whether the quote
-    opens the token or sits inside it. Backslashes are never treated as
-    escapes, so a Windows path survives intact.
+    opens the token or sits inside it after an equals sign. Backslashes are
+    never treated as escapes, so a Windows path survives intact.
+
+    A quote only opens a region at the start of a token or straight after an
+    equals sign, so an apostrophe in a plain value is just a character.
 
     Raises ValueError when a quote is never closed.
     """
     tokens: list[str] = []
     current: list[str] = []
+    started = False
     quote: str | None = None
-    for char in text:
+    for index, char in enumerate(text):
         if quote is not None:
             if char == quote:
                 quote = None
@@ -40,17 +44,25 @@ def tokenize_params(text: str) -> list[str]:
                 current.append(char)
             continue
         if char in "\"'":
-            quote = char
+            previous = text[index - 1] if index else ""
+            if not started or previous == "=":
+                quote = char
+                started = True
+                continue
+            current.append(char)
+            started = True
             continue
         if char.isspace():
-            if current:
+            if started:
                 tokens.append("".join(current))
                 current = []
+                started = False
             continue
         current.append(char)
+        started = True
     if quote is not None:
         raise ValueError(f"unterminated quote in the parameter template: {text!r}")
-    if current:
+    if started:
         tokens.append("".join(current))
     return tokens
 

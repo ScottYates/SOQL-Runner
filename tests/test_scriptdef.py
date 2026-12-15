@@ -82,6 +82,18 @@ class SubstituteTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             scriptdef.tokenize_params('--soql "SELECT Id')
 
+    def test_an_apostrophe_in_a_value_is_not_a_quote(self):
+        tokens = scriptdef.tokenize_params("--name O'Brien --soql {soql}")
+
+        self.assertEqual(
+            tokens, ["--name", "O'Brien", "--soql", "{soql}"]
+        )
+
+    def test_an_empty_quoted_region_stays_an_empty_argument(self):
+        tokens = scriptdef.tokenize_params('--prefix "" --soql "{soql}"')
+
+        self.assertEqual(tokens, ["--prefix", "", "--soql", "{soql}"])
+
     def test_a_login_containing_a_placeholder_is_not_rewritten(self):
         tokens = scriptdef.tokenize_params("--login {login} --soql {soql}")
 
