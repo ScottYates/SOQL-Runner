@@ -3,6 +3,7 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 import soql_runner
 
@@ -65,6 +66,26 @@ class LoadConfigTest(unittest.TestCase):
 
         self.assertIsNotNone(result)
         self.assertEqual(len(calls), 1)
+
+    def test_an_open_opens_the_folder_and_tries_again(self):
+        config = self.tmp / "missing.ini"
+        calls = []
+
+        def report(path, message):
+            calls.append(path)
+            if len(calls) == 1:
+                return "open"
+            return "exit"
+
+        with mock.patch.object(soql_runner.dialogs, "open_folder") as open_folder:
+            result, action = soql_runner.load_config(
+                config, self.tmp / "query-history.ini", report
+            )
+
+        self.assertIsNone(result)
+        self.assertEqual(action, "exit")
+        self.assertEqual(len(calls), 2)
+        open_folder.assert_called_once_with(config.parent)
 
 
 class ArgumentTest(unittest.TestCase):

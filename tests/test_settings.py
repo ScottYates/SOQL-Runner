@@ -103,6 +103,29 @@ class LoadSettingsTest(SettingsTestCase):
         with self.assertRaises(settings.ConfigError):
             settings.load_settings(config)
 
+    def test_an_absolute_script_path_is_kept(self):
+        absolute = (self.tmp / "export.py").resolve()
+        config = self.write_config(f"[script:export]\npath = {absolute}\n")
+
+        result = settings.load_settings(config)
+
+        self.assertEqual(result.scripts[0].resolved_path, absolute)
+
+    def test_a_negative_history_limit_raises(self):
+        config = self.write_config("[settings]\nhistory_limit = -1\n")
+
+        with self.assertRaises(settings.ConfigError):
+            settings.load_settings(config)
+
+    def test_the_error_carries_the_path_and_the_message(self):
+        config = self.tmp / "missing.ini"
+
+        with self.assertRaises(settings.ConfigError) as caught:
+            settings.load_settings(config)
+
+        self.assertEqual(caught.exception.path, config)
+        self.assertEqual(caught.exception.message, "file not found")
+
     def test_a_history_limit_that_is_not_a_number_raises(self):
         config = self.write_config("[settings]\nhistory_limit = lots\n")
 

@@ -8,6 +8,7 @@ it cannot break the file structure.
 from __future__ import annotations
 
 import configparser
+import os
 from pathlib import Path
 
 # The history file gives one section per login, so the name DEFAULT is not
@@ -106,8 +107,16 @@ class History:
             for index, query in enumerate(queries, start=1):
                 parser.set(login, str(index), encode_query(query))
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("w", encoding="utf-8", newline="\n") as handle:
-            parser.write(handle)
+        # The file is written beside itself and moved into place, so a failure
+        # half way through cannot leave a truncated history behind.
+        temporary = self.path.with_name(self.path.name + ".tmp")
+        try:
+            with temporary.open("w", encoding="utf-8", newline="\n") as handle:
+                parser.write(handle)
+            os.replace(temporary, self.path)
+        except OSError:
+            temporary.unlink(missing_ok=True)
+            raise
 
     def queries(self, login: str) -> list[str]:
         """The saved queries for one login, oldest first."""

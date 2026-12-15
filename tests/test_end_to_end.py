@@ -29,6 +29,11 @@ class EndToEndTest(unittest.TestCase):
                 break
             time.sleep(0.02)
 
+        if not runner.finished:
+            # A loop that ran out of time must not be read as a pass.
+            runner.stop()
+            self.fail("the example script did not finish within 30 seconds")
+
         output = "\n".join(lines)
         self.assertIn("scott@example.com", output)
         self.assertIn("SELECT Id FROM Account LIMIT 10", output)

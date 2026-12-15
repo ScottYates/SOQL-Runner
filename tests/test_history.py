@@ -3,6 +3,7 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from soqlrunner import history
 
@@ -146,6 +147,20 @@ class SaveAndLoadTest(HistoryTestCase):
         store.load()
 
         self.assertEqual(store.queries("a@b.com"), [])
+
+    def test_a_failed_write_leaves_the_saved_file_alone(self):
+        store = history.History(self.path, limit=10)
+        store.add("a@b.com", "SELECT 1")
+        store.save()
+        before = self.path.read_text(encoding="utf-8")
+        store.add("a@b.com", "SELECT 2")
+
+        with mock.patch.object(history.os, "replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                store.save()
+
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertFalse(self.path.with_name(self.path.name + ".tmp").exists())
 
     def test_an_unreadable_file_raises(self):
         self.path.write_text("this is not an ini file\n", encoding="utf-8")

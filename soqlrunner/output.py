@@ -10,7 +10,7 @@ import re
 import tkinter as tk
 from dataclasses import dataclass
 from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 from typing import TYPE_CHECKING
 
@@ -110,7 +110,11 @@ class OutputWindow:
 
         body = ttk.Frame(self.window, padding=(8, 0, 8, 0))
         body.pack(fill="both", expand=True)
-        self._text = ScrolledText(body, wrap="none", font=("Consolas", 10))
+        # Read only from the start: the pane shows what the script printed,
+        # and a stray keystroke must not be able to change it.
+        self._text = ScrolledText(
+            body, wrap="none", font=("Consolas", 10), state="disabled"
+        )
         self._text.pack(fill="both", expand=True)
         self._text.tag_configure(MATCH_TAG, background="#ffe680", foreground="black")
         self._text.tag_configure(CURRENT_TAG, background="#ff9f43", foreground="black")
@@ -121,7 +125,9 @@ class OutputWindow:
         ttk.Button(bottom, text="Save to file", command=self.save_to_file).pack(side="left", padx=(6, 0))
         self._stop_button = ttk.Button(bottom, text="Stop", command=self._stop)
         self._stop_button.pack(side="left", padx=(6, 0))
-        ttk.Label(bottom, textvariable=self._status_var).pack(side="right")
+        # The command line is long, so the label wraps instead of pushing the
+        # window wider.
+        ttk.Label(bottom, textvariable=self._status_var, wraplength=480).pack(side="right")
 
     def set_stop_callback(self, callback) -> None:
         """The callback the Stop button calls."""
@@ -145,6 +151,10 @@ class OutputWindow:
     def append_lines(self, lines: list[str]) -> None:
         """Add several lines of output."""
         self._lines.extend(lines)
+        # The view follows the new lines only when it was already at the
+        # bottom, so scrolling back to read something is not undone by the
+        # next batch.
+        at_bottom = self._text.yview()[1] >= 0.999
         if self._needle:
             # The whole output is rebuilt once per batch, not once per line,
             # so a search typed during a long run does not get slower per line.
@@ -153,6 +163,8 @@ class OutputWindow:
             self._text.configure(state="normal")
             self._text.insert("end", "".join(line + "\n" for line in lines))
             self._text.configure(state="disabled")
+        if at_bottom:
+            self._text.see("end")
 
     def set_lines(self, lines: list[str]) -> None:
         """Replace everything that was captured."""
@@ -261,12 +273,23 @@ class OutputWindow:
         )
         if not path:
             return
-        Path(path).write_text("\n".join(self._lines) + "\n", encoding="utf-8")
+        try:
+            Path(path).write_text("\n".join(self._lines) + "\n", encoding="utf-8")
+        except OSError as exc:
+            # A full disk or a read-only folder must not look like a save
+            # that worked.
+            messagebox.showerror(
+                "SOQL Runner",
+                f"The output could not be saved:\n\n{exc}",
+                parent=self.window,
+            )
 
     def set_result(self, result: RunResult) -> None:
         """Show how the run ended: the exit code, the elapsed time and the command."""
         self._stop_button.configure(state="disabled")
+        # The command is flattened to one line, so a multi-line query cannot
+        # make this label ask for a tall strip of window.
+        command = " ".join(describe_command(result.command).split())
         self._status_var.set(
-            f"exit {result.exit_code} in {result.duration_seconds:.1f}s: "
-            f"{describe_command(result.command)}"
+            f"exit {result.exit_code} in {result.duration_seconds:.1f}s: {command}"
         )

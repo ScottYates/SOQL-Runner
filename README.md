@@ -43,8 +43,9 @@ description = Example script
 - `[script:<name>]` holds one runnable script per section.
   - `path` is the script, relative to the folder holding the config file.
   - `params` is the command line template. `{login}` and `{soql}` are
-    replaced with the selected login and the query. Quote the query so it
-    stays one argument.
+    replaced with the selected login and the query. Each placeholder becomes
+    one argument whatever it contains, so the query needs no quoting; quotes
+    around a placeholder are allowed and are removed.
   - `description` is optional and shown in the script list.
   - `python` is optional and overrides the interpreter.
 - With one script the list is hidden. With more, pick one from the drop

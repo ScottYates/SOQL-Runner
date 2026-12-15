@@ -101,7 +101,11 @@ class MainWindow:
         )
         master.bind("<F5>", lambda _event: self.on_run())
 
-        ttk.Label(right, textvariable=self._status_var).pack(anchor="w", pady=(8, 0))
+        # The command line can be long, so the label wraps inside the pane
+        # instead of asking for a wider window.
+        ttk.Label(right, textvariable=self._status_var, wraplength=700).pack(
+            anchor="w", pady=(8, 0)
+        )
 
         for login in self.settings.logins:
             self._login_list.insert("end", self._login_label(login))
@@ -211,6 +215,10 @@ class MainWindow:
 
     def _refresh_status(self) -> None:
         """The command line for the next run, plus the result of the last one."""
+        if self._runner.is_running:
+            # Editing the query during a run must not replace what is running
+            # with what would run next.
+            return
         login = self.selected_login()
         script = self.selected_script()
         if login is None or script is None:
@@ -223,7 +231,9 @@ class MainWindow:
             # window says so instead of closing.
             self._status_var.set(f"[error] {exc}")
             return
-        text = "Will run: " + describe_command(argv)
+        # Flattened to one line, so a multi-line query does not make the label
+        # ask for a tall strip of window.
+        text = "Will run: " + " ".join(describe_command(argv).split())
         if self._last_result:
             text += "   |   " + self._last_result
         self._status_var.set(text)
@@ -258,13 +268,12 @@ class MainWindow:
             dialogs.warn(self.master, f"The parameter template cannot be used:\n\n{exc}")
             return
 
-        if self.history.limit > 0:
-            self.history.add(login.name, query)
-            try:
-                self.history.save()
-            except OSError as exc:
-                dialogs.warn(self.master, f"Could not save the history file:\n{exc}")
-            self._refresh_history(login)
+        # A previous run's poll is still scheduled, and it would drain this
+        # run as well and report its end twice. It is cancelled before the new
+        # output window exists, so it cannot write into it.
+        if self._poll_id is not None:
+            self.master.after_cancel(self._poll_id)
+            self._poll_id = None
 
         # A second run replaces the first run's output window.
         if self._output is not None:
@@ -296,12 +305,20 @@ class MainWindow:
             self._last_result = problem
             self._refresh_status()
             return
-        self._status_var.set("Running: " + describe_command(argv))
-        if self._poll_id is not None:
-            # A previous run's poll is still scheduled, and it would drain this
-            # run as well and report its end twice.
-            self.master.after_cancel(self._poll_id)
-            self._poll_id = None
+
+        # The query is saved only once the run has really started, so a run
+        # that never began does not leave the query in the history.
+        if self.history.limit > 0:
+            self.history.add(login.name, query)
+            try:
+                self.history.save()
+            except OSError as exc:
+                dialogs.warn(self.master, f"Could not save the history file:\n{exc}")
+            self._refresh_history(login)
+
+        # Flattened to one line, so a multi-line query does not make the label
+        # ask for a tall strip of window.
+        self._status_var.set("Running: " + " ".join(describe_command(argv).split()))
         self._poll()
 
     @staticmethod
@@ -342,6 +359,10 @@ class MainWindow:
 
     def stop_run(self) -> None:
         """End the running script."""
+        if not self._runner.is_running:
+            # The run already ended, so there is nothing to stop and its
+            # result must not be reported as stopped.
+            return
         self._stopping = True
         self._runner.stop()
 
