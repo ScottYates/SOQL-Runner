@@ -87,6 +87,8 @@ def _read_logins(parser: configparser.ConfigParser) -> tuple[Login, ...]:
         return ()
     logins = []
     for name in parser.options("logins"):
+        if name in parser.defaults():
+            continue
         logins.append(Login(name=name, description=parser.get("logins", name, fallback="")))
     return tuple(logins)
 
@@ -138,7 +140,7 @@ def load_settings(config_path: Path, history_path: Path | None = None) -> Settin
         raise ConfigError(config_path, "file not found")
     parser = make_parser()
     try:
-        with config_path.open("r", encoding="utf-8") as handle:
+        with config_path.open("r", encoding="utf-8-sig") as handle:
             parser.read_file(handle)
     except configparser.Error as exc:
         raise ConfigError(config_path, str(exc)) from exc

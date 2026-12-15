@@ -106,6 +106,23 @@ class LoadSettingsTest(SettingsTestCase):
 
         self.assertEqual(settings.load_settings(config).history_limit, 100)
 
+    def test_a_byte_order_mark_does_not_break_the_file(self):
+        config = self.tmp / "bom.ini"
+        config.write_bytes(b"\xef\xbb\xbf[logins]\na@b.com = x\n")
+
+        result = settings.load_settings(config)
+
+        self.assertEqual(result.logins[0].name, "a@b.com")
+
+    def test_keys_in_a_default_section_are_not_logins(self):
+        config = self.write_config(
+            "[DEFAULT]\npath = shared.py\n\n[logins]\na@b.com = x\n"
+        )
+
+        result = settings.load_settings(config)
+
+        self.assertEqual([login.name for login in result.logins], ["a@b.com"])
+
     def test_the_history_path_defaults_next_to_the_config(self):
         config = self.write_config("[logins]\na@b.com =\n")
 
