@@ -1617,7 +1617,7 @@ class FindMatchesTest(unittest.TestCase):
     def test_regex_mode_finds_each_hit(self):
         matches = output.find_matches(["id=42", "id=7"], r"id=\d+", use_regex=True)
 
-        self.assertEqual([(m.line_index, m.start) for m in matches], [(0, 3), (1, 3)])
+        self.assertEqual([(m.line_index, m.start) for m in matches], [(0, 0), (1, 0)])
 
     def test_regex_mode_is_case_insensitive_by_default(self):
         matches = output.find_matches(["ID=42"], "id=\\d+", use_regex=True)
