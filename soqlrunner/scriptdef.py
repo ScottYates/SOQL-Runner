@@ -11,12 +11,11 @@ import re
 import subprocess
 import sys
 
-from .settings import ScriptEntry
+from .settings import SchemaEntry, ScriptEntry
 
 LOGIN_TOKEN = "{login}"
 SOQL_TOKEN = "{soql}"
-
-_PLACEHOLDER = re.compile(r"\{login\}|\{soql\}")
+TABLE_TOKEN = "{table}"
 
 
 def tokenize_params(text: str) -> list[str]:
@@ -82,23 +81,36 @@ def tokenize_params(text: str) -> list[str]:
     return tokens
 
 
-def substitute(tokens: list[str], login: str, soql: str) -> list[str]:
-    """Replace the login and query placeholders inside each token.
+def _substitute(tokens: list[str], values: dict[str, str]) -> list[str]:
+    """Replace the named placeholders inside each token.
 
-    One pass, so a login that happens to contain the text {soql} is not
-    rewritten by the query.
+    One pass, so a value that happens to contain the text of another
+    placeholder is not rewritten by it.
     """
-    values = {LOGIN_TOKEN: login, SOQL_TOKEN: soql}
+    pattern = re.compile("|".join(re.escape(token) for token in values))
     return [
-        _PLACEHOLDER.sub(lambda match: values[match.group(0)], token)
-        for token in tokens
+        pattern.sub(lambda match: values[match.group(0)], token) for token in tokens
     ]
+
+
+def substitute(tokens: list[str], login: str, soql: str) -> list[str]:
+    """Replace the login and query placeholders inside each token."""
+    return _substitute(tokens, {LOGIN_TOKEN: login, SOQL_TOKEN: soql})
 
 
 def build_argv(entry: ScriptEntry, login: str, soql: str) -> list[str]:
     """The full command line for a run: interpreter, script, then the parameters."""
     interpreter = entry.python or sys.executable
     arguments = substitute(tokenize_params(entry.params), login, soql)
+    return [interpreter, str(entry.resolved_path), *arguments]
+
+
+def build_schema_argv(entry: SchemaEntry, login: str, table: str) -> list[str]:
+    """The command line for a schema run: interpreter, tool, then the parameters."""
+    interpreter = entry.python or sys.executable
+    arguments = _substitute(
+        tokenize_params(entry.params), {LOGIN_TOKEN: login, TABLE_TOKEN: table}
+    )
     return [interpreter, str(entry.resolved_path), *arguments]
 
 

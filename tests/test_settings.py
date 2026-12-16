@@ -234,3 +234,76 @@ class OutputDirTest(SettingsTestCase):
         result = settings.load_settings(config)
 
         self.assertEqual(result.output_folder, target)
+
+
+class SchemaSectionTest(SettingsTestCase):
+    def test_the_section_is_read(self):
+        config = self.write_config(
+            "[schema]\npath = scripts/schema.py\n"
+            "params = --login {login} --table {table}\n"
+        )
+
+        entry = settings.load_settings(config).schema
+
+        self.assertEqual(entry.path, "scripts/schema.py")
+        self.assertEqual(entry.params, "--login {login} --table {table}")
+        self.assertIsNone(entry.python)
+        self.assertEqual(
+            entry.resolved_path, (config.parent / "scripts" / "schema.py").resolve()
+        )
+
+    def test_a_relative_path_resolves_against_the_config_folder(self):
+        config = self.write_config("[schema]\npath = ..\\tools\\schema.py\n")
+
+        entry = settings.load_settings(config).schema
+
+        self.assertEqual(
+            entry.resolved_path, (config.parent / ".." / "tools" / "schema.py").resolve()
+        )
+
+    def test_an_absolute_path_is_kept(self):
+        absolute = (self.tmp / "schema.py").resolve()
+        config = self.write_config(f"[schema]\npath = {absolute}\n")
+
+        self.assertEqual(settings.load_settings(config).schema.resolved_path, absolute)
+
+    def test_a_configured_interpreter_is_kept(self):
+        config = self.write_config(
+            "[schema]\npath = schema.py\npython = C:/Python/python.exe\n"
+        )
+
+        self.assertEqual(
+            settings.load_settings(config).schema.python, "C:/Python/python.exe"
+        )
+
+    def test_no_section_means_no_schema_tool(self):
+        config = self.write_config("[logins]\nA =\n")
+
+        self.assertIsNone(settings.load_settings(config).schema)
+
+    def test_a_section_without_a_path_raises(self):
+        config = self.write_config("[schema]\nparams = --login {login}\n")
+
+        with self.assertRaises(settings.ConfigError):
+            settings.load_settings(config)
+
+    def test_an_unusable_params_template_raises(self):
+        config = self.write_config(
+            '[schema]\npath = schema.py\nparams = --table "{table}\n'
+        )
+
+        with self.assertRaises(settings.ConfigError):
+            settings.load_settings(config)
+
+    def test_a_path_is_not_inherited_from_a_default_key(self):
+        config = self.write_config(
+            "[DEFAULT]\npath = shared.py\n\n[schema]\nparams = --table {table}\n"
+        )
+
+        with self.assertRaises(settings.ConfigError):
+            settings.load_settings(config)
+
+    def test_a_schema_section_is_not_a_script(self):
+        config = self.write_config("[schema]\npath = schema.py\n")
+
+        self.assertEqual(settings.load_settings(config).scripts, ())
