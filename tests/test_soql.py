@@ -1,0 +1,156 @@
+"""Tests for reading a SOQL query: its table and its field list."""
+
+import unittest
+
+from soqlrunner.soql import add_fields, field_names, find_select, table_name
+
+
+class TableNameTest(unittest.TestCase):
+    def test_the_table_is_the_word_after_from(self):
+        self.assertEqual(table_name("SELECT Id FROM Account"), "Account")
+
+    def test_the_keywords_are_found_in_any_case(self):
+        self.assertEqual(table_name("select Id from Opportunity"), "Opportunity")
+
+    def test_a_custom_object_name_is_kept_whole(self):
+        self.assertEqual(table_name("SELECT Id FROM Custom_Object__c"), "Custom_Object__c")
+
+    def test_a_where_clause_after_the_table_is_ignored(self):
+        self.assertEqual(
+            table_name("SELECT Id FROM Account WHERE Name = 'Bob'"), "Account"
+        )
+
+    def test_an_alias_after_the_table_is_ignored(self):
+        self.assertEqual(table_name("SELECT Id FROM Account a"), "Account")
+
+    def test_a_string_holding_the_word_from_is_ignored(self):
+        self.assertEqual(
+            table_name("SELECT Id FROM Account WHERE Name = 'from here'"), "Account"
+        )
+
+    def test_a_field_whose_name_starts_with_from_is_not_the_keyword(self):
+        self.assertEqual(table_name("SELECT fromage FROM Account"), "Account")
+
+    def test_a_subquery_in_the_field_list_is_skipped(self):
+        self.assertEqual(
+            table_name("SELECT Id, (SELECT Name FROM Contacts) FROM Account"), "Account"
+        )
+
+    def test_a_subquery_after_from_means_no_table(self):
+        self.assertIsNone(table_name("SELECT Id FROM (SELECT Name FROM Contact)"))
+
+    def test_no_from_means_no_table(self):
+        self.assertIsNone(table_name("SELECT Id"))
+
+    def test_from_with_nothing_after_it_means_no_table(self):
+        self.assertIsNone(table_name("SELECT Id FROM"))
+
+    def test_no_select_means_no_table(self):
+        self.assertIsNone(table_name("FROM Account"))
+
+    def test_an_empty_query_means_no_table(self):
+        self.assertIsNone(table_name(""))
+
+
+class FindSelectTest(unittest.TestCase):
+    def test_the_span_is_the_text_between_select_and_from(self):
+        query = "SELECT Id, Name FROM Account"
+
+        found = find_select(query)
+
+        self.assertEqual(query[found.start : found.end], " Id, Name ")
+        self.assertEqual(found.table, "Account")
+
+    def test_a_query_with_no_select_has_no_span(self):
+        self.assertIsNone(find_select("FROM Account"))
+
+
+class FieldNamesTest(unittest.TestCase):
+    def test_the_names_are_the_comma_separated_parts(self):
+        self.assertEqual(
+            field_names("SELECT Id, Name,Amount FROM Account"),
+            ("Id", "Name", "Amount"),
+        )
+
+    def test_a_subquery_stays_one_part(self):
+        self.assertEqual(
+            field_names("SELECT Id, (SELECT Name FROM Contacts) FROM Account"),
+            ("Id", "(SELECT Name FROM Contacts)"),
+        )
+
+    def test_a_comma_inside_a_string_does_not_split(self):
+        self.assertEqual(
+            field_names("SELECT Id, 'a,b' FROM Account"), ("Id", "'a,b'")
+        )
+
+    def test_a_query_with_no_select_has_no_names(self):
+        self.assertEqual(field_names("FROM Account"), ())
+
+
+class AddFieldsTest(unittest.TestCase):
+    def test_a_name_is_added_to_the_end_of_the_field_list(self):
+        text, cursor = add_fields("SELECT Id FROM Account", ["Name"])
+
+        self.assertEqual(text, "SELECT Id, Name FROM Account")
+        self.assertEqual(cursor, len("SELECT Id, Name"))
+
+    def test_several_names_keep_the_order_they_are_given_in(self):
+        text, _cursor = add_fields("SELECT Id FROM Account", ["Name", "Amount"])
+
+        self.assertEqual(text, "SELECT Id, Name, Amount FROM Account")
+
+    def test_the_whitespace_before_from_is_kept(self):
+        text, _cursor = add_fields("SELECT Id\nFROM Account", ["Name"])
+
+        self.assertEqual(text, "SELECT Id, Name\nFROM Account")
+
+    def test_a_list_that_already_ends_in_a_comma_gets_no_second_one(self):
+        text, _cursor = add_fields("SELECT Id, FROM Account", ["Name"])
+
+        self.assertEqual(text, "SELECT Id, Name FROM Account")
+
+    def test_an_empty_list_is_filled(self):
+        text, _cursor = add_fields("SELECT FROM Account", ["Id", "Name"])
+
+        self.assertEqual(text, "SELECT Id, Name FROM Account")
+
+    def test_a_list_of_only_a_star_is_replaced(self):
+        text, _cursor = add_fields("SELECT * FROM Account", ["Id", "Name"])
+
+        self.assertEqual(text, "SELECT Id, Name FROM Account")
+
+    def test_a_name_already_in_the_list_is_skipped(self):
+        text, _cursor = add_fields("SELECT Id, Name FROM Account", ["Name", "Amount"])
+
+        self.assertEqual(text, "SELECT Id, Name, Amount FROM Account")
+
+    def test_a_name_already_in_the_list_in_another_case_is_skipped(self):
+        text, _cursor = add_fields(
+            "SELECT id, NAME FROM Account", ["Id", "name", "Amount"]
+        )
+
+        self.assertEqual(text, "SELECT id, NAME, Amount FROM Account")
+
+    def test_a_name_given_twice_is_added_once(self):
+        text, _cursor = add_fields("SELECT Id FROM Account", ["Name", "Name"])
+
+        self.assertEqual(text, "SELECT Id, Name FROM Account")
+
+    def test_the_cursor_sits_after_the_last_name_added(self):
+        text, cursor = add_fields("SELECT Id\n  FROM Account", ["Name", "Amount"])
+
+        self.assertEqual(text, "SELECT Id, Name, Amount\n  FROM Account")
+        self.assertEqual(text[cursor - len("Amount") : cursor], "Amount")
+
+    def test_nothing_to_add_leaves_the_query_alone(self):
+        self.assertIsNone(add_fields("SELECT Id FROM Account", ["Id"]))
+
+    def test_an_empty_request_leaves_the_query_alone(self):
+        self.assertIsNone(add_fields("SELECT Id FROM Account", []))
+
+    def test_a_query_with_no_table_is_left_alone(self):
+        self.assertIsNone(add_fields("SELECT Id", ["Name"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
