@@ -201,3 +201,36 @@ class LoadSettingsTest(SettingsTestCase):
             result.scripts[0].resolved_path,
             (config.parent / "scripts" / "example_export.py").resolve(),
         )
+
+
+class OutputDirTest(SettingsTestCase):
+    def test_the_output_folder_defaults_to_the_config_folder(self):
+        config = self.write_config("[logins]\nA =\n")
+
+        result = settings.load_settings(config)
+
+        self.assertIsNone(result.output_dir)
+        self.assertEqual(result.output_folder, config.parent)
+
+    def test_a_blank_output_dir_means_the_config_folder(self):
+        config = self.write_config("[settings]\noutput_dir =\n")
+
+        result = settings.load_settings(config)
+
+        self.assertIsNone(result.output_dir)
+        self.assertEqual(result.output_folder, config.parent)
+
+    def test_a_relative_output_dir_resolves_against_the_config_folder(self):
+        config = self.write_config("[settings]\noutput_dir = out\n")
+
+        result = settings.load_settings(config)
+
+        self.assertEqual(result.output_folder, (config.parent / "out").resolve())
+
+    def test_an_absolute_output_dir_is_used_as_it_stands(self):
+        target = self.tmp / "elsewhere"
+        config = self.write_config(f"[settings]\noutput_dir = {target}\n")
+
+        result = settings.load_settings(config)
+
+        self.assertEqual(result.output_folder, target)

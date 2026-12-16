@@ -140,3 +140,14 @@ class OutputViewTest(unittest.TestCase):
         view.save_to_file(blocker)
 
         self.assertTrue(view.message.startswith("could not save"))
+
+    def test_saving_creates_the_folder_when_it_is_missing(self):
+        view = OutputView()
+        view.append_lines(["one", "two"])
+        folder = self.tmp / "not-there-yet"
+
+        view.save_to_file(folder)
+
+        saved = list(folder.glob("soql-output-*.txt"))
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0].read_text(encoding="utf-8"), "one\ntwo\n")

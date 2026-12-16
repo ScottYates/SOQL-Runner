@@ -748,7 +748,7 @@ class Tui:
 
         @bindings.add("c-s", filter=output)
         def _save(event):
-            self._output_view.save_to_file(Path(self.settings.config_path).parent)
+            self._output_view.save_to_file(self.settings.output_folder)
 
         @bindings.add("c-x", filter=output)
         def _stop(event):

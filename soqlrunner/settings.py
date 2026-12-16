@@ -47,6 +47,14 @@ class Settings:
     logins: tuple[str, ...]
     scripts: tuple[ScriptEntry, ...]
     history_limit: int
+    output_dir: Path | None = None
+
+    @property
+    def output_folder(self) -> Path:
+        """Where saved output goes: the configured folder, or the config's own."""
+        if self.output_dir is not None:
+            return self.output_dir
+        return Path(self.config_path).parent
 
 
 def make_parser() -> configparser.ConfigParser:
@@ -136,6 +144,23 @@ def _read_history_limit(parser: configparser.ConfigParser, config_path: Path) ->
     return limit
 
 
+def _read_output_dir(parser: configparser.ConfigParser, config_path: Path) -> Path | None:
+    """The saved-output folder, or None when the config does not name one.
+
+    A relative value is relative to the folder holding the config file, the
+    same rule as a script path.
+    """
+    if not parser.has_section("settings"):
+        return None
+    raw = (parser.get("settings", "output_dir", fallback="") or "").strip()
+    if not raw:
+        return None
+    candidate = Path(raw)
+    if candidate.is_absolute():
+        return candidate
+    return (Path(config_path).parent / candidate).resolve()
+
+
 def load_settings(config_path: Path, history_path: Path | None = None) -> Settings:
     """Read the config file. Raises ConfigError when it cannot be used."""
     config_path = Path(config_path)
@@ -159,4 +184,5 @@ def load_settings(config_path: Path, history_path: Path | None = None) -> Settin
         logins=_read_logins(parser),
         scripts=_read_scripts(parser, config_path),
         history_limit=_read_history_limit(parser, config_path),
+        output_dir=_read_output_dir(parser, config_path),
     )

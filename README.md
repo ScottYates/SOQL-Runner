@@ -29,6 +29,7 @@ By default `config/soql-runner.ini`, next to this file.
 ```ini
 [settings]
 history_limit = 100
+output_dir    = output
 
 [logins]
 ABC-DEV-UAT =
@@ -44,6 +45,9 @@ description = Example script
 - `[logins]` holds one username per line. The equals sign is required;
   anything after it is ignored, so a file written for the old window still
   loads.
+- `output_dir` is optional and says where Ctrl+S saves the output. A relative
+  path is relative to the folder holding the config file; the default is that
+  folder itself. The folder is created when it does not exist.
 - `[script:<name>]` holds one runnable script per section.
   - `path` is the script, relative to the folder holding the config file.
   - `params` is the command line template. `{login}` and `{soql}` are

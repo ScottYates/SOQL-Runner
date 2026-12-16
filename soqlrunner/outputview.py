@@ -122,6 +122,11 @@ class OutputView:
     def save_to_file(self, folder: Path) -> None:
         """Write every captured line into folder and say what happened."""
         stamp = time.strftime("%Y%m%d-%H%M%S")
+        try:
+            Path(folder).mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self.message = f"could not save: {exc}"
+            return
         path = Path(folder) / f"soql-output-{stamp}.txt"
         counter = 1
         while path.exists():
