@@ -1,7 +1,7 @@
 # SOQL Runner
 
-A small desktop tool for running a Python script with a login and a SOQL
-query chosen from a list, and for searching what the script printed.
+A terminal tool for running a Python script with a login and a SOQL query
+chosen from a list, and for searching what the script printed.
 
 It does not talk to Salesforce itself. It hands the login and the query to
 your own script and shows you the output.
@@ -9,10 +9,11 @@ your own script and shows you the output.
 ## Running it
 
 ```powershell
+pip install -r requirements.txt
 python soql_runner.py
 ```
 
-Python 3.12 with tkinter. No packages to install.
+Python 3.12 with prompt_toolkit 3.0.53.
 
 Options:
 
@@ -30,7 +31,9 @@ By default `config/soql-runner.ini`, next to this file.
 history_limit = 100
 
 [logins]
-scott@example.com = Scott Yates (primary)
+ABC-DEV-UAT =
+ABC-DEV-PROD =
+DEF-PROD-UAT =
 
 [script:export]
 path        = ../scripts/example_export.py
@@ -38,18 +41,19 @@ params      = --login {login} --soql "{soql}"
 description = Example script
 ```
 
-- `[logins]` holds one login name per key. The value is an optional
-  description shown next to the name.
+- `[logins]` holds one username per line. The equals sign is required;
+  anything after it is ignored, so a file written for the old window still
+  loads.
 - `[script:<name>]` holds one runnable script per section.
   - `path` is the script, relative to the folder holding the config file.
   - `params` is the command line template. `{login}` and `{soql}` are
     replaced with the selected login and the query. Each placeholder becomes
     one argument whatever it contains, so the query needs no quoting; quotes
     around a placeholder are allowed and are removed.
-  - `description` is optional and shown in the script list.
+  - `description` is optional and shown next to the script name.
   - `python` is optional and overrides the interpreter.
-- With one script the list is hidden. With more, pick one from the drop
-  down.
+- With one script it is used without asking. With more, F2 moves to the next
+  one and the title line shows which is active.
 - A login named `DEFAULT` is an ordinary login in the history file. The
   parser's own default section is moved out of the way so the name is free.
 
@@ -59,7 +63,7 @@ By default `config/query-history.ini`, next to the config file. It is
 written by the tool and can be edited by hand.
 
 ```ini
-[scott@example.com]
+[ABC-DEV-UAT]
 1 = SELECT Id FROM Account LIMIT 10
 2 = SELECT Name FROM Contact
 ```
@@ -69,13 +73,39 @@ on one line with `\n` for a line break.
 
 ## Using it
 
-1. Pick a login on the left. Its saved queries appear underneath.
-2. Double click a saved query to put it back in the editor.
-3. Type a query and press Run, or press F5.
-4. The output window shows what the script printed, live. Search it with
-   the box at the top. Match case and Regex are there when you need them,
-   and Hide non-matching leaves only the matching lines.
-5. Stop ends a script that is taking too long.
+The screen has three boxes. Focus starts in the login filter.
+
+| Key | Where | What it does |
+| --- | --- | --- |
+| typing | login or history filter | narrows the list by fuzzy match as you type |
+| Up / Down | login or history filter | moves the highlight |
+| Enter | login | picks the highlighted login and moves to its history |
+| Enter | history | puts the highlighted query in the editor |
+| Enter | editor | new line |
+| Ctrl+Enter | editor | runs |
+| F5 | three boxes | runs |
+| F2 | three boxes | next script, when more than one is configured |
+| Esc | history or editor | moves up one box; at the top it clears the filter |
+| Ctrl+Q or Ctrl+C | anywhere | quits |
+
+A filter matches when the letters you typed appear in order, ignoring case
+and spaces, so `adu` finds `ABC-DEV-UAT` and `sel acc` finds
+`SELECT Id, Name FROM Account`. The best match is highlighted first.
+
+The output view is full screen while the script runs.
+
+| Key | What it does |
+| --- | --- |
+| typing in the search line | searches the output as you type |
+| Enter / Shift+Tab | next / previous match |
+| F2 / F3 / F4 | match case, regex, hide non-matching lines |
+| Ctrl+S | saves the whole output next to the config file |
+| Ctrl+X | stops the script |
+| Esc | back to the three boxes, stopping a running script |
+| Up / Down / PageUp / PageDown | scrolls |
+
+Ctrl+Enter needs a terminal that reports it. On Windows the tool reads the
+console's key records so the key is seen; in other terminals F5 always works.
 
 ## Your own script
 
@@ -83,10 +113,10 @@ Point `path` at your script and set `params` to whatever arguments it
 takes. The script is run with the Python that runs this tool, in its own
 folder, and its output is captured as it is produced. Both stdout and
 stderr are shown. The child is started unbuffered and in UTF-8, so a plain
-`print` in your script shows up in the output window straight away and
-non-ASCII characters survive.
+`print` in your script shows up straight away and non-ASCII characters
+survive.
 
-If the output window says nothing and the script has finished, the script
+If the output view says nothing and the script has finished, the script
 is writing to a stream the tool cannot see. Print to stdout or stderr,
 nothing else.
 

@@ -3189,8 +3189,8 @@ The screen has three boxes. Focus starts in the login filter.
 | Enter | history | puts the highlighted query in the editor |
 | Enter | editor | new line |
 | Ctrl+Enter | editor | runs |
-| F5 | anywhere | runs |
-| F2 | anywhere | next script, when more than one is configured |
+| F5 | three boxes | runs |
+| F2 | three boxes | next script, when more than one is configured |
 | Esc | history or editor | moves up one box; at the top it clears the filter |
 | Ctrl+Q or Ctrl+C | anywhere | quits |
 
@@ -3245,12 +3245,13 @@ Expected: OK, with no test file importing tkinter.
 
 Run: `git status -sb`
 
-Expected: `README.md` modified and nothing else. The tkinter files left the index in Task 2.
+Expected: `README.md` modified and nothing else, plus this plan file when the README text was corrected against the code. The tkinter files left the index in Task 2.
 
 - [ ] **Step 5: Commit**
 
 ```powershell
 git add README.md
+git add docs/superpowers/plans/2026-12-16-soql-runner-tui.md
 git commit -m "docs: describe the text user interface in the README"
 ```
 
