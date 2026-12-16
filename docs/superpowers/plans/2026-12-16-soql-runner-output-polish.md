@@ -230,7 +230,7 @@ bullet list:
 
 Run: `python -m unittest discover -s tests -t .`
 
-Expected: OK, 188 tests.
+Expected: OK, 190 tests.
 
 - [ ] **Step 8: Commit**
 
@@ -581,7 +581,7 @@ In `soqlrunner/tui.py`, change the match count in `_search_line_text` to
 
 Run: `python -m unittest discover -s tests -t .`
 
-Expected: OK, 192 tests.
+Expected: OK, 198 tests.
 
 - [ ] **Step 7: Measure again and record both sets of numbers**
 
@@ -853,7 +853,7 @@ Add `[x] table` to the flags in `_search_line_text` and `F6 table` to
 
 Run: `python -m unittest discover -s tests -t .`
 
-Expected: OK, 202 tests.
+Expected: OK, 214 tests.
 
 - [ ] **Step 7: Document it**
 
