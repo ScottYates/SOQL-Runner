@@ -27,14 +27,6 @@ class ConfigError(Exception):
 
 
 @dataclass(frozen=True)
-class Login:
-    """One login name from the config, with an optional description."""
-
-    name: str
-    description: str
-
-
-@dataclass(frozen=True)
 class ScriptEntry:
     """One runnable script from the config."""
 
@@ -52,7 +44,7 @@ class Settings:
 
     config_path: Path
     history_path: Path
-    logins: tuple[Login, ...]
+    logins: tuple[str, ...]
     scripts: tuple[ScriptEntry, ...]
     history_limit: int
 
@@ -82,13 +74,15 @@ def resolve_script_path(config_path: Path, raw_path: str) -> Path:
     return (Path(config_path).parent / candidate).resolve()
 
 
-def _read_logins(parser: configparser.ConfigParser) -> tuple[Login, ...]:
+def _read_logins(parser: configparser.ConfigParser) -> tuple[str, ...]:
+    """The login names, in the order the file lists them.
+
+    Only the keys are used. A value left over from the old window's
+    description is ignored, so an existing config keeps working.
+    """
     if not parser.has_section("logins"):
         return ()
-    logins = []
-    for name in parser.options("logins"):
-        logins.append(Login(name=name, description=parser.get("logins", name, fallback="")))
-    return tuple(logins)
+    return tuple(parser.options("logins"))
 
 
 def _read_scripts(parser: configparser.ConfigParser, config_path: Path) -> tuple[ScriptEntry, ...]:

@@ -43,12 +43,7 @@ class LoadSettingsTest(SettingsTestCase):
 
         result = settings.load_settings(config)
 
-        self.assertEqual(
-            [login.name for login in result.logins],
-            ["Scott@Example.com", "ops@example.com"],
-        )
-        self.assertEqual(result.logins[0].description, "Primary account")
-        self.assertEqual(result.logins[1].description, "")
+        self.assertEqual(list(result.logins), ["Scott@Example.com", "ops@example.com"])
         self.assertEqual(len(result.scripts), 1)
         entry = result.scripts[0]
         self.assertEqual(entry.name, "export")
@@ -66,14 +61,23 @@ class LoadSettingsTest(SettingsTestCase):
 
         result = settings.load_settings(config)
 
-        self.assertEqual(result.logins[0].name, "Scott@Example.com")
+        self.assertEqual(result.logins[0], "Scott@Example.com")
 
-    def test_a_percent_sign_in_a_value_is_allowed(self):
-        config = self.write_config("[logins]\na@b.com = Name LIKE '%x%'\n")
+    def test_a_value_after_the_login_name_is_ignored(self):
+        config = self.write_config("[logins]\nABC-DEV-UAT = old description\n")
 
         result = settings.load_settings(config)
 
-        self.assertEqual(result.logins[0].description, "Name LIKE '%x%'")
+        self.assertEqual(result.logins, ("ABC-DEV-UAT",))
+
+    def test_a_percent_sign_in_a_value_is_allowed(self):
+        config = self.write_config(
+            "[script:export]\npath = export.py\nparams = --where Name LIKE '%x%'\n"
+        )
+
+        result = settings.load_settings(config)
+
+        self.assertEqual(result.scripts[0].params, "--where Name LIKE '%x%'")
 
     def test_missing_config_raises_with_the_path(self):
         missing = self.tmp / "nope.ini"
@@ -143,7 +147,7 @@ class LoadSettingsTest(SettingsTestCase):
 
         result = settings.load_settings(config)
 
-        self.assertEqual(result.logins[0].name, "a@b.com")
+        self.assertEqual(result.logins[0], "a@b.com")
 
     def test_keys_in_a_default_section_are_not_logins(self):
         config = self.write_config(
@@ -152,7 +156,7 @@ class LoadSettingsTest(SettingsTestCase):
 
         result = settings.load_settings(config)
 
-        self.assertEqual([login.name for login in result.logins], ["a@b.com"])
+        self.assertEqual(list(result.logins), ["a@b.com"])
 
     def test_a_login_that_shadows_a_default_key_is_kept(self):
         config = self.write_config(
@@ -161,8 +165,7 @@ class LoadSettingsTest(SettingsTestCase):
 
         result = settings.load_settings(config)
 
-        self.assertEqual([login.name for login in result.logins], ["a@b.com"])
-        self.assertEqual(result.logins[0].description, "mine")
+        self.assertEqual(list(result.logins), ["a@b.com"])
 
     def test_a_script_path_is_not_inherited_from_a_default_key(self):
         config = self.write_config(
