@@ -9,6 +9,7 @@ to act.
 import asyncio
 import sys
 import unittest
+from dataclasses import replace
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,8 +20,8 @@ from prompt_toolkit.output.base import DummyOutput
 from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from soqlrunner.history import History
-from soqlrunner.runner import RunResult
-from soqlrunner.settings import ScriptEntry, Settings
+from soqlrunner.runner import RunResult, ScriptRunner
+from soqlrunner.settings import SchemaEntry, ScriptEntry, Settings
 from soqlrunner.tui import Tui, ask_config_action
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -38,6 +39,7 @@ F2 = "\x1bOQ"
 F4 = "\x1bOS"
 F5 = "\x1b[15~"
 F6 = "\x1b[17~"
+F7 = "\x1b[18~"
 CTRL_Q = "\x11"
 CTRL_S = "\x13"
 HOME = "\x1b[H"
@@ -112,7 +114,11 @@ class HangingRunner(FakeRunner):
         self.stop_calls += 1
 
 
-def make_settings(folder, logins=("ABC-DEV-UAT", "ABC-DEV-PROD", "DEF-PROD-UAT")):
+def make_settings(
+    folder,
+    logins=("ABC-DEV-UAT", "ABC-DEV-PROD", "DEF-PROD-UAT"),
+    schema=False,
+):
     script_path = folder / "export.py"
     script_path.write_text("print('hello')\n", encoding="utf-8")
     script = ScriptEntry(
@@ -123,12 +129,23 @@ def make_settings(folder, logins=("ABC-DEV-UAT", "ABC-DEV-PROD", "DEF-PROD-UAT")
         python=None,
         resolved_path=script_path,
     )
+    schema_entry = None
+    if schema:
+        schema_path = folder / "schema.py"
+        schema_path.write_text("print('schema')\n", encoding="utf-8")
+        schema_entry = SchemaEntry(
+            path="schema.py",
+            params="--login {login} --table {table}",
+            python=None,
+            resolved_path=schema_path,
+        )
     return Settings(
         config_path=folder / "soql-runner.ini",
         history_path=folder / "query-history.ini",
         logins=tuple(logins),
         scripts=(script,),
         history_limit=100,
+        schema=schema_entry,
     )
 
 
@@ -881,3 +898,284 @@ class EmptyHistoryTest(TuiTestCase):
 
         self.assertEqual(tui.history_box.name(), "History (pick a login)")
         self.assertEqual(row_text(tui._history_rows(1, 40)[0]), "   (pick a login)")
+
+
+# What the example schema tool prints: a header, a rule, then one row per
+# field. Id is already in the query used by most of the tests below.
+SCHEMA_ROWS = [
+    "API Name   Type       Length  Required  Custom  Label",
+    "------------------------------------------------------",
+    "Id         id         18      False     False   Record ID",
+    "Name       string     255     True      False   Name",
+    "Amount__c  currency   0       False     True    Amount",
+    "Region__c  picklist   255     False     True    Region",
+]
+
+SPACE = " "
+
+
+class FieldsViewTest(TuiTestCase):
+    def schema_settings(self):
+        return make_settings(self.tmp, schema=True)
+
+    def schema_runner(self, lines=None, exit_code=0, blocking=False):
+        rows = SCHEMA_ROWS if lines is None else lines
+        return self.factory(
+            lambda: FakeRunner(lines=rows, exit_code=exit_code, blocking=blocking)
+        )
+
+    async def open_fields(
+        self,
+        chunks=(),
+        query="SELECT Id FROM Account",
+        runner_factory=None,
+        settings=None,
+    ):
+        settings = settings if settings is not None else self.schema_settings()
+        history = self.history_with(settings, "ABC-DEV-UAT", query)
+        factory = runner_factory if runner_factory is not None else self.schema_runner()
+        return await self.drive(
+            [ENTER, ENTER, F7, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=factory,
+        )
+
+    async def test_the_hint_line_offers_f7(self):
+        tui = await self.drive([])
+
+        self.assertIn("F7 fields", row_text(tui._hint_text()))
+
+    async def test_f7_without_a_login_says_so(self):
+        tui = await self.drive([F7], settings=self.schema_settings())
+
+        self.assertEqual(tui.message, "Select a login first.")
+        self.assertEqual(tui.view, "main")
+        self.assertEqual(self.runners, [])
+
+    async def test_f7_without_a_table_says_so(self):
+        settings = self.schema_settings()
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive([ENTER, ENTER, F7], settings=settings, history=history)
+
+        self.assertEqual(tui.message, "No table name found in the query.")
+        self.assertEqual(tui.view, "main")
+        self.assertEqual(self.runners, [])
+
+    async def test_f7_without_a_schema_section_says_so(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+
+        tui = await self.drive([ENTER, ENTER, F7], settings=settings, history=history)
+
+        self.assertEqual(tui.message, "No schema tool is configured.")
+        self.assertEqual(self.runners, [])
+
+    async def test_f7_with_a_missing_tool_file_says_so(self):
+        settings = replace(
+            self.schema_settings(),
+            schema=SchemaEntry(
+                path="gone.py",
+                params="--table {table}",
+                python=None,
+                resolved_path=self.tmp / "gone.py",
+            ),
+        )
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+
+        tui = await self.drive([ENTER, ENTER, F7], settings=settings, history=history)
+
+        self.assertIn("file not found", tui.message)
+        self.assertEqual(self.runners, [])
+
+    async def test_f7_starts_the_tool_with_the_login_and_the_table(self):
+        settings = self.schema_settings()
+
+        tui = await self.open_fields(settings=settings)
+
+        self.assertEqual(len(self.runners), 1)
+        argv, cwd = self.runners[0].calls[0]
+        self.assertEqual(argv[0], sys.executable)
+        self.assertEqual(argv[1], str(settings.schema.resolved_path))
+        self.assertEqual(argv[2:], ["--login", "ABC-DEV-UAT", "--table", "Account"])
+        self.assertEqual(cwd, settings.schema.resolved_path.parent)
+        self.assertEqual(tui.view, "fields")
+
+    async def test_the_list_appears_when_the_tool_ends(self):
+        tui = await self.open_fields()
+
+        self.assertEqual(tui.fields_state, "ready")
+        rows = [row_text(row) for row in tui._fields_rows(10, 80)]
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(rows[0].startswith(" [-] Id"))
+        self.assertIn("Record ID", rows[0])
+        self.assertIn("Region", rows[3])
+
+    async def test_the_box_names_the_table(self):
+        tui = await self.open_fields()
+
+        self.assertIn("Account", tui.fields_box.name())
+
+    async def test_the_view_shows_the_loading_line_while_the_tool_runs(self):
+        tui = await self.open_fields(runner_factory=self.schema_runner(blocking=True))
+
+        self.assertEqual(tui.fields_state, "loading")
+        self.assertIn("loading", row_text(tui._fields_rows(5, 60)[0]))
+
+    async def test_a_second_f7_on_the_same_table_starts_no_second_tool(self):
+        tui = await self.open_fields(chunks=[ESCAPE, F7])
+
+        self.assertEqual(len(self.runners), 1)
+        self.assertEqual(tui.view, "fields")
+        self.assertEqual(tui.fields_state, "ready")
+
+    async def test_a_request_for_another_table_is_refused_while_one_runs(self):
+        settings = self.schema_settings()
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+
+        tui = await self.drive(
+            [ENTER, ENTER, F7, ESCAPE],
+            settings=settings,
+            history=history,
+            runner_factory=self.schema_runner(blocking=True),
+        )
+        tui.editor.text = "SELECT Id FROM Contact"
+        tui.open_fields()
+
+        self.assertEqual(len(self.runners), 1)
+        self.assertEqual(tui.message, "A schema request is already running.")
+
+    async def test_a_failed_request_is_tried_again(self):
+        settings = self.schema_settings()
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+
+        await self.drive(
+            [ENTER, ENTER, F7, ESCAPE, F7],
+            settings=settings,
+            history=history,
+            runner_factory=self.schema_runner(lines=["nothing here"]),
+        )
+
+        self.assertEqual(len(self.runners), 2)
+
+    async def test_space_ticks_and_enter_inserts_in_schema_order(self):
+        tui = await self.open_fields(
+            chunks=[DOWN, DOWN, DOWN, SPACE, HOME, DOWN, SPACE, ENTER]
+        )
+
+        self.assertEqual(tui.editor.text, "SELECT Id, Name, Region__c FROM Account")
+        self.assertEqual(tui.view, "main")
+        self.assertTrue(tui.app.layout.has_focus(tui.editor))
+        self.assertEqual(
+            tui.editor.buffer.cursor_position, len("SELECT Id, Name, Region__c")
+        )
+
+    async def test_a_field_already_in_the_query_cannot_be_ticked(self):
+        tui = await self.open_fields(chunks=[SPACE])
+
+        self.assertEqual(tui.fields_ticks, set())
+        self.assertEqual(tui.fields_message, "Id is already in the query.")
+
+    async def test_a_field_in_the_query_in_another_case_counts_as_present(self):
+        tui = await self.open_fields(query="SELECT id FROM Account", chunks=[SPACE])
+
+        self.assertEqual(tui.fields_ticks, set())
+        self.assertEqual(tui.fields_message, "Id is already in the query.")
+
+    async def test_enter_with_nothing_ticked_leaves_the_query_alone(self):
+        tui = await self.open_fields(chunks=[ENTER])
+
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account")
+        self.assertEqual(tui.view, "fields")
+        self.assertEqual(tui.fields_message, "Tick at least one field with Space.")
+
+    async def test_esc_cancels_and_leaves_the_query_alone(self):
+        tui = await self.open_fields(chunks=[DOWN, SPACE, ESCAPE])
+
+        self.assertEqual(tui.view, "main")
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account")
+        self.assertTrue(tui.app.layout.has_focus(tui.editor))
+
+    async def test_the_filter_narrows_the_list(self):
+        tui = await self.open_fields(chunks=[DOWN, SPACE, "reg"])
+
+        rows = [row_text(row) for row in tui._fields_rows(10, 80)]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("Region__c", rows[0])
+        self.assertEqual(tui.fields_ticks, {"Name"})
+
+    async def test_a_tick_survives_the_filter_and_is_inserted(self):
+        tui = await self.open_fields(chunks=[DOWN, SPACE, "reg", ENTER])
+
+        self.assertEqual(tui.editor.text, "SELECT Id, Name FROM Account")
+
+    async def test_home_and_end_jump_in_the_list(self):
+        tui = await self.open_fields(chunks=[END])
+        self.assertEqual(tui.fields_index, 3)
+
+        tui = await self.open_fields(chunks=[END, HOME])
+        self.assertEqual(tui.fields_index, 0)
+
+    async def test_a_tool_that_fails_shows_the_reason_and_its_output(self):
+        tui = await self.open_fields(
+            runner_factory=self.schema_runner(
+                lines=["login: ABC-DEV-UAT", "no schema for Account"], exit_code=1
+            )
+        )
+
+        self.assertEqual(tui.fields_state, "failed")
+        rows = [row_text(row) for row in tui._fields_rows(10, 80)]
+        self.assertIn("exit code 1", rows[0])
+        self.assertIn("no schema for Account", "".join(rows))
+
+    async def test_output_with_no_table_is_a_failure(self):
+        tui = await self.open_fields(runner_factory=self.schema_runner(lines=["nothing here"]))
+
+        self.assertEqual(tui.fields_state, "failed")
+        rows = [row_text(row) for row in tui._fields_rows(10, 80)]
+        self.assertIn("No schema table", rows[0])
+
+    async def test_quitting_stops_the_tool(self):
+        settings = self.schema_settings()
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+
+        await self.drive(
+            [ENTER, ENTER, F7, CTRL_Q],
+            settings=settings,
+            history=history,
+            runner_factory=self.schema_runner(blocking=True),
+        )
+
+        self.assertEqual(self.runners[0].stop_calls, 1)
+
+
+class RealSchemaToolTest(TuiTestCase):
+    """The whole path with a real child process, not a stand-in."""
+
+    async def test_f7_reads_the_schema_the_real_tool_prints(self):
+        tool = PROJECT_ROOT / "scripts" / "example_schema.py"
+        settings = replace(
+            make_settings(self.tmp, schema=True),
+            schema=SchemaEntry(
+                path=str(tool),
+                params="--login {login} --table {table}",
+                python=None,
+                resolved_path=tool,
+            ),
+        )
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+
+        # The extra keys are pauses: the tool is a real Python process, so it
+        # needs longer than the usual gap between two keys to start and finish.
+        tui = await self.drive(
+            [ENTER, ENTER, F7, DOWN, DOWN, DOWN],
+            settings=settings,
+            history=history,
+            runner_factory=ScriptRunner,
+        )
+
+        self.assertEqual(tui.fields_state, "ready")
+        rows = [row_text(row) for row in tui._fields_rows(20, 100)]
+        self.assertTrue(rows[0].startswith(" [-] Id"))
+        self.assertIn("External_Id__c", "".join(rows))

@@ -40,6 +40,10 @@ DEF-PROD-UAT =
 path        = ../scripts/example_export.py
 params      = --login {login} --soql "{soql}"
 description = Example script
+
+[schema]
+path        = ../scripts/example_schema.py
+params      = --login {login} --table {table}
 ```
 
 - `[logins]` holds one username per line. The equals sign is required;
@@ -58,6 +62,15 @@ description = Example script
   - `python` is optional and overrides the interpreter.
 - With one script it is used without asking. With more, F2 moves to the next
   one and the title line shows which is active.
+- `[schema]` names the tool that prints the schema of a table, for the field
+  picker on F7.
+  - `path` is the tool, relative to the folder holding the config file.
+  - `params` is the command line template. `{login}` is the selected login and
+    `{table}` is the table named after `FROM` in the query. The rules are the
+    same as for a script's `params`.
+  - `python` is optional and overrides the interpreter.
+  - A section with no `path` is a configuration error. Leaving the section out
+    is not: F7 then says no schema tool is configured.
 - A login named `DEFAULT` is an ordinary login in the history file. The
   parser's own default section is moved out of the way so the name is free.
 
@@ -100,6 +113,7 @@ has a bold border. Focus starts in the login filter.
 | Enter | editor | new line |
 | Ctrl+Enter | editor | runs |
 | F5 | three boxes | runs |
+| F7 | three boxes | opens the field picker for the table in the query |
 | F2 | three boxes | next script, when more than one is configured |
 | Esc | history or editor | moves up one box; with no saved queries the editor goes straight back to the login box; at the top it clears the filter |
 | Ctrl+Q or Ctrl+C | anywhere | quits |
@@ -156,6 +170,46 @@ Any key other than R or T closes the offer.
 
 Ctrl+Enter needs a terminal that reports it. On Windows the tool reads the
 console's key records so the key is seen; in other terminals F5 always works.
+
+## The field picker
+
+F7 reads the table name from the query, the word after the first `FROM` that is
+not inside a quoted string or a subquery, and runs the tool named in `[schema]`
+with the selected login and that table. The tool runs in the background and the
+picker opens at once, showing `loading the schema of Account ...` until the tool
+ends. The result is kept for each login and table, so pressing F7 again on the
+same table opens instantly. A failed request is not kept, so F7 tries again.
+
+The tool's output is searched for a table like this one:
+
+```
+API Name      Type       Length  Required  Custom  Label
+------------------------------------------------------
+AccountId     reference  18      False     False   Account ID
+```
+
+The header may be in any case and must be followed by a line of dashes. Each
+row needs an API name, a type, a whole number for the length, and `True` or
+`False` for the two flags; the label is the rest of the line, so `Account ID`
+stays whole. The rows end at the first line that does not fit, so anything the
+tool prints before or after the table is ignored.
+
+| Key | What it does |
+| --- | --- |
+| typing in the filter line | narrows the list by fuzzy match on the API name |
+| Up / Down, Home / End | moves the highlight, jumps to the first or last row |
+| Space | ticks or unticks the highlighted field |
+| Enter | adds every ticked field to the query and returns to the editor |
+| Esc | cancels and returns to the editor, leaving the query alone |
+
+A row reads `[x] AccountId  reference  Account ID`; required fields are bold. A
+field already in the query's field list shows `[-]` and cannot be ticked.
+
+Enter adds the ticked names to the existing field list in the order the schema
+lists them, skipping any name already there whatever its case, and leaves the
+cursor after the last name added. A field list that is empty or that is only
+`*` is replaced. If the tool failed or printed no table, the box shows why and
+then the tool's own output, which Up and Down scroll.
 
 ## Your own script
 

@@ -29,8 +29,10 @@ from .fuzzy import FuzzyMatch, fuzzy_filter
 from .history import History
 from .outputview import OutputView
 from .runner import ScriptRunner
-from .scriptdef import build_argv, describe_command
-from .settings import ScriptEntry, Settings
+from .schema import Field, parse_schema
+from .scriptdef import build_argv, build_schema_argv, describe_command
+from .settings import SchemaEntry, ScriptEntry, Settings
+from .soql import add_fields, field_names, table_name
 
 LOGIN_ROWS = 8
 HISTORY_ROWS = 10
@@ -56,11 +58,15 @@ STYLE = Style.from_dict(
         "border.editor.focus": "ansigreen bold",
         "border.output": "ansiyellow",
         "border.output.focus": "ansiyellow bold",
+        "border.fields": "ansiblue",
+        "border.fields.focus": "ansiblue bold",
         "border.error": "ansiyellow",
         "match.login": "ansicyan bold",
         "match.history": "ansimagenta bold",
         "row.selected": "reverse",
         "table.header": "bold",
+        "field.required": "bold",
+        "field.present": "dim",
     }
 )
 
@@ -198,6 +204,26 @@ class Tui:
         # True while Ctrl+S is waiting for R, T or Esc.
         self._save_offer = False
 
+        # The schema tool and the field picker. The state is one of idle,
+        # loading, ready or failed; a failed request is never cached, so F7
+        # tries again.
+        self._schema_runner: ScriptRunner | None = None
+        self._schema_stop_thread: threading.Thread | None = None
+        self._schema_lines: list[str] = []
+        self._schema_fields: tuple[Field, ...] = ()
+        self._schema_by_name: dict[str, Field] = {}
+        self._schema_state = "idle"
+        self._schema_note = ""
+        self._schema_table = ""
+        self._schema_key: tuple[str, str] | None = None
+        self._schema_cache: dict[tuple[str, str], tuple[Field, ...]] = {}
+        self._schema_ticks: set[str] = set()
+        self._schema_present: set[str] = set()
+        self._schema_matches: list[FuzzyMatch] = []
+        self._schema_index = 0
+        self._schema_top = 0
+        self._schema_message = ""
+
         self.login_filter = TextArea(
             multiline=False, prompt=[("class:label", " filter ")]
         )
@@ -210,11 +236,15 @@ class Tui:
         self.search_field = TextArea(
             multiline=False, prompt=[("class:label", " Find: ")]
         )
+        self.fields_filter = TextArea(
+            multiline=False, prompt=[("class:label", " filter ")]
+        )
 
         self.login_filter.buffer.on_text_changed += self._on_login_filter_changed
         self.history_filter.buffer.on_text_changed += self._on_history_filter_changed
         self.editor.buffer.on_text_changed += self._on_editor_changed
         self.search_field.buffer.on_text_changed += self._on_search_changed
+        self.fields_filter.buffer.on_text_changed += self._on_fields_filter_changed
 
         self.login_box = BoxedArea(
             HSplit(
@@ -256,6 +286,12 @@ class Tui:
             "output",
             right=self._output_position,
         )
+        self.fields_box = BoxedArea(
+            Window(SlicedLines(self._fields_rows)),
+            self._fields_name,
+            "fields",
+            lambda: self._has_focus(self.fields_filter),
+        )
 
         main = HSplit(
             [
@@ -275,11 +311,22 @@ class Tui:
                 Window(FormattedTextControl(self._output_hint_text), height=1),
             ]
         )
+        fields_view = HSplit(
+            [
+                self.fields_box,
+                self.fields_filter,
+                Window(FormattedTextControl(self._fields_status_text), height=1),
+                Window(FormattedTextControl(self._fields_hint_text), height=1),
+            ]
+        )
         root = HSplit(
             [
                 ConditionalContainer(main, filter=Condition(lambda: self._view == "main")),
                 ConditionalContainer(
                     output_view, filter=Condition(lambda: self._view == "output")
+                ),
+                ConditionalContainer(
+                    fields_view, filter=Condition(lambda: self._view == "fields")
                 ),
             ]
         )
@@ -352,6 +399,23 @@ class Tui:
     def runner(self) -> ScriptRunner | None:
         return self._runner
 
+    @property
+    def fields_state(self) -> str:
+        """idle, loading, ready or failed."""
+        return self._schema_state
+
+    @property
+    def fields_message(self) -> str:
+        return self._schema_message
+
+    @property
+    def fields_index(self) -> int:
+        return self._schema_index
+
+    @property
+    def fields_ticks(self) -> set[str]:
+        return set(self._schema_ticks)
+
     # -- what the widgets show ---------------------------------------------
 
     def _title_text(self) -> StyleAndTextTuples:
@@ -375,7 +439,13 @@ class Tui:
         return [("", " " + self._status)]
 
     def _hint_text(self) -> StyleAndTextTuples:
-        hints = ["Enter select / down", "Esc up", "Ctrl+Enter run", "F5 run"]
+        hints = [
+            "Enter select / down",
+            "Esc up",
+            "Ctrl+Enter run",
+            "F5 run",
+            "F7 fields",
+        ]
         if len(self.settings.scripts) > 1:
             hints.append("F2 next script")
         hints.append("Ctrl+Q quit")
@@ -448,6 +518,101 @@ class Tui:
                 " Enter next   Shift+Tab previous   F2 case   F3 regex   "
                 "F4 hide   F6 table   Ctrl+S save   Ctrl+X stop   Esc back",
             )
+        ]
+
+    def _fields_name(self) -> str:
+        if self._schema_state == "ready":
+            return (
+                f"Fields - {self._schema_table} "
+                f"({len(self._schema_matches)} of {len(self._schema_fields)})"
+            )
+        if self._schema_state == "loading":
+            return f"Fields - {self._schema_table} (loading)"
+        if self._schema_state == "failed":
+            return f"Fields - {self._schema_table} (no schema)"
+        return "Fields"
+
+    def _fields_status_text(self) -> StyleAndTextTuples:
+        parts = []
+        if self._schema_state == "ready":
+            parts.append(f"{len(self._schema_fields)} fields")
+            parts.append(f"{len(self._schema_ticks)} ticked")
+        if self._schema_message:
+            parts.append(self._schema_message)
+        return [("", " " + "   ".join(parts))]
+
+    def _fields_hint_text(self) -> StyleAndTextTuples:
+        return [
+            (
+                "class:hint",
+                " Space tick   Enter insert   Esc cancel   Up/Down move   "
+                "Home/End jump   Ctrl+Q quit",
+            )
+        ]
+
+    def _fields_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
+        if self._schema_state == "loading":
+            return [[("", f"   loading the schema of {self._schema_table} ...")]]
+        if self._schema_state == "failed":
+            # The reason first, then whatever the tool printed, so a tool that
+            # failed can be seen without leaving the view.
+            lines = [self._schema_note, *self._schema_lines]
+            start = max(0, min(self._schema_top, max(0, len(lines) - height)))
+            return [
+                [("", _clip("   " + line, max(1, width - 2)))]
+                for line in lines[start : start + height]
+            ]
+        return self._field_rows(height, width)
+
+    def _field_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
+        matches = self._schema_matches
+        if not matches:
+            return [[("", "   (no match)")]]
+        start = _slice_start(len(matches), self._schema_index, height)
+        name_width = min(max(len(field.api_name) for field in self._schema_fields), 40)
+        type_width = min(max(len(field.type) for field in self._schema_fields), 16)
+        rows = []
+        for offset, match in enumerate(matches[start : start + height]):
+            field = self._schema_by_name[match.text]
+            rows.append(
+                self._field_row(
+                    field,
+                    start + offset == self._schema_index,
+                    width,
+                    name_width,
+                    type_width,
+                )
+            )
+        return rows
+
+    def _field_row(
+        self, field: Field, selected: bool, width: int, name_width: int, type_width: int
+    ) -> StyleAndTextTuples:
+        present = field.api_name.lower() in self._schema_present
+        if present:
+            box = "[-]"
+        elif field.api_name in self._schema_ticks:
+            box = "[x]"
+        else:
+            box = "[ ]"
+        row_class = "class:row.selected" if selected else ""
+        if present:
+            name_class = "class:field.present"
+        elif field.required:
+            name_class = "class:field.required"
+        else:
+            name_class = ""
+        head = f" {box} "
+        name = f"{field.api_name:<{name_width}}"
+        rest = f"  {field.type:<{type_width}}  {field.label}"
+        limit = max(1, width - 2)
+        full = _clip(head + name + rest, limit)
+        # The highlight runs the width of the pane, not just the text.
+        pad = " " * max(0, limit - len(full)) if selected else ""
+        return [
+            (row_class, full[: len(head)]),
+            (f"{row_class} {name_class}".strip(), full[len(head) : len(head) + len(name)]),
+            (row_class, full[len(head) + len(name) :] + pad),
         ]
 
     def _login_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
@@ -525,6 +690,9 @@ class Tui:
 
     def _on_search_changed(self, _buffer) -> None:
         self._output_view.apply_search(self.search_field.text)
+
+    def _on_fields_filter_changed(self, _buffer) -> None:
+        self._refresh_fields_matches()
 
     # -- actions -----------------------------------------------------------
 
@@ -649,8 +817,10 @@ class Tui:
     def quit(self) -> None:
         """Stop any run, wait for it to end, and leave the application."""
         self.stop_run()
-        if self._stop_thread is not None:
-            self._stop_thread.join(timeout=STOP_WAIT_SECONDS)
+        self.stop_schema()
+        for thread in (self._stop_thread, self._schema_stop_thread):
+            if thread is not None:
+                thread.join(timeout=STOP_WAIT_SECONDS)
         self.app.exit()
 
     def run(self) -> None:
@@ -686,6 +856,206 @@ class Tui:
         self._view = "main"
         self.app.layout.focus(self.editor)
         self._refresh_status()
+
+    # -- the schema tool and the field picker ------------------------------
+
+    @staticmethod
+    def _schema_problem(entry: SchemaEntry) -> str | None:
+        """A message when the schema tool cannot be run, or None when it can."""
+        if not entry.resolved_path.is_file():
+            return f"[error] file not found: {entry.resolved_path}"
+        if entry.resolved_path.suffix.lower() != ".py":
+            return f"[warning] not a python script: {entry.resolved_path}"
+        return None
+
+    def open_fields(self) -> None:
+        """F7: ask the schema tool about the query's table and open the picker.
+
+        The tool runs in the background and the picker opens at once, so the
+        interface stays live while the schema is fetched.
+        """
+        entry = self.settings.schema
+        if entry is None:
+            self._message = "No schema tool is configured."
+            return
+        if self._login is None:
+            self._message = "Select a login first."
+            return
+        table = table_name(self.editor.text)
+        if table is None:
+            self._message = "No table name found in the query."
+            return
+        key = (self._login, table)
+        running = self._schema_runner is not None and self._schema_runner.is_running
+        if running and self._schema_key != key:
+            self._message = "A schema request is already running."
+            return
+        problem = self._schema_problem(entry)
+        if problem is not None:
+            self._message = problem
+            return
+
+        self._schema_table = table
+        self._schema_key = key
+        self._schema_ticks = set()
+        self._schema_present = {name.lower() for name in field_names(self.editor.text)}
+        self._schema_lines = []
+        self._schema_note = ""
+        self._schema_message = ""
+        self._schema_top = 0
+        self._schema_index = 0
+        self._schema_fields = ()
+        self._schema_by_name = {}
+        self._schema_matches = []
+        # Clearing the filter rebuilds the matches from the fields above, so
+        # it comes after them.
+        self.fields_filter.text = ""
+        self._message = ""
+        self._view = "fields"
+        self.app.layout.focus(self.fields_filter)
+
+        cached = self._schema_cache.get(key)
+        if cached is not None:
+            self._show_fields(cached)
+            return
+        if running:
+            # The same request is still in flight; its drain fills the view in.
+            self._schema_state = "loading"
+            return
+
+        runner = self._runner_factory()
+        try:
+            runner.start(
+                build_schema_argv(entry, self._login, table),
+                cwd=entry.resolved_path.parent,
+            )
+        except (OSError, RuntimeError) as exc:
+            self._view = "main"
+            self.app.layout.focus(self.editor)
+            self._message = f"[error] the schema tool could not be started: {exc}"
+            return
+        self._schema_runner = runner
+        self._schema_state = "loading"
+        self.app.create_background_task(self._drain_schema())
+
+    async def _drain_schema(self) -> None:
+        """Collect the schema tool's output and turn it into fields."""
+        runner = self._schema_runner
+        key = self._schema_key
+        if runner is None or key is None:
+            return
+        lines: list[str] = []
+        while True:
+            lines.extend(runner.read_lines())
+            if runner.finished:
+                break
+            await asyncio.sleep(POLL_SECONDS)
+        result = runner.result
+        fields = parse_schema(lines)
+        if result is not None and result.exit_code != 0:
+            note = f"The schema tool ended with exit code {result.exit_code}."
+        elif not fields:
+            note = "No schema table was found in the tool output."
+        else:
+            note = ""
+        if not note:
+            self._schema_cache[key] = tuple(fields)
+        if self._schema_key != key:
+            # The picker has moved on to another table, so this result only
+            # stays in the cache.
+            return
+        self._schema_lines = lines
+        if note:
+            self._schema_state = "failed"
+            self._schema_note = note
+            self._schema_fields = ()
+            self._schema_by_name = {}
+            self._schema_matches = []
+        else:
+            self._show_fields(tuple(fields))
+        self.app.invalidate()
+
+    def _show_fields(self, fields: tuple[Field, ...]) -> None:
+        self._schema_fields = tuple(fields)
+        self._schema_by_name = {field.api_name: field for field in fields}
+        self._schema_state = "ready"
+        self._schema_note = ""
+        self._schema_index = 0
+        self._refresh_fields_matches()
+
+    def _refresh_fields_matches(self) -> None:
+        self._schema_matches = fuzzy_filter(
+            self.fields_filter.text, [field.api_name for field in self._schema_fields]
+        )
+        self._schema_index = 0
+
+    def _move_field(self, step: int) -> None:
+        if self._schema_state == "failed":
+            self._schema_top = max(0, self._schema_top + step)
+            return
+        if self._schema_state != "ready":
+            return
+        count = len(self._schema_matches)
+        self._schema_index = min(max(self._schema_index + step, 0), max(count - 1, 0))
+
+    def _jump_field(self, last: bool) -> None:
+        if self._schema_state == "failed":
+            # The rows clamp the offset to what fits, so a large number is
+            # the bottom of the output.
+            self._schema_top = 10**6 if last else 0
+            return
+        if self._schema_state != "ready":
+            return
+        count = len(self._schema_matches)
+        self._schema_index = max(count - 1, 0) if last else 0
+
+    def _toggle_field(self) -> None:
+        if self._schema_state != "ready" or not self._schema_matches:
+            return
+        name = self._schema_matches[self._schema_index].text
+        if name.lower() in self._schema_present:
+            self._schema_message = f"{name} is already in the query."
+            return
+        if name in self._schema_ticks:
+            self._schema_ticks.discard(name)
+        else:
+            self._schema_ticks.add(name)
+        self._schema_message = ""
+
+    def _insert_fields(self) -> None:
+        if self._schema_state != "ready":
+            return
+        names = [
+            field.api_name
+            for field in self._schema_fields
+            if field.api_name in self._schema_ticks
+        ]
+        if not names:
+            self._schema_message = "Tick at least one field with Space."
+            return
+        result = add_fields(self.editor.text, names)
+        if result is None:
+            self._schema_message = "Those fields are already in the query."
+            return
+        text, cursor = result
+        self.editor.text = text
+        self.editor.buffer.cursor_position = cursor
+        self._leave_fields()
+
+    def _leave_fields(self) -> None:
+        # The tool is left to finish, so its result is cached for the next F7.
+        self._view = "main"
+        self._schema_message = ""
+        self.app.layout.focus(self.editor)
+        self._refresh_status()
+
+    def stop_schema(self) -> None:
+        """End the schema tool without blocking the interface."""
+        runner = self._schema_runner
+        if runner is None or not runner.is_running:
+            return
+        self._schema_stop_thread = threading.Thread(target=runner.stop, daemon=True)
+        self._schema_stop_thread.start()
 
     async def _drain(self) -> None:
         """Hand the child's output to the view until the run has ended."""
@@ -791,6 +1161,10 @@ class Tui:
         def _f5(event):
             self.run_query()
 
+        @bindings.add("f7", filter=main)
+        def _f7(event):
+            self.open_fields()
+
         @bindings.add("f2", filter=main & many_scripts)
         def _next_script(event):
             self._script_index = (self._script_index + 1) % len(self.settings.scripts)
@@ -871,6 +1245,38 @@ class Tui:
         @bindings.add("end", filter=output)
         def _output_end(event):
             self._output_view.scroll_end()
+
+        # The field picker. The application-level keys win over the filter
+        # line's own, so Space ticks and Enter inserts instead of being typed.
+        fields = Condition(lambda: self._view == "fields")
+
+        @bindings.add("up", filter=fields)
+        def _fields_up(event):
+            self._move_field(-1)
+
+        @bindings.add("down", filter=fields)
+        def _fields_down(event):
+            self._move_field(1)
+
+        @bindings.add("home", filter=fields)
+        def _fields_home(event):
+            self._jump_field(False)
+
+        @bindings.add("end", filter=fields)
+        def _fields_end(event):
+            self._jump_field(True)
+
+        @bindings.add(" ", filter=fields)
+        def _fields_tick(event):
+            self._toggle_field()
+
+        @bindings.add("enter", filter=fields)
+        def _fields_insert(event):
+            self._insert_fields()
+
+        @bindings.add("escape", filter=fields)
+        def _fields_cancel(event):
+            self._leave_fields()
 
         # The save offer. These come last on purpose: of two bindings for the
         # same key the later one wins, so while the offer is open Esc cancels
