@@ -73,7 +73,8 @@ on one line with `\n` for a line break.
 
 ## Using it
 
-The screen has three boxes. Focus starts in the login filter.
+The screen has three boxed areas, each with its own colour; the focused one
+has a bold border. Focus starts in the login filter.
 
 | Key | Where | What it does |
 | --- | --- | --- |
@@ -85,8 +86,12 @@ The screen has three boxes. Focus starts in the login filter.
 | Ctrl+Enter | editor | runs |
 | F5 | three boxes | runs |
 | F2 | three boxes | next script, when more than one is configured |
-| Esc | history or editor | moves up one box; at the top it clears the filter |
+| Esc | history or editor | moves up one box; with no saved queries the editor goes straight back to the login box; at the top it clears the filter |
 | Ctrl+Q or Ctrl+C | anywhere | quits |
+
+A login with no saved queries puts you straight in the editor, and the
+history box says `(no queries yet)`. The query you run is saved to that
+login's history as usual.
 
 A filter matches when the letters you typed appear in order, ignoring case
 and spaces, so `adu` finds `ABC-DEV-UAT` and `sel acc` finds
