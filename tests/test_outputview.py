@@ -1,5 +1,6 @@
 """Tests for the output view: scrolling, following, searching and saving."""
 
+import csv
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -422,3 +423,120 @@ class TableHeaderTest(unittest.TestCase):
 
         self.assertEqual(view.active.current().line_index, 0)
         self.assertEqual(view.top, 3)
+
+
+CSV_RECORDS = (
+    '[{"attributes": {"type": "Opportunity"}, "Id": "006", "Name": "First, Inc."},'
+    ' {"Id": "007", "Name": "Second"}]'
+)
+
+
+class TableCsvTest(unittest.TestCase):
+    """The CSV holds the column names and the rows the pane is showing."""
+
+    def setUp(self):
+        TMP_ROOT.mkdir(parents=True, exist_ok=True)
+        self._scratch = TemporaryDirectory(dir=TMP_ROOT)
+        self.addCleanup(self._scratch.cleanup)
+        self.tmp = Path(self._scratch.name)
+
+    def view(self):
+        view = OutputView()
+        view.append_lines([CSV_RECORDS])
+        return view
+
+    def saved(self, folder):
+        files = list(folder.glob("soql-output-*.csv"))
+        self.assertEqual(len(files), 1)
+        return files[0]
+
+    def rows_of(self, path):
+        with path.open(encoding="utf-8-sig", newline="") as handle:
+            return list(csv.reader(handle))
+
+    def test_the_csv_holds_the_column_names_and_every_record(self):
+        view = self.view()
+
+        view.save_table_csv(self.tmp)
+
+        self.assertTrue(view.message.startswith("saved "))
+        self.assertEqual(
+            self.rows_of(self.saved(self.tmp)),
+            [["Id", "Name"], ["006", "First, Inc."], ["007", "Second"]],
+        )
+
+    def test_the_csv_starts_with_a_bom(self):
+        view = self.view()
+
+        view.save_table_csv(self.tmp)
+
+        self.assertTrue(self.saved(self.tmp).read_bytes().startswith(b"\xef\xbb\xbf"))
+
+    def test_a_cell_with_a_comma_is_quoted(self):
+        view = self.view()
+
+        view.save_table_csv(self.tmp)
+
+        text = self.saved(self.tmp).read_text(encoding="utf-8-sig")
+        self.assertIn('"First, Inc."', text)
+
+    def test_only_the_shown_rows_are_written_when_hide_is_on(self):
+        view = self.view()
+        view.toggle_hide()
+        view.apply_search("Second")
+
+        view.save_table_csv(self.tmp)
+
+        self.assertEqual(
+            self.rows_of(self.saved(self.tmp)),
+            [["Id", "Name"], ["007", "Second"]],
+        )
+
+    def test_every_row_is_written_when_nothing_is_hidden(self):
+        view = self.view()
+        view.apply_search("Second")
+
+        view.save_table_csv(self.tmp)
+
+        self.assertEqual(
+            self.rows_of(self.saved(self.tmp)),
+            [["Id", "Name"], ["006", "First, Inc."], ["007", "Second"]],
+        )
+
+    def test_the_search_flags_in_force_are_used(self):
+        view = self.view()
+        view.toggle_hide()
+        view.toggle_match_case()
+        view.apply_search("second")
+
+        view.save_table_csv(self.tmp)
+
+        self.assertEqual(self.rows_of(self.saved(self.tmp)), [["Id", "Name"]])
+
+    def test_the_csv_works_while_the_table_is_on(self):
+        view = self.view()
+        view.toggle_table()
+
+        view.save_table_csv(self.tmp)
+
+        self.assertEqual(
+            self.rows_of(self.saved(self.tmp)),
+            [["Id", "Name"], ["006", "First, Inc."], ["007", "Second"]],
+        )
+
+    def test_output_that_is_not_json_writes_nothing(self):
+        view = OutputView()
+        view.append_lines(["one", "two"])
+
+        view.save_table_csv(self.tmp)
+
+        self.assertEqual(list(self.tmp.glob("soql-output-*")), [])
+        self.assertEqual(view.message, "not a JSON list of records")
+
+    def test_the_csv_goes_into_a_folder_that_is_created(self):
+        view = self.view()
+        folder = self.tmp / "not-there-yet"
+
+        view.save_table_csv(folder)
+
+        self.assertEqual(len(list(folder.glob("soql-output-*.csv"))), 1)

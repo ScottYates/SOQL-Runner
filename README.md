@@ -84,6 +84,9 @@ has a bold border. Focus starts in the login filter.
 | --- | --- | --- |
 | typing | login or history filter | narrows the list by fuzzy match as you type |
 | Up / Down | login or history filter | moves the highlight |
+| Home / End | login or history filter | jumps the highlight to the first or the last match |
+| Home / End | editor | start or end of the line |
+| Ctrl+Home / Ctrl+End | editor | start or end of the whole query |
 | Enter | login | picks the highlighted login and moves to its history |
 | Enter | history | puts the highlighted query in the editor |
 | Enter | editor | new line |
@@ -109,22 +112,33 @@ The output view is full screen while the script runs.
 | Enter / Shift+Tab | next / previous match |
 | F2 / F3 / F4 | match case, regex, hide non-matching lines |
 | F6 | turns a JSON list of records into a table, and back |
-| Ctrl+S | saves the whole output into the output folder (`output_dir`) |
+| Ctrl+S | offers to save: R the raw output as .txt, T the table as .csv, Esc cancels |
 | Ctrl+X | stops the script |
 | Esc | back to the three boxes, stopping a running script |
 | Up / Down / PageUp / PageDown | scrolls |
+| Home / End | top or bottom of the output; Home stops following the tail |
 | Left / Right | scrolls the table sideways, 8 columns a press, while the table is on |
 
 The table shows one column per top-level field that is not an object or a
 list, so a Salesforce record's `attributes` block is left out. The search and
-the scrolling work on the table while it is on, and Ctrl+S still saves the raw
-output.
+the scrolling work on the table while it is on.
 
 The table is built from the first JSON in the output that is a list of
 objects, or an object holding a `records` list, so anything the script printed
 before or after the JSON is ignored. While the table is on, Left and Right
 move the table instead of the cursor in the search line; press F6 to get the
 cursor back.
+
+The column names and the rule under them stay at the top of the pane while the
+rows scroll, and they move sideways with the columns. The header row is bold.
+
+Ctrl+S saves into the output folder (`output_dir`). R writes the raw output as
+`soql-output-<stamp>.txt`. T writes the table as `soql-output-<stamp>.csv`: one
+header row of column names, then the rows the pane is showing, so with F4 hide
+on and a search only the matching records are written. The CSV is UTF-8 with a
+BOM, so Excel reads accented characters. When the output holds no JSON list of
+records, T writes nothing and the flags line says `not a JSON list of records`.
+Any key other than R or T closes the offer.
 
 Ctrl+Enter needs a terminal that reports it. On Windows the tool reads the
 console's key records so the key is seen; in other terminals F5 always works.

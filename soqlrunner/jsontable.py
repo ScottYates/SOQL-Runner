@@ -41,16 +41,15 @@ def _find_records(text: str):
     return None
 
 
-def table_lines(text: str) -> list[str] | None:
-    """The table for the JSON list of objects inside text, or None.
+def table_data(text: str) -> tuple[list[str], list[list[str]]] | None:
+    """The columns and the cell rows of the JSON list of objects inside text.
 
     Columns are the top-level fields whose values are not objects or lists, in
-    the order the first record lists them, so a Salesforce record's
-    "attributes" block does not become a column. An object holding a "records"
-    list is accepted as well.
+    the order the records list them, so a Salesforce record's "attributes"
+    block does not become a column. An object holding a "records" list is
+    accepted as well. A field missing from a record is an empty cell.
 
-    The first line holds the column names, the second is a rule, and then comes
-    one line per record. Every line is padded to the same width.
+    Returns None when there is no table.
     """
     data = _find_records(text)
     if data is None:
@@ -66,20 +65,41 @@ def table_lines(text: str) -> list[str] | None:
             columns.append(key)
     if not columns:
         return None
-    widths = {name: len(name) for name in columns}
-    cells = []
+    rows = []
     for record in records:
         row = []
         for name in columns:
             value = record.get(name, "")
-            cell = "" if value is None else str(value)
-            row.append(cell)
+            row.append("" if value is None else str(value))
+        rows.append(row)
+    return columns, rows
+
+
+def pad_table(columns: list[str], rows: list[list[str]]) -> list[str]:
+    """The lines for the columns and cells: the names, a rule, then one per row.
+
+    Every line is padded to the same width, so the columns line up.
+    """
+    widths = {name: len(name) for name in columns}
+    for row in rows:
+        for name, cell in zip(columns, row):
             widths[name] = max(widths[name], len(cell))
-        cells.append(row)
     lines = [" | ".join(name.ljust(widths[name]) for name in columns)]
     lines.append("-+-".join("-" * widths[name] for name in columns))
-    for row in cells:
+    for row in rows:
         lines.append(
             " | ".join(cell.ljust(widths[name]) for cell, name in zip(row, columns))
         )
     return lines
+
+
+def table_lines(text: str) -> list[str] | None:
+    """The table for the JSON list of objects inside text, or None.
+
+    The first line holds the column names, the second is a rule, and then comes
+    one line per record. Every line is padded to the same width.
+    """
+    data = table_data(text)
+    if data is None:
+        return None
+    return pad_table(*data)

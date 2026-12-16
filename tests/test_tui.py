@@ -512,13 +512,55 @@ class OutputViewKeysTest(TuiTestCase):
         self.assertTrue(tui.output_view.match_case)
         self.assertEqual(tui.output_view.buffer.matches(), [])
 
-    async def test_ctrl_s_saves_the_output_next_to_the_config(self):
+    async def test_ctrl_s_offers_the_choice_and_writes_nothing_yet(self):
         tui = await self.run_and_then([CTRL_S])
+
+        self.assertEqual(list(self.tmp.glob("soql-output-*")), [])
+        self.assertIn("raw output", row_text(tui._output_hint_text()))
+
+    async def test_r_saves_the_raw_output_and_closes_the_offer(self):
+        tui = await self.run_and_then([CTRL_S, "r"])
 
         saved = list(self.tmp.glob("soql-output-*.txt"))
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved[0].read_text(encoding="utf-8"), "one\ntwo\n")
         self.assertTrue(tui.output_view.message.startswith("saved "))
+        self.assertNotIn("raw output", row_text(tui._output_hint_text()))
+
+    async def test_t_saves_the_table_as_csv(self):
+        tui = await self.run_and_then(
+            [CTRL_S, "t"],
+            runner_factory=self.factory(
+                lambda: FakeRunner(lines=['[{"Id": "1", "Name": "a"}]'])
+            ),
+        )
+
+        saved = list(self.tmp.glob("soql-output-*.csv"))
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(
+            saved[0].read_text(encoding="utf-8-sig").splitlines(),
+            ["Id,Name", "1,a"],
+        )
+        self.assertEqual(list(self.tmp.glob("soql-output-*.txt")), [])
+
+    async def test_t_on_output_that_is_not_json_says_so(self):
+        tui = await self.run_and_then([CTRL_S, "t"])
+
+        self.assertEqual(list(self.tmp.glob("soql-output-*")), [])
+        self.assertEqual(tui.output_view.message, "not a JSON list of records")
+
+    async def test_esc_cancels_the_offer_and_stays_in_the_view(self):
+        tui = await self.run_and_then([CTRL_S, ESCAPE])
+
+        self.assertEqual(tui.view, "output")
+        self.assertEqual(list(self.tmp.glob("soql-output-*")), [])
+
+    async def test_another_key_cancels_the_offer_and_is_not_typed(self):
+        tui = await self.run_and_then([CTRL_S, "x"])
+
+        self.assertEqual(tui.search_field.text, "")
+        self.assertEqual(list(self.tmp.glob("soql-output-*")), [])
+        self.assertNotIn("raw output", row_text(tui._output_hint_text()))
 
     async def test_esc_leaves_the_view_and_stops_a_running_child(self):
         tui = await self.run_and_then(

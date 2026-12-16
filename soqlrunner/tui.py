@@ -183,6 +183,8 @@ class Tui:
         self._status = ""
         self._last_result = ""
         self._output_view = OutputView()
+        # True while Ctrl+S is waiting for R, T or Esc.
+        self._save_offer = False
 
         self.login_filter = TextArea(
             multiline=False, prompt=[("class:label", " filter ")]
@@ -391,6 +393,13 @@ class Tui:
         return [("", " " + parts)]
 
     def _output_hint_text(self) -> StyleAndTextTuples:
+        if self._save_offer:
+            return [
+                (
+                    "class:hint",
+                    " Save: R raw output (.txt)   T table (.csv)   Esc cancel",
+                )
+            ]
         return [
             (
                 "class:hint",
@@ -625,11 +634,13 @@ class Tui:
     def _open_output_view(self) -> None:
         self._output_view = OutputView()
         self.search_field.text = ""
+        self._save_offer = False
         self._view = "output"
         self.app.layout.focus(self.search_field)
 
     def _leave_output(self) -> None:
         self.stop_run()
+        self._save_offer = False
         self._view = "main"
         self.app.layout.focus(self.editor)
         self._refresh_status()
@@ -784,7 +795,7 @@ class Tui:
 
         @bindings.add("c-s", filter=output)
         def _save(event):
-            self._output_view.save_to_file(self.settings.output_folder)
+            self._save_offer = True
 
         @bindings.add("c-x", filter=output)
         def _stop(event):
@@ -818,6 +829,29 @@ class Tui:
         @bindings.add("end", filter=output)
         def _output_end(event):
             self._output_view.scroll_end()
+
+        # The save offer. These come last on purpose: of two bindings for the
+        # same key the later one wins, so while the offer is open Esc cancels
+        # it instead of leaving the view, and the catch-all keeps every other
+        # key out of the Find line.
+        offering = Condition(lambda: self._save_offer)
+
+        @bindings.add("r", filter=output & offering)
+        @bindings.add("R", filter=output & offering)
+        def _save_raw(event):
+            self._save_offer = False
+            self._output_view.save_to_file(self.settings.output_folder)
+
+        @bindings.add("t", filter=output & offering)
+        @bindings.add("T", filter=output & offering)
+        def _save_table(event):
+            self._save_offer = False
+            self._output_view.save_table_csv(self.settings.output_folder)
+
+        @bindings.add("escape", filter=output & offering)
+        @bindings.add("<any>", filter=output & offering)
+        def _cancel_save(event):
+            self._save_offer = False
 
         return bindings
 

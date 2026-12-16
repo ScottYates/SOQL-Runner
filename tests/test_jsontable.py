@@ -2,7 +2,7 @@
 
 import unittest
 
-from soqlrunner.jsontable import table_lines
+from soqlrunner.jsontable import pad_table, table_data, table_lines
 
 SAMPLE = """
 [
@@ -98,3 +98,30 @@ class TableLinesTest(unittest.TestCase):
 
     def test_text_with_no_json_at_all_has_no_table(self):
         self.assertIsNone(table_lines("starting the run\nall done\n"))
+
+
+class TableDataTest(unittest.TestCase):
+    """The cells behind the table, for the CSV."""
+
+    def test_the_columns_and_the_cells_come_back_unpadded(self):
+        columns, rows = table_data(SAMPLE)
+
+        self.assertEqual(columns, ["Id", "Name"])
+        self.assertEqual(
+            rows[0],
+            ["0063k00000vxnbmBAD", "ISI - 12/31/2003 - TESTING Center, Inc."],
+        )
+        self.assertEqual(rows[1][1], "ISI - 10/27/2003 - TESTING Paper Inc")
+
+    def test_a_field_missing_from_a_record_is_an_empty_cell(self):
+        columns, rows = table_data('[{"Id": "1", "Name": "a"}, {"Id": "2"}]')
+
+        self.assertEqual(rows[1], ["2", ""])
+
+    def test_text_that_is_not_json_has_no_data(self):
+        self.assertIsNone(table_data("one\ntwo\n"))
+
+    def test_padding_gives_the_lines_the_table_shows(self):
+        columns, rows = table_data(SAMPLE)
+
+        self.assertEqual(pad_table(columns, rows), table_lines(SAMPLE))

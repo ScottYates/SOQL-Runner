@@ -6,12 +6,13 @@ nothing about keys or widgets; tui.py wires those to the methods here.
 
 from __future__ import annotations
 
+import csv
 import time
 from pathlib import Path
 
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 
-from .jsontable import table_lines
+from .jsontable import pad_table, table_data, table_lines
 from .output import Match, OutputBuffer
 
 # In the table the first two lines, the column names and the rule under them,
@@ -234,22 +235,64 @@ class OutputView:
         self.follow = True
         self.top = max(0, len(self._scroll_rows()) - self._room())
 
-    def save_to_file(self, folder: Path) -> None:
-        """Write every captured line into folder and say what happened."""
+    def _new_output_path(self, folder: Path, suffix: str) -> Path | None:
+        """A fresh soql-output file in folder, or None when the folder fails."""
         stamp = time.strftime("%Y%m%d-%H%M%S")
         try:
             Path(folder).mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             self.message = f"could not save: {exc}"
-            return
-        path = Path(folder) / f"soql-output-{stamp}.txt"
+            return None
+        path = Path(folder) / f"soql-output-{stamp}{suffix}"
         counter = 1
         while path.exists():
-            path = Path(folder) / f"soql-output-{stamp}-{counter}.txt"
+            path = Path(folder) / f"soql-output-{stamp}-{counter}{suffix}"
             counter += 1
+        return path
+
+    def save_to_file(self, folder: Path) -> None:
+        """Write every captured line into folder and say what happened."""
+        path = self._new_output_path(folder, ".txt")
+        if path is None:
+            return
         try:
             with path.open("w", encoding="utf-8", newline="\n") as handle:
                 handle.write("\n".join(self.buffer.lines()) + "\n")
+        except OSError as exc:
+            self.message = f"could not save: {exc}"
+            return
+        self.message = f"saved {path}"
+
+    def _shown_table_rows(self, lines: list[str]) -> list[int]:
+        """The table lines the pane is showing, with the search flags in force."""
+        scratch = OutputBuffer()
+        scratch.append_lines(lines)
+        scratch.set_filter(
+            self.needle, self.match_case, self.use_regex, self.hide_non_matching
+        )
+        return [
+            index for index, _text in scratch.visible_rows() if index >= FROZEN_ROWS
+        ]
+
+    def save_table_csv(self, folder: Path) -> None:
+        """Write the table rows the pane is showing as CSV, and say what happened."""
+        data = table_data("\n".join(self.buffer.lines()))
+        if data is None:
+            self.message = "not a JSON list of records"
+            return
+        columns, rows = data
+        shown = self._shown_table_rows(pad_table(columns, rows))
+        path = self._new_output_path(folder, ".csv")
+        if path is None:
+            return
+        try:
+            # utf-8-sig writes the BOM Excel needs to read accented characters,
+            # and newline="" leaves the line endings to the csv writer.
+            with path.open("w", encoding="utf-8-sig", newline="") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(columns)
+                for index in shown:
+                    writer.writerow(rows[index - FROZEN_ROWS])
         except OSError as exc:
             self.message = f"could not save: {exc}"
             return
