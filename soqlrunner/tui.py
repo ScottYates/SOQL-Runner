@@ -16,10 +16,11 @@ from prompt_toolkit.filters import Condition
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import HSplit, Layout, Window
-from prompt_toolkit.layout.containers import ConditionalContainer
+from prompt_toolkit.layout.containers import ConditionalContainer, VSplit
 from prompt_toolkit.layout.controls import FormattedTextControl, UIContent, UIControl
 from prompt_toolkit.layout.dimension import Dimension
 from prompt_toolkit.styles import Style
+from prompt_toolkit.utils import get_cwidth
 from prompt_toolkit.widgets import TextArea
 
 from .console_input import create_key_input
@@ -39,7 +40,26 @@ KEY_TIMEOUT = 0.05
 POLL_SECONDS = 0.05
 STOP_WAIT_SECONDS = 5
 
-STYLE = Style.from_dict({"match": "bold underline", "reverse": "reverse"})
+STYLE = Style.from_dict(
+    {
+        "title": "bold",
+        "label": "dim",
+        "hint": "dim",
+        "status.warn": "ansiyellow",
+        "border.login": "ansicyan",
+        "border.login.focus": "ansicyan bold",
+        "border.history": "ansimagenta",
+        "border.history.focus": "ansimagenta bold",
+        "border.editor": "ansigreen",
+        "border.editor.focus": "ansigreen bold",
+        "border.output": "ansiyellow",
+        "border.output.focus": "ansiyellow bold",
+        "border.error": "ansiyellow",
+        "match.login": "ansicyan bold",
+        "match.history": "ansimagenta bold",
+        "row.selected": "reverse",
+    }
+)
 
 
 class SlicedLines(UIControl):
@@ -55,6 +75,63 @@ class SlicedLines(UIControl):
             line_count=len(rows),
             show_cursor=False,
         )
+
+
+class BoxedArea:
+    """An area in a box: a top line carrying its name, two rails, a bottom line.
+
+    The classes are chosen when the area is drawn, so the border follows the
+    focus and nothing has to be kept in step by hand.
+    """
+
+    def __init__(self, body, name, area, focused=None) -> None:
+        self._name = name
+        self._area = area
+        self._focused = focused if focused is not None else (lambda: False)
+        self.container = HSplit(
+            [
+                Window(
+                    SlicedLines(lambda height, width: [self.top_line(width)]),
+                    height=1,
+                ),
+                VSplit(
+                    [
+                        Window(SlicedLines(self._rail), width=1),
+                        body,
+                        Window(SlicedLines(self._rail), width=1),
+                    ]
+                ),
+                Window(
+                    SlicedLines(lambda height, width: [self.bottom_line(width)]),
+                    height=1,
+                ),
+            ]
+        )
+
+    def __pt_container__(self):
+        return self.container
+
+    def name(self) -> str:
+        return self._name()
+
+    def border_class(self) -> str:
+        return f"class:border.{self._area}" + (".focus" if self._focused() else "")
+
+    def top_line(self, width: int) -> StyleAndTextTuples:
+        border = self.border_class()
+        label = f" {self.name()} "
+        room = width - 3
+        if get_cwidth(label) > room:
+            label = _clip(label, max(0, room))
+        fill = max(0, room - get_cwidth(label))
+        name_class = border if self._focused() else "class:label"
+        return [(border, "┌─"), (name_class, label), (border, "─" * fill + "┐")]
+
+    def bottom_line(self, width: int) -> StyleAndTextTuples:
+        return [(self.border_class(), "└" + "─" * max(0, width - 2) + "┘")]
+
+    def _rail(self, height: int, width: int) -> list[StyleAndTextTuples]:
+        return [[(self.border_class(), "│")] for _ in range(height)]
 
 
 def _clip(text: str, width: int) -> str:
@@ -104,41 +181,77 @@ class Tui:
         self._last_result = ""
         self._output_view = OutputView()
 
-        self.login_filter = TextArea(multiline=False, prompt=" Login    ")
-        self.history_filter = TextArea(multiline=False, prompt=self._history_prompt)
+        self.login_filter = TextArea(
+            multiline=False, prompt=[("class:label", " filter ")]
+        )
+        self.history_filter = TextArea(
+            multiline=False, prompt=[("class:label", " filter ")]
+        )
         self.editor = TextArea(
             multiline=True, wrap_lines=True, height=Dimension(min=3, weight=6)
         )
-        self.search_field = TextArea(multiline=False, prompt=" Find: ")
+        self.search_field = TextArea(
+            multiline=False, prompt=[("class:label", " Find: ")]
+        )
 
         self.login_filter.buffer.on_text_changed += self._on_login_filter_changed
         self.history_filter.buffer.on_text_changed += self._on_history_filter_changed
         self.editor.buffer.on_text_changed += self._on_editor_changed
         self.search_field.buffer.on_text_changed += self._on_search_changed
 
+        self.login_box = BoxedArea(
+            HSplit(
+                [
+                    self.login_filter,
+                    Window(
+                        SlicedLines(self._login_rows),
+                        height=Dimension(min=1, max=LOGIN_ROWS),
+                    ),
+                ]
+            ),
+            lambda: "Login",
+            "login",
+            lambda: self._has_focus(self.login_filter),
+        )
+        self.history_box = BoxedArea(
+            HSplit(
+                [
+                    self.history_filter,
+                    Window(
+                        SlicedLines(self._history_rows),
+                        height=Dimension(min=1, max=HISTORY_ROWS),
+                    ),
+                ]
+            ),
+            self._history_name,
+            "history",
+            lambda: self._has_focus(self.history_filter),
+        )
+        self.editor_box = BoxedArea(
+            self.editor,
+            lambda: "SOQL",
+            "editor",
+            lambda: self._has_focus(self.editor),
+        )
+        self.output_box = BoxedArea(
+            Window(SlicedLines(self._output_rows)),
+            self._output_name,
+            "output",
+        )
+
         main = HSplit(
             [
                 Window(FormattedTextControl(self._title_text), height=1),
-                self.login_filter,
-                Window(
-                    SlicedLines(self._login_rows),
-                    height=Dimension(min=1, max=LOGIN_ROWS),
-                ),
-                self.history_filter,
-                Window(
-                    SlicedLines(self._history_rows),
-                    height=Dimension(min=1, max=HISTORY_ROWS),
-                ),
-                Window(FormattedTextControl(lambda: [("", " SOQL")]), height=1),
-                self.editor,
+                self.login_box,
+                self.history_box,
+                self.editor_box,
                 Window(FormattedTextControl(self._status_text), height=1),
                 Window(FormattedTextControl(self._hint_text), height=1),
             ]
         )
         output_view = HSplit(
             [
-                Window(FormattedTextControl(self._output_title_text), height=1),
-                Window(SlicedLines(self._output_rows)),
+                self.output_box,
                 self.search_field,
                 Window(FormattedTextControl(self._search_line_text), height=1),
                 Window(FormattedTextControl(self._output_hint_text), height=1),
@@ -224,35 +337,39 @@ class Tui:
     # -- what the widgets show ---------------------------------------------
 
     def _title_text(self) -> StyleAndTextTuples:
-        parts: StyleAndTextTuples = [("", " SOQL Runner")]
+        parts: StyleAndTextTuples = [("class:title", " SOQL Runner")]
         if len(self.settings.scripts) > 1:
             script = self.settings.scripts[self._script_index]
             label = f"{script.name}: {script.description}" if script.description else script.name
             parts.append(("", f"    script: {label}"))
         return parts
 
-    def _history_prompt(self) -> StyleAndTextTuples:
+    def _history_name(self) -> str:
         if self._login is None:
-            return [("", " History  (pick a login)  ")]
-        return [("", f" History  ({self._login}, {len(self._history_items)} saved)  ")]
+            return "History (pick a login)"
+        if not self._history_items:
+            return f"History ({self._login}, no queries yet)"
+        return f"History ({self._login}, {len(self._history_items)} saved)"
 
     def _status_text(self) -> StyleAndTextTuples:
-        return [("", " " + (self._message or self._status))]
+        if self._message:
+            return [("class:status.warn", " " + self._message)]
+        return [("", " " + self._status)]
 
     def _hint_text(self) -> StyleAndTextTuples:
         hints = ["Enter select / down", "Esc up", "Ctrl+Enter run", "F5 run"]
         if len(self.settings.scripts) > 1:
             hints.append("F2 next script")
         hints.append("Ctrl+Q quit")
-        return [("", " " + "   ".join(hints))]
+        return [("class:hint", " " + "   ".join(hints))]
 
-    def _output_title_text(self) -> StyleAndTextTuples:
-        title = f" Output - {self._login or ''}"
+    def _output_name(self) -> str:
+        title = f"Output - {self._login or ''}"
         if self._runner is not None and self._runner.is_running:
             title += "    running"
         elif self._last_result:
             title += f"    {self._last_result}"
-        return [("", title)]
+        return title
 
     def _search_line_text(self) -> StyleAndTextTuples:
         view = self._output_view
@@ -270,44 +387,66 @@ class Tui:
     def _output_hint_text(self) -> StyleAndTextTuples:
         return [
             (
-                "",
+                "class:hint",
                 " Enter next   Shift+Tab previous   F2 case   F3 regex   "
                 "F4 hide   Ctrl+S save   Ctrl+X stop   Esc back",
             )
         ]
 
     def _login_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
-        return self._match_rows(self._login_matches, self._login_index, height, width)
+        return self._match_rows(
+            self._login_matches, self._login_index, height, width, "login"
+        )
 
     def _history_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
+        if self._login is None:
+            return [[("", "   (pick a login)")]]
+        if not self._history_items:
+            return [[("", "   (no queries yet)")]]
         return self._match_rows(
-            self._history_matches, self._history_index, height, width
+            self._history_matches, self._history_index, height, width, "history"
         )
 
     def _output_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
         return self._output_view.rows(height, width)
 
     def _match_rows(
-        self, matches: list[FuzzyMatch], index: int, height: int, width: int
+        self,
+        matches: list[FuzzyMatch],
+        index: int,
+        height: int,
+        width: int,
+        area: str,
     ) -> list[StyleAndTextTuples]:
         if not matches:
             return [[("", "   (no match)")]]
         start = _slice_start(len(matches), index, height)
         rows = []
         for offset, match in enumerate(matches[start : start + height]):
-            rows.append(self._match_row(match, start + offset == index, width))
+            rows.append(
+                self._match_row(match, start + offset == index, width, area)
+            )
         return rows
 
     def _match_row(
-        self, match: FuzzyMatch, selected: bool, width: int
+        self, match: FuzzyMatch, selected: bool, width: int, area: str
     ) -> StyleAndTextTuples:
         text = _clip(match.text, max(1, width - 2))
         marked = set(match.positions)
+        row_class = "class:row.selected" if selected else ""
+        match_class = f"class:match.{area}"
         fragments: StyleAndTextTuples = [
-            ("class:reverse" if selected else "", "> " if selected else "  ")
+            (row_class, "> " if selected else "  ")
         ]
         for position, char in enumerate(text):
-            fragments.append(("class:match" if position in marked else "", char))
+            if position in marked:
+                style = f"{row_class} {match_class}".strip()
+            else:
+                style = row_class
+            fragments.append((style, char))
+        if selected:
+            # The highlight runs the width of the pane, not just the marker.
+            fragments.append((row_class, " " * max(0, width - 2 - len(text))))
         return fragments
 
     # -- what the buffers do when their text changes ------------------------
@@ -451,6 +590,11 @@ class Tui:
         self.app.run()
 
     # -- plumbing ----------------------------------------------------------
+
+    def _has_focus(self, widget) -> bool:
+        """Whether the widget has the focus, before the application exists too."""
+        app = getattr(self, "app", None)
+        return app is not None and app.layout.has_focus(widget)
 
     @staticmethod
     def _script_problem(script: ScriptEntry) -> str | None:
@@ -629,12 +773,9 @@ def ask_config_action(path: Path, message: str, input=None, output=None) -> str:
     state = {"choice": "exit", "note": ""}
 
     def text() -> StyleAndTextTuples:
-        parts: StyleAndTextTuples = [
-            ("", " SOQL Runner - configuration problem\n\n"),
-            ("", f" {path}\n\n {message}\n\n"),
-        ]
+        parts: StyleAndTextTuples = [("", f" {path}\n\n {message}\n\n")]
         if state["note"]:
-            parts.append(("class:reverse", f" {state['note']}\n\n"))
+            parts.append(("class:status.warn", f" {state['note']}\n\n"))
         parts.append(("", " R retry   O open config folder   any other key exit"))
         return parts
 
@@ -665,7 +806,13 @@ def ask_config_action(path: Path, message: str, input=None, output=None) -> str:
         event.app.exit()
 
     app = Application(
-        layout=Layout(Window(FormattedTextControl(text))),
+        layout=Layout(
+            BoxedArea(
+                Window(FormattedTextControl(text)),
+                lambda: "SOQL Runner - configuration problem",
+                "error",
+            )
+        ),
         key_bindings=bindings,
         style=STYLE,
         full_screen=True,

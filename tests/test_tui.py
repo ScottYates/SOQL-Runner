@@ -9,12 +9,14 @@ to act.
 import asyncio
 import sys
 import unittest
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
 from prompt_toolkit.input.defaults import create_pipe_input
 from prompt_toolkit.output.base import DummyOutput
+from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from soqlrunner.history import History
 from soqlrunner.runner import RunResult
@@ -37,6 +39,11 @@ CTRL_Q = "\x11"
 CTRL_S = "\x13"
 
 _EOF = object()
+
+
+def row_text(row):
+    """The text of one rendered row, without its styles."""
+    return "".join(text for _style, text in row)
 
 
 class FakeRunner:
@@ -147,6 +154,7 @@ class TuiTestCase(unittest.IsolatedAsyncioTestCase):
         history=None,
         runner_factory=None,
         startup_message="",
+        output=None,
     ):
         settings = settings if settings is not None else make_settings(self.tmp)
         history = history if history is not None else History(
@@ -160,7 +168,7 @@ class TuiTestCase(unittest.IsolatedAsyncioTestCase):
                 runner_factory=factory,
                 startup_message=startup_message,
                 input=pipe_input,
-                output=DummyOutput(),
+                output=output if output is not None else DummyOutput(),
             )
             task = asyncio.create_task(tui.app.run_async())
             try:
@@ -464,3 +472,85 @@ class ConfigErrorScreenTest(unittest.TestCase):
         # The screen stays up after O, so the key that follows is the one
         # that ends it.
         self.assertEqual(self.ask("ox", missing), "exit")
+
+    def test_the_problem_screen_is_boxed(self):
+        buffer = StringIO()
+
+        with create_pipe_input() as pipe_input:
+            pipe_input.send_text("x")
+            ask_config_action(
+                Path("C:/work/soql-runner.ini"),
+                "file not found",
+                input=pipe_input,
+                output=PlainTextOutput(buffer),
+            )
+
+        self.assertIn("┌─ SOQL Runner - configuration problem ", buffer.getvalue())
+
+
+class BoxesAndColourTest(TuiTestCase):
+    async def test_the_three_areas_are_boxed(self):
+        buffer = StringIO()
+
+        await self.drive([], output=PlainTextOutput(buffer))
+
+        screen = buffer.getvalue()
+        self.assertIn("┌─ Login ", screen)
+        self.assertIn("┌─ History (pick a login) ", screen)
+        self.assertIn("┌─ SOQL ", screen)
+        self.assertIn("└", screen)
+        self.assertIn("│", screen)
+
+    async def test_the_focused_area_is_the_bold_one(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive([ENTER], settings=settings, history=history)
+
+        self.assertEqual(tui.history_box.border_class(), "class:border.history.focus")
+        self.assertEqual(tui.login_box.border_class(), "class:border.login")
+        self.assertEqual(tui.editor_box.border_class(), "class:border.editor")
+
+    async def test_each_area_has_its_own_colour(self):
+        from soqlrunner.tui import STYLE
+
+        colours = {
+            area: STYLE.get_attrs_for_style_str(f"class:border.{area}").color
+            for area in ("login", "history", "editor", "output")
+        }
+
+        self.assertEqual(
+            colours,
+            {
+                "login": "ansicyan",
+                "history": "ansimagenta",
+                "editor": "ansigreen",
+                "output": "ansiyellow",
+            },
+        )
+        self.assertTrue(
+            STYLE.get_attrs_for_style_str("class:border.login.focus").bold
+        )
+        self.assertFalse(STYLE.get_attrs_for_style_str("class:border.login").bold)
+
+    async def test_the_highlighted_row_is_reverse_across_its_width(self):
+        tui = await self.drive([])
+
+        row = tui._login_rows(1, 20)[0]
+
+        self.assertEqual(len(row_text(row)), 20)
+        self.assertTrue(all("class:row.selected" in style for style, _text in row))
+
+    async def test_the_output_view_is_boxed(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        buffer = StringIO()
+
+        await self.drive(
+            [ENTER, ENTER, CTRL_ENTER],
+            settings=settings,
+            history=history,
+            output=PlainTextOutput(buffer),
+        )
+
+        self.assertIn("┌─ Output - ABC-DEV-UAT ", buffer.getvalue())

@@ -54,9 +54,9 @@ class BoxesAndColourTest(TuiTestCase):
         await self.drive([], output=PlainTextOutput(buffer))
 
         screen = buffer.getvalue()
-        self.assertIn("┌ Login ", screen)
-        self.assertIn("┌ History (pick a login) ", screen)
-        self.assertIn("┌ SOQL ", screen)
+        self.assertIn("┌─ Login ", screen)
+        self.assertIn("┌─ History (pick a login) ", screen)
+        self.assertIn("┌─ SOQL ", screen)
         self.assertIn("└", screen)
         self.assertIn("│", screen)
 
@@ -112,7 +112,7 @@ class BoxesAndColourTest(TuiTestCase):
             output=PlainTextOutput(buffer),
         )
 
-        self.assertIn("┌ Output - ABC-DEV-UAT ", buffer.getvalue())
+        self.assertIn("┌─ Output - ABC-DEV-UAT ", buffer.getvalue())
 
     def test_the_problem_screen_is_boxed(self):
         buffer = StringIO()
@@ -126,7 +126,7 @@ class BoxesAndColourTest(TuiTestCase):
                 output=PlainTextOutput(buffer),
             )
 
-        self.assertIn("┌ SOQL Runner - configuration problem ", buffer.getvalue())
+        self.assertIn("┌─ SOQL Runner - configuration problem ", buffer.getvalue())
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
