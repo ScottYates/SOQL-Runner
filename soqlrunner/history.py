@@ -57,6 +57,43 @@ def decode_query(value: str) -> str:
     return "".join(out)
 
 
+def tidy_query(query: str) -> str:
+    """The query without its noise.
+
+    Carriage returns go, every line loses its trailing spaces and tabs, runs
+    of blank lines become one blank line, and nothing blank is left at either
+    end. Leading spaces stay, so indentation survives.
+    """
+    lines = [
+        line.rstrip()
+        for line in query.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    ]
+    kept: list[str] = []
+    for line in lines:
+        if not line and kept and not kept[-1]:
+            continue
+        kept.append(line)
+    while kept and not kept[0]:
+        del kept[0]
+    while kept and not kept[-1]:
+        del kept[-1]
+    return "\n".join(kept)
+
+
+def _tidy_and_dedupe(queries: list[str]) -> list[str]:
+    """The queries tidied, oldest first, with only the newest copy of each."""
+    seen: set[str] = set()
+    kept: list[str] = []
+    for query in reversed(queries):
+        tidy = tidy_query(query)
+        if not tidy or tidy in seen:
+            continue
+        seen.add(tidy)
+        kept.append(tidy)
+    kept.reverse()
+    return kept
+
+
 def _sort_key(key: str) -> tuple[int, str]:
     return (int(key), "") if key.isdecimal() else (10 ** 9, key)
 
@@ -90,6 +127,7 @@ class History:
         for section in parser.sections():
             keys = sorted(parser.options(section), key=_sort_key)
             queries = [decode_query(parser.get(section, key)) for key in keys]
+            queries = _tidy_and_dedupe(queries)
             if len(queries) > self.limit:
                 queries = queries[len(queries) - self.limit :]
             self._data[section] = queries
@@ -123,11 +161,20 @@ class History:
         return list(self._data.get(login, []))
 
     def add(self, login: str, query: str) -> None:
-        """Save a query for a login, dropping the oldest when the limit is reached."""
+        """Save a query for a login, unless it is already there.
+
+        The query is tidied first, and the oldest entry is dropped when the
+        limit is reached.
+        """
         if self.limit <= 0:
             return
+        tidy = tidy_query(query)
+        if not tidy:
+            return
         entries = self._data.setdefault(login, [])
-        entries.append(query)
+        if tidy in entries:
+            return
+        entries.append(tidy)
         if len(entries) > self.limit:
             del entries[: len(entries) - self.limit]
 

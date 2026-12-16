@@ -432,6 +432,21 @@ class RunTest(TuiTestCase):
         self.assertIn("SELECT Id FROM Account", saved.queries("ABC-DEV-UAT"))
         self.assertTrue(settings.history_path.is_file())
 
+    async def test_running_the_same_query_twice_saves_it_once(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, ESCAPE, F5],
+            settings=settings,
+            history=history,
+        )
+
+        self.assertEqual(len(self.runners), 2)
+        saved = History(settings.history_path)
+        saved.load()
+        self.assertEqual(saved.queries("ABC-DEV-UAT"), ["SELECT Id"])
+
     async def test_a_blank_query_does_not_run(self):
         settings = make_settings(self.tmp)
         history = self.history_with(settings, "ABC-DEV-UAT", " ")

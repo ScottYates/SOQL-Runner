@@ -75,6 +75,14 @@ written by the tool and can be edited by hand.
 One section per login, numbered in order, oldest first. A query is stored
 on one line with `\n` for a line break.
 
+Before a query is saved it is tidied: carriage returns are removed, trailing
+spaces and tabs go from every line, runs of blank lines collapse to one, and
+blank lines at the start and the end are removed. Leading spaces stay, so
+indentation survives. A query that login already has is not saved again. The
+entries already in the file are tidied and deduped when it is loaded, keeping
+the newest copy of each, and the file is rewritten the next time a query is
+saved. The script still runs with the query as you typed it.
+
 ## Using it
 
 The screen has three boxed areas, each with its own colour; the focused one
