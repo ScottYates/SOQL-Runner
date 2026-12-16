@@ -1,7 +1,7 @@
 # SOQL Runner TUI - Design Spec
 
 Date: 2026-12-16
-Status: approved in conversation, pending written-spec review
+Status: approved by Scott, written spec reviewed
 Project root: `C:/Users/Scott/.minimax/agents/coder/workspace/soql-runner/`
 
 ## 1. Purpose
@@ -37,8 +37,9 @@ soql-runner/
     history.py               per-login query history, separate INI file
     runner.py                subprocess launch, streamed output
     output.py                captured output and the search state over it (pure)
+    outputview.py            the output view: scroll position, following, search flags, save to file
     fuzzy.py                 fuzzy matching for the two filter boxes (pure)
-    tui.py                   the prompt_toolkit application: main screen, output view, config error screen
+    tui.py                   the prompt_toolkit application: main screen, key wiring, config error screen
     console_input.py         Windows key input that can tell Ctrl+Enter from Enter
     desktop.py               open a folder in the file manager
   config/
@@ -52,6 +53,7 @@ soql-runner/
     test_history.py
     test_runner.py
     test_output.py
+    test_outputview.py
     test_fuzzy.py
     test_tui.py
     test_console_input.py
@@ -63,7 +65,7 @@ soql-runner/
 
 `soqlrunner/ui.py` and `soqlrunner/dialogs.py` are deleted. `tests/test_ui.py` is replaced by `tests/test_tui.py`. `requirements.txt` holds `prompt_toolkit>=3.0.53,<4`.
 
-`tui.py` only draws and wires keys. Every rule that can be wrong lives in `settings.py`, `history.py`, `scriptdef.py`, `runner.py`, `output.py` and `fuzzy.py`, which are pure Python and unit tested. `console_input.py` is the one Windows-specific module and is tested with synthetic key records.
+`tui.py` only draws and wires keys. Every rule that can be wrong lives in `settings.py`, `history.py`, `scriptdef.py`, `runner.py`, `output.py`, `outputview.py` and `fuzzy.py`, which are pure Python and unit tested. `console_input.py` is the one Windows-specific module and is tested with synthetic key records.
 
 ## 4. Configuration changes
 
@@ -132,6 +134,8 @@ class OutputBuffer:
         self, needle: str, match_case: bool, use_regex: bool, hide_non_matching: bool
     ) -> str | None: ...                            # the re.error text, or None
     def visible_lines(self) -> list[str]: ...      # all lines, or only matching lines when hiding
+    def visible_rows(self) -> list[tuple[int, str]]: ...   # (captured line index, text) per row
+    def visible_row(self, line_index: int) -> int | None: ...  # the row a captured line sits on
     def matches(self) -> list[Match]: ...
     def current(self) -> Match | None: ...
     def next_match(self) -> None: ...
@@ -141,7 +145,7 @@ class OutputBuffer:
 - `set_filter` recomputes the matches with `find_matches` and resets the current position. When the pattern cannot be used it returns the `re.error` text, leaves the previous filter in place and changes nothing.
 - `visible_lines` returns every captured line, or only the lines holding a match when hide non-matching is on and a needle is set.
 - `next_match` and `previous_match` wrap around. With no current match, next goes to the first and previous to the last.
-- The buffer holds no view state. Scrolling, following the tail and the top line belong to `tui.py`.
+- The buffer holds no view state. Scrolling, following the tail, the search flags and saving to a file belong to `outputview.py`.
 
 `find_matches` and `Match` keep their names and behaviour, so the existing tests for them stay.
 
@@ -223,7 +227,7 @@ The status line shows `Running: <command>` while a run is in progress, and the r
 
 ## 8. Output view
 
-Full screen, opened by a run. A new run starts a new buffer, so the previous run's output is replaced.
+Full screen, opened by a run. A new run starts a new buffer, so the previous run's output is replaced. The state and the rendering of this view live in `soqlrunner/outputview.py`; `tui.py` wires the keys to it.
 
 ```
  Output - ABC-DEV-UAT                                   running
@@ -254,7 +258,7 @@ The search line has focus when the view opens, so typing searches at once. Up an
 | Esc | back to the main screen, stopping a running script |
 | Up / Down / PageUp / PageDown | scroll |
 
-When the run ends the title line shows `exit <code> in <seconds>s` and the command; a non-zero exit adds `[exit code N]` as the last line. A run the user stopped ends with `[stopped by the user]` and the status line says `Stopped`, because the exit code of a killed child says nothing about the script.
+When the run ends the title line shows the result, `exit <code> in <seconds>s`; the command that ran stays on the main screen's status line, because a query inside it would not fit on one row. A non-zero exit adds `[exit code N]` as the last line. A run the user stopped ends with `[stopped by the user]` and the status line says `Stopped`, because the exit code of a killed child says nothing about the script.
 
 ### 8.1 Save to file
 
@@ -323,8 +327,14 @@ No condition closes the tool unexpectedly. A child process that hangs can always
 - `test_output.py`
   - The existing `find_matches` tests stay.
   - The new `OutputBuffer`: appending lines, applying a needle with the three flags, next and previous match wrapping, hide non-matching, and an invalid regex leaving the previous filter in place.
+- `test_outputview.py`
+  - The pane shows the tail while it is following, stops following when scrolled up, and follows again at the bottom.
+  - A match is drawn in the match style and the current match in the reverse style.
+  - Hide non-matching leaves only the matching lines.
+  - An invalid pattern is reported and the previous filter stays.
+  - Save to file writes every captured line, adds a suffix when the name is taken, and reports an error when the file cannot be written.
 - `test_tui.py`
-  - Drives a real prompt_toolkit `Application` headless with `create_pipe_input()` and `DummyOutput()`, and a fake runner passed in. The keys are written to the pipe up front and end with the quit key, so `app.run()` returns and the state can be asserted.
+  - Drives a real prompt_toolkit `Application` headless with `create_pipe_input()` and `DummyOutput()`, and a fake runner passed in. The keys are written to the pipe in stages with a short pause between them, because a background task started by a key handler only runs when the application gets time to act; the harness then ends the application and awaits it, so `run_async()` returns and the state can be asserted.
   - Initial focus is the login filter. Typing filters the list and puts the highlight on the best match.
   - Up and Down move the highlight and stop at the ends.
   - Enter on a login loads that login's queries newest first and focuses the history filter.
@@ -336,7 +346,7 @@ No condition closes the tool unexpectedly. A child process that hangs can always
   - Esc in the output view stops a running child.
   - The config error screen returns retry for R and for an O press that opened the folder, exit for any other key, and says so when the folder does not exist.
 - `test_console_input.py`
-  - Synthetic `KEY_EVENT_RECORD`s: Ctrl+Enter with either Ctrl key held becomes Escape plus ControlJ. Plain Enter with no Ctrl held, and a key-up record, are left to the base class. Skipped unless `sys.platform == "win32"`.
+  - Synthetic `KEY_EVENT_RECORD`s: Ctrl+Enter with either Ctrl key held, reported as a line feed or as a carriage return, becomes Escape plus ControlJ. Plain Enter with no Ctrl held, and another key with Ctrl held, are left to the base class. The reader is built without its constructor, so no console is opened. Skipped unless `sys.platform == "win32"`.
 - `test_entry.py`
   - `load_config` re-reads on `"retry"` and returns `(None, "exit")` for any other answer. No tkinter import remains.
 - `test_runner.py`, `test_history.py`, `test_scriptdef.py`, `test_end_to_end.py`
