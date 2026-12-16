@@ -139,7 +139,14 @@ class TuiTestCase(unittest.IsolatedAsyncioTestCase):
             history.add(login, query)
         return history
 
-    async def drive(self, chunks, settings=None, history=None, runner_factory=None):
+    async def drive(
+        self,
+        chunks,
+        settings=None,
+        history=None,
+        runner_factory=None,
+        startup_message="",
+    ):
         settings = settings if settings is not None else make_settings(self.tmp)
         history = history if history is not None else History(
             settings.history_path, settings.history_limit
@@ -150,6 +157,7 @@ class TuiTestCase(unittest.IsolatedAsyncioTestCase):
                 settings,
                 history,
                 runner_factory=factory,
+                startup_message=startup_message,
                 input=pipe_input,
                 output=DummyOutput(),
             )
@@ -167,6 +175,26 @@ class TuiTestCase(unittest.IsolatedAsyncioTestCase):
 
 
 class MainScreenTest(TuiTestCase):
+    async def test_the_startup_message_reaches_the_status_line(self):
+        settings = make_settings(self.tmp)
+
+        tui = await self.drive(
+            [], settings=settings, startup_message="the history file could not be read"
+        )
+
+        self.assertEqual(tui.message, "the history file could not be read")
+
+    async def test_typing_in_the_login_filter_clears_the_startup_message(self):
+        settings = make_settings(self.tmp)
+
+        tui = await self.drive(
+            ["abc"],
+            settings=settings,
+            startup_message="the history file could not be read",
+        )
+
+        self.assertEqual(tui.message, "")
+
     async def test_focus_starts_in_the_login_filter(self):
         tui = await self.drive([])
 

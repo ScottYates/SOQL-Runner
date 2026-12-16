@@ -168,6 +168,9 @@ class Tui:
         self.app.ttimeoutlen = KEY_TIMEOUT
 
         self._on_login_filter_changed(self.login_filter.buffer)
+        # The first filter pass clears the message, so the startup message is
+        # set after it, to reach the user.
+        self._message = startup_message
         missing = []
         if not settings.logins:
             missing.append("no logins are configured")

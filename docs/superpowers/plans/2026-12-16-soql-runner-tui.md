@@ -1939,7 +1939,14 @@ class TuiTestCase(unittest.IsolatedAsyncioTestCase):
             history.add(login, query)
         return history
 
-    async def drive(self, chunks, settings=None, history=None, runner_factory=None):
+    async def drive(
+        self,
+        chunks,
+        settings=None,
+        history=None,
+        runner_factory=None,
+        startup_message="",
+    ):
         settings = settings if settings is not None else make_settings(self.tmp)
         history = history if history is not None else History(
             settings.history_path, settings.history_limit
@@ -1950,6 +1957,7 @@ class TuiTestCase(unittest.IsolatedAsyncioTestCase):
                 settings,
                 history,
                 runner_factory=factory,
+                startup_message=startup_message,
                 input=pipe_input,
                 output=DummyOutput(),
             )
@@ -1967,13 +1975,33 @@ class TuiTestCase(unittest.IsolatedAsyncioTestCase):
 
 
 class MainScreenTest(TuiTestCase):
+    async def test_the_startup_message_reaches_the_status_line(self):
+        settings = make_settings(self.tmp)
+
+        tui = await self.drive(
+            [], settings=settings, startup_message="the history file could not be read"
+        )
+
+        self.assertEqual(tui.message, "the history file could not be read")
+
+    async def test_typing_in_the_login_filter_clears_the_startup_message(self):
+        settings = make_settings(self.tmp)
+
+        tui = await self.drive(
+            ["abc"],
+            settings=settings,
+            startup_message="the history file could not be read",
+        )
+
+        self.assertEqual(tui.message, "")
+
     async def test_focus_starts_in_the_login_filter(self):
         tui = await self.drive([])
 
         self.assertTrue(tui.app.layout.has_focus(tui.login_filter))
 
     async def test_typing_filters_the_login_list_and_ranks_the_best_first(self):
-        tui = await self.drive(["dev"])
+        tui = await self.drive(["de"])
 
         self.assertEqual(
             [match.text for match in tui.login_matches],
@@ -2386,8 +2414,14 @@ class Tui:
             output=output,
         )
         self.app.timeoutlen = KEY_TIMEOUT
+        # The input parser holds a lone Esc back as well, because it could be
+        # the start of an escape sequence, so it needs the same short wait.
+        self.app.ttimeoutlen = KEY_TIMEOUT
 
         self._on_login_filter_changed(self.login_filter.buffer)
+        # The first filter pass clears the message, so the startup message is
+        # set after it, to reach the user.
+        self._message = startup_message
         missing = []
         if not settings.logins:
             missing.append("no logins are configured")
@@ -2507,7 +2541,7 @@ class Tui:
         self, matches: list[FuzzyMatch], index: int, height: int, width: int
     ) -> list[StyleAndTextTuples]:
         if not matches:
-            return [("", "   (no match)")]
+            return [[("", "   (no match)")]]
         start = _slice_start(len(matches), index, height)
         rows = []
         for offset, match in enumerate(matches[start : start + height]):
@@ -2793,7 +2827,7 @@ class Tui:
         def _next_match(event):
             self._output_view.next_match()
 
-        @bindings.add("backtab", filter=output)
+        @bindings.add("s-tab", filter=output)
         def _previous_match(event):
             self._output_view.previous_match()
 
@@ -2844,7 +2878,7 @@ class Tui:
 
 Run: `python -m unittest tests.test_tui -v`
 
-Expected: PASS, 24 tests. If a test fails on timing, raise `PAUSE` to 0.4 rather than changing the application.
+Expected: PASS, 26 tests. If a test fails on timing, raise `PAUSE` to 0.4 rather than changing the application.
 
 - [ ] **Step 6: Run the whole suite**
 
