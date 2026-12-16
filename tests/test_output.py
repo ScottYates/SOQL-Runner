@@ -1,4 +1,4 @@
-"""Tests for the search rules behind the output window."""
+"""Tests for the captured output and the search that runs over it."""
 
 import re
 import unittest
@@ -73,3 +73,92 @@ class FindMatchesTest(unittest.TestCase):
         matches = output.find_matches(["\u0130x"], "x")
 
         self.assertEqual([(m.start, m.end) for m in matches], [(1, 2)])
+
+
+class OutputBufferTest(unittest.TestCase):
+    def test_lines_are_kept_in_order(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["one", "two"])
+        buffer.append_lines(["three"])
+
+        self.assertEqual(buffer.lines(), ["one", "two", "three"])
+
+    def test_a_needle_finds_matches(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["alpha", "beta", "BETA"])
+
+        self.assertIsNone(buffer.set_filter("beta", False, False, False))
+
+        self.assertEqual(
+            [(m.line_index, m.start, m.end) for m in buffer.matches()],
+            [(1, 0, 4), (2, 0, 4)],
+        )
+
+    def test_match_case_and_regex_are_honoured(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["Beta", "id=42"])
+
+        buffer.set_filter("beta", True, False, False)
+        self.assertEqual(buffer.matches(), [])
+
+        buffer.set_filter(r"id=\d+", False, True, False)
+        self.assertEqual([m.line_index for m in buffer.matches()], [1])
+
+    def test_next_and_previous_wrap(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["a", "a", "a"])
+        buffer.set_filter("a", False, False, False)
+
+        buffer.next_match()
+        self.assertEqual(buffer.current().line_index, 0)
+        buffer.next_match()
+        self.assertEqual(buffer.current().line_index, 1)
+        buffer.previous_match()
+        self.assertEqual(buffer.current().line_index, 0)
+        buffer.previous_match()
+        self.assertEqual(buffer.current().line_index, 2)
+
+    def test_previous_without_a_current_goes_to_the_last(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["a", "a"])
+        buffer.set_filter("a", False, False, False)
+
+        buffer.previous_match()
+
+        self.assertEqual(buffer.current().line_index, 1)
+
+    def test_hide_non_matching_shows_only_matching_lines(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["alpha", "beta", "gamma"])
+
+        buffer.set_filter("beta", False, False, True)
+
+        self.assertEqual(buffer.visible_lines(), ["beta"])
+
+    def test_without_hiding_every_line_is_visible(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["alpha", "beta"])
+
+        buffer.set_filter("beta", False, False, False)
+
+        self.assertEqual(buffer.visible_lines(), ["alpha", "beta"])
+
+    def test_visible_row_maps_a_captured_line_to_its_row(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["alpha", "beta", "gamma"])
+        buffer.set_filter("beta", False, False, True)
+
+        self.assertEqual(buffer.visible_row(1), 0)
+        self.assertIsNone(buffer.visible_row(0))
+        self.assertEqual(buffer.visible_rows(), [(1, "beta")])
+
+    def test_an_invalid_pattern_keeps_the_previous_filter(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["alpha", "beta"])
+        buffer.set_filter("beta", False, False, False)
+
+        error = buffer.set_filter("[", False, True, False)
+
+        self.assertIsNotNone(error)
+        self.assertEqual([m.line_index for m in buffer.matches()], [1])
+        self.assertEqual(buffer.visible_lines(), ["alpha", "beta"])

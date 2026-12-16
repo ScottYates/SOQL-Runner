@@ -9,14 +9,11 @@ from __future__ import annotations
 
 import argparse
 import sys
-import tkinter as tk
 from pathlib import Path
 
-from soqlrunner import dialogs
 from soqlrunner import settings as settings_module
 from soqlrunner.history import History, HistoryError
 from soqlrunner.settings import Settings
-from soqlrunner.ui import MainWindow
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -37,50 +34,42 @@ def build_parser() -> argparse.ArgumentParser:
 def load_config(config_path: Path, history_path: Path, report) -> tuple[Settings | None, str]:
     """Load the config, asking what to do when it cannot be read.
 
-    The report callback is given the path and the message and returns
-    "retry", "open" or "exit".
+    The report callback is given the path and the message and returns "retry"
+    to read the file again, or anything else to give up.
     """
     while True:
         try:
             return settings_module.load_settings(config_path, history_path), ""
         except settings_module.ConfigError as exc:
-            action = report(exc.path, exc.message)
-            if action == "retry":
-                continue
-            if action == "open":
-                dialogs.open_folder(exc.path.parent)
+            if report(exc.path, exc.message) == "retry":
                 continue
             return None, "exit"
 
 
 def main(argv: list[str] | None = None) -> int:
     """Start the tool. Returns the process exit code."""
+    # The interface is imported here, not at the top of the module, so that
+    # importing this module does not pull in prompt_toolkit or touch a
+    # terminal. It also means this module imports before the interface exists,
+    # which is the case between this task and Task 6.
+    from soqlrunner.tui import Tui, ask_config_action
+
     args = build_parser().parse_args(argv)
     config_path = args.config or settings_module.default_config_path()
     history_path = args.history or settings_module.default_history_path(config_path)
 
-    root = tk.Tk()
-    root.withdraw()
-
-    def report(path: Path, message: str) -> str:
-        return dialogs.config_error_dialog(root, path, message)
-
-    config, action = load_config(config_path, history_path, report)
+    config, _action = load_config(config_path, history_path, ask_config_action)
     if config is None:
-        root.destroy()
         return 1
 
     store = History(history_path, config.history_limit)
+    warning = ""
     try:
         store.load()
     except HistoryError as exc:
-        dialogs.warn(
-            root, f"The history file could not be read, so history starts empty:\n\n{exc}"
-        )
+        warning = f"The history file could not be read, so history starts empty: {exc}"
 
-    root.deiconify()
-    MainWindow(root, config, store)
-    root.mainloop()
+    Tui(config, store, startup_message=warning).run()
     return 0
 
 

@@ -1,9 +1,8 @@
-"""Tests for the entry point, without opening a window."""
+"""Tests for the entry point, without starting the interface."""
 
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import mock
 
 import soql_runner
 
@@ -67,25 +66,20 @@ class LoadConfigTest(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(len(calls), 1)
 
-    def test_an_open_opens_the_folder_and_tries_again(self):
-        config = self.tmp / "missing.ini"
+    def test_any_answer_other_than_retry_ends_the_tool(self):
         calls = []
 
         def report(path, message):
             calls.append(path)
-            if len(calls) == 1:
-                return "open"
-            return "exit"
+            return "open"
 
-        with mock.patch.object(soql_runner.dialogs, "open_folder") as open_folder:
-            result, action = soql_runner.load_config(
-                config, self.tmp / "query-history.ini", report
-            )
+        result, action = soql_runner.load_config(
+            self.tmp / "missing.ini", self.tmp / "query-history.ini", report
+        )
 
         self.assertIsNone(result)
         self.assertEqual(action, "exit")
-        self.assertEqual(len(calls), 2)
-        open_folder.assert_called_once_with(config.parent)
+        self.assertEqual(len(calls), 1)
 
 
 class ArgumentTest(unittest.TestCase):
@@ -102,3 +96,10 @@ class ArgumentTest(unittest.TestCase):
 
         self.assertIsNone(args.config)
         self.assertIsNone(args.history)
+
+
+class NoTkinterTest(unittest.TestCase):
+    def test_the_entry_point_does_not_import_tkinter(self):
+        source = (PROJECT_ROOT / "soql_runner.py").read_text(encoding="utf-8")
+
+        self.assertNotIn("tkinter", source)
