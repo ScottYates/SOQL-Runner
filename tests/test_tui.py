@@ -35,6 +35,7 @@ DOWN = "\x1b[B"
 F2 = "\x1bOQ"
 F4 = "\x1bOS"
 F5 = "\x1b[15~"
+F6 = "\x1b[17~"
 CTRL_Q = "\x11"
 CTRL_S = "\x13"
 
@@ -437,6 +438,17 @@ class OutputViewKeysTest(TuiTestCase):
         self.assertEqual(tui.view, "main")
         self.assertEqual(self.runners[0].stop_calls, 1)
         self.assertTrue(tui.app.layout.has_focus(tui.editor))
+
+    async def test_f6_turns_json_output_into_a_table(self):
+        tui = await self.run_and_then(
+            [F6],
+            runner_factory=self.factory(
+                lambda: FakeRunner(lines=['[{"Id": "1", "Name": "a"}]'])
+            ),
+        )
+
+        self.assertTrue(tui.output_view.table)
+        self.assertIn("Name", tui.output_view.active.lines()[0])
 
 
 class ConfigErrorScreenTest(unittest.TestCase):

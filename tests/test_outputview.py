@@ -151,3 +151,69 @@ class OutputViewTest(unittest.TestCase):
         saved = list(folder.glob("soql-output-*.txt"))
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved[0].read_text(encoding="utf-8"), "one\ntwo\n")
+
+
+JSON_RECORDS = (
+    '[{"attributes": {"type": "Opportunity"}, "Id": "006", "Name": "First"},'
+    ' {"Id": "007", "Name": "Second"}]'
+)
+
+
+class TableViewTest(unittest.TestCase):
+    def setUp(self):
+        TMP_ROOT.mkdir(parents=True, exist_ok=True)
+        self._scratch = TemporaryDirectory(dir=TMP_ROOT)
+        self.addCleanup(self._scratch.cleanup)
+        self.tmp = Path(self._scratch.name)
+
+    def filled_json(self):
+        view = OutputView()
+        view.append_lines([JSON_RECORDS])
+        return view
+
+    def test_the_table_shows_the_columns_and_the_rows(self):
+        view = self.filled_json()
+
+        view.toggle_table()
+
+        self.assertTrue(view.table)
+        lines = view.active.lines()
+        self.assertEqual([name.strip() for name in lines[0].split("|")], ["Id", "Name"])
+        self.assertIn("006", lines[2])
+        self.assertIn("Second", lines[3])
+
+    def test_the_table_says_when_the_output_is_not_json(self):
+        view = OutputView()
+        view.append_lines(["one", "two"])
+
+        view.toggle_table()
+
+        self.assertFalse(view.table)
+        self.assertEqual(view.message, "not a JSON list of records")
+
+    def test_toggling_twice_goes_back_to_the_text(self):
+        view = self.filled_json()
+
+        view.toggle_table()
+        view.toggle_table()
+
+        self.assertFalse(view.table)
+        self.assertIs(view.active, view.buffer)
+
+    def test_searching_looks_at_the_table_lines(self):
+        view = self.filled_json()
+        view.toggle_table()
+
+        view.apply_search("Second")
+
+        self.assertEqual([match.line_index for match in view.active.matches()], [3])
+
+    def test_saving_still_writes_the_raw_output(self):
+        view = self.filled_json()
+        view.toggle_table()
+
+        view.save_to_file(self.tmp)
+
+        saved = list(self.tmp.glob("soql-output-*.txt"))
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0].read_text(encoding="utf-8"), JSON_RECORDS + "\n")

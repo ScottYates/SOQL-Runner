@@ -1,0 +1,74 @@
+"""The JSON table: which columns, which rows, and when there is no table."""
+
+import unittest
+
+from soqlrunner.jsontable import table_lines
+
+SAMPLE = """
+[
+  {
+    "attributes": {
+      "type": "Opportunity",
+      "url": "/services/data/v48.0/sobjects/Opportunity/0063k00000vxnbmBAD"
+    },
+    "Id": "0063k00000vxnbmBAD",
+    "Name": "ISI - 12/31/2003 - TESTING Center, Inc."
+  },
+  {
+    "attributes": {
+      "type": "Opportunity",
+      "url": "/services/data/v48.0/sobjects/Opportunity/0063k00000vxnbnBAD"
+    },
+    "Id": "0063k00000vxnbnBAD",
+    "Name": "ISI - 10/27/2003 - TESTING Paper Inc"
+  }
+]
+"""
+
+
+class TableLinesTest(unittest.TestCase):
+    def test_the_columns_are_the_top_level_scalar_fields(self):
+        lines = table_lines(SAMPLE)
+
+        self.assertEqual([name.strip() for name in lines[0].split("|")], ["Id", "Name"])
+        self.assertNotIn("attributes", lines[0])
+
+    def test_every_record_becomes_a_row(self):
+        lines = table_lines(SAMPLE)
+
+        self.assertEqual(len(lines), 4)
+        self.assertIn("0063k00000vxnbmBAD", lines[2])
+        self.assertIn("ISI - 10/27/2003 - TESTING Paper Inc", lines[3])
+
+    def test_every_line_is_the_same_width(self):
+        lines = table_lines(SAMPLE)
+
+        self.assertEqual(len({len(line) for line in lines}), 1)
+
+    def test_the_rule_sits_under_the_header(self):
+        lines = table_lines(SAMPLE)
+
+        self.assertEqual(
+            lines[1],
+            "-+-".join("-" * len(part) for part in lines[0].split(" | ")),
+        )
+
+    def test_a_field_missing_from_a_record_is_blank(self):
+        lines = table_lines('[{"Id": "1", "Name": "a"}, {"Id": "2"}]')
+
+        self.assertEqual(lines[3].split(" | ")[1].strip(), "")
+
+    def test_a_records_object_is_accepted(self):
+        self.assertIsNotNone(table_lines('{"records": [{"Id": "1"}]}'))
+
+    def test_text_that_is_not_json_has_no_table(self):
+        self.assertIsNone(table_lines("one\ntwo\n"))
+
+    def test_a_list_of_scalars_has_no_table(self):
+        self.assertIsNone(table_lines("[1, 2, 3]"))
+
+    def test_a_list_of_objects_with_only_nested_fields_has_no_table(self):
+        self.assertIsNone(table_lines('[{"attributes": {"type": "x"}}]'))
+
+    def test_an_empty_list_has_no_table(self):
+        self.assertIsNone(table_lines("[]"))

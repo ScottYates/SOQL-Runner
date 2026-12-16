@@ -108,10 +108,16 @@ The output view is full screen while the script runs.
 | typing in the search line | searches the output as you type |
 | Enter / Shift+Tab | next / previous match |
 | F2 / F3 / F4 | match case, regex, hide non-matching lines |
-| Ctrl+S | saves the whole output next to the config file |
+| F6 | turns a JSON list of records into a table, and back |
+| Ctrl+S | saves the whole output into the output folder (`output_dir`) |
 | Ctrl+X | stops the script |
 | Esc | back to the three boxes, stopping a running script |
 | Up / Down / PageUp / PageDown | scrolls |
+
+The table shows one column per top-level field that is not an object or a
+list, so a Salesforce record's `attributes` block is left out. The search and
+the scrolling work on the table while it is on, and Ctrl+S still saves the raw
+output.
 
 Ctrl+Enter needs a terminal that reports it. On Windows the tool reads the
 console's key records so the key is seen; in other terminals F5 always works.

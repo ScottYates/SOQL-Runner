@@ -377,6 +377,7 @@ class Tui:
             f"[{'x' if view.match_case else ' '}] case",
             f"[{'x' if view.use_regex else ' '}] regex",
             f"[{'x' if view.hide_non_matching else ' '}] hide",
+            f"[{'x' if view.table else ' '}] table",
         ]
         parts = "   ".join(flags) + f"   {view.active.match_count()} matches"
         note = view.error or view.message
@@ -389,7 +390,7 @@ class Tui:
             (
                 "class:hint",
                 " Enter next   Shift+Tab previous   F2 case   F3 regex   "
-                "F4 hide   Ctrl+S save   Ctrl+X stop   Esc back",
+                "F4 hide   F6 table   Ctrl+S save   Ctrl+X stop   Esc back",
             )
         ]
 
@@ -745,6 +746,10 @@ class Tui:
         @bindings.add("f4", filter=output)
         def _hide(event):
             self._output_view.toggle_hide()
+
+        @bindings.add("f6", filter=output)
+        def _table(event):
+            self._output_view.toggle_table()
 
         @bindings.add("c-s", filter=output)
         def _save(event):

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 
+from .jsontable import table_lines
 from .output import Match, OutputBuffer
 
 
@@ -42,6 +43,8 @@ class OutputView:
 
     def __init__(self, buffer: OutputBuffer | None = None) -> None:
         self.buffer = buffer if buffer is not None else OutputBuffer()
+        self.table_buffer: OutputBuffer | None = None
+        self.table = False
         self.needle = ""
         self.match_case = False
         self.use_regex = False
@@ -54,11 +57,39 @@ class OutputView:
 
     @property
     def active(self) -> OutputBuffer:
-        """The buffer the pane is showing."""
+        """The buffer the pane is showing: the table when it is on."""
+        if self.table and self.table_buffer is not None:
+            return self.table_buffer
         return self.buffer
 
     def append_lines(self, lines: list[str]) -> None:
         self.buffer.append_lines(lines)
+        if self.table:
+            self._rebuild_table()
+
+    def toggle_table(self) -> None:
+        """Switch between the captured text and a table built from it."""
+        if self.table:
+            self.table = False
+            self.table_buffer = None
+            self.apply_search(self.needle)
+            return
+        if not self._rebuild_table():
+            self.message = "not a JSON list of records"
+
+    def _rebuild_table(self) -> bool:
+        """Rebuild the table from the captured text; False when there is none."""
+        lines = table_lines("\n".join(self.buffer.lines()))
+        if lines is None:
+            self.table = False
+            self.table_buffer = None
+            self.apply_search(self.needle)
+            return False
+        self.table_buffer = OutputBuffer()
+        self.table_buffer.append_lines(lines)
+        self.table = True
+        self.apply_search(self.needle)
+        return True
 
     def rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
         """The rows to draw for a pane of this size.
