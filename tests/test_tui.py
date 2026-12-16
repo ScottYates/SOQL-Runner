@@ -554,3 +554,46 @@ class BoxesAndColourTest(TuiTestCase):
         )
 
         self.assertIn("┌─ Output - ABC-DEV-UAT ", buffer.getvalue())
+
+
+class EmptyHistoryTest(TuiTestCase):
+    async def test_enter_on_a_login_with_no_queries_goes_to_the_editor(self):
+        settings = make_settings(self.tmp)
+        history = History(settings.history_path, settings.history_limit)
+
+        tui = await self.drive([ENTER], settings=settings, history=history)
+
+        self.assertEqual(tui.selected_login, "ABC-DEV-UAT")
+        self.assertTrue(tui.app.layout.has_focus(tui.editor))
+
+    async def test_esc_from_the_editor_goes_back_to_the_login(self):
+        tui = await self.drive([ENTER])
+        self.assertTrue(tui.app.layout.has_focus(tui.editor))
+
+        tui = await self.drive([ENTER, ESCAPE])
+
+        self.assertTrue(tui.app.layout.has_focus(tui.login_filter))
+
+    async def test_esc_from_the_editor_goes_to_the_history_when_there_are_queries(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive(
+            [ENTER, ENTER, ESCAPE], settings=settings, history=history
+        )
+
+        self.assertTrue(tui.app.layout.has_focus(tui.history_filter))
+
+    async def test_the_history_box_says_when_there_are_no_queries(self):
+        tui = await self.drive([ENTER])
+
+        self.assertEqual(
+            tui.history_box.name(), "History (ABC-DEV-UAT, no queries yet)"
+        )
+        self.assertEqual(row_text(tui._history_rows(1, 40)[0]), "   (no queries yet)")
+
+    async def test_the_history_box_says_pick_a_login_before_one_is_chosen(self):
+        tui = await self.drive([])
+
+        self.assertEqual(tui.history_box.name(), "History (pick a login)")
+        self.assertEqual(row_text(tui._history_rows(1, 40)[0]), "   (pick a login)")

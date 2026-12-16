@@ -487,7 +487,11 @@ class Tui:
         self._message = ""
         self._reload_history()
         self.history_filter.text = ""
-        self.app.layout.focus(self.history_filter)
+        # With nothing saved there is no row to pick, so the editor is next.
+        if self._history_items:
+            self.app.layout.focus(self.history_filter)
+        else:
+            self.app.layout.focus(self.editor)
         self._refresh_status()
 
     def _reload_history(self) -> None:
@@ -693,7 +697,12 @@ class Tui:
 
         @bindings.add("escape", filter=main & editor)
         def _escape_editor(event):
-            self.app.layout.focus(self.history_filter)
+            # An empty history has nothing to pick, so the editor goes back to
+            # the login box instead of into it.
+            if self._history_items:
+                self.app.layout.focus(self.history_filter)
+            else:
+                self.app.layout.focus(self.login_filter)
 
         @bindings.add("escape", filter=main & login)
         def _escape_login(event):
