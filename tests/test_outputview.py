@@ -540,3 +540,107 @@ class TableCsvTest(unittest.TestCase):
         view.save_table_csv(folder)
 
         self.assertEqual(len(list(folder.glob("soql-output-*.csv"))), 1)
+
+
+class PositionTest(unittest.TestCase):
+    """Where the pane is, as the border shows it."""
+
+    def filled(self, count=100):
+        view = OutputView()
+        view.append_lines([f"line {index}" for index in range(count)])
+        view.rows(10, 40)
+        return view
+
+    def test_the_tail_reads_as_following(self):
+        view = self.filled()
+
+        spot = view.position()
+
+        self.assertEqual((spot.first, spot.last, spot.total), (91, 100, 100))
+        self.assertEqual(spot.percent, 100)
+        self.assertEqual(spot.where, "following")
+        self.assertEqual(spot.left, 0)
+
+    def test_the_top_reads_as_top(self):
+        view = self.filled()
+        view.scroll_home()
+
+        spot = view.position()
+
+        self.assertEqual((spot.first, spot.last, spot.total), (1, 10, 100))
+        self.assertEqual(spot.percent, 10)
+        self.assertEqual(spot.where, "top")
+
+    def test_the_middle_has_no_word(self):
+        view = self.filled()
+        view.scroll_home()
+        view.scroll(20)
+
+        spot = view.position()
+
+        self.assertEqual((spot.first, spot.last), (21, 30))
+        self.assertEqual(spot.percent, 30)
+        self.assertEqual(spot.where, "")
+
+    def test_the_last_page_reads_as_bottom_when_it_is_not_following(self):
+        view = self.filled()
+        view.apply_search("line 99")
+        view.rows(10, 40)
+        view.next_match()
+
+        spot = view.position()
+
+        self.assertEqual((spot.first, spot.last), (91, 100))
+        self.assertEqual(spot.where, "bottom")
+
+    def test_the_total_counts_the_shown_rows(self):
+        view = OutputView()
+        view.append_lines(["alpha", "beta", "gamma"])
+        view.toggle_hide()
+        view.apply_search("alpha")
+        view.rows(10, 40)
+
+        spot = view.position()
+
+        self.assertEqual((spot.first, spot.last, spot.total), (1, 1, 1))
+        self.assertEqual(spot.percent, 100)
+
+    def test_the_table_counts_data_rows_only(self):
+        view = OutputView()
+        view.append_lines([MANY_RECORDS])
+        view.toggle_table()
+        view.rows(6, 40)
+        view.scroll_home()
+
+        spot = view.position()
+
+        self.assertEqual((spot.first, spot.last, spot.total), (1, 4, 20))
+        self.assertEqual(spot.where, "top")
+
+    def test_the_table_reports_the_sideways_offset(self):
+        view = OutputView()
+        view.append_lines([WIDE_JSON])
+        view.toggle_table()
+        view.rows(5, 20)
+        view.scroll_side(8)
+
+        spot = view.position()
+
+        self.assertEqual(spot.left, 8)
+        self.assertEqual(spot.total, 1)
+
+    def test_the_text_view_reports_no_sideways_offset(self):
+        view = OutputView()
+        view.append_lines([WIDE_JSON])
+        view.rows(5, 20)
+
+        self.assertEqual(view.position().left, 0)
+
+    def test_an_empty_output_has_no_rows(self):
+        view = OutputView()
+        view.rows(10, 40)
+
+        spot = view.position()
+
+        self.assertEqual((spot.first, spot.last, spot.total), (0, 0, 0))
+        self.assertEqual(spot.percent, 0)

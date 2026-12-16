@@ -140,6 +140,12 @@ cursor back.
 The column names and the rule under them stay at the top of the pane while the
 rows scroll, and they move sideways with the columns. The header row is bold.
 
+The right of the output box's top border shows where you are: `lines 7-35 of
+102   34%   bottom` in the text view and `rows 7-35 of 40` in the table, which
+counts data rows only. The word is `top`, `bottom` or `following`, the percent
+is the last row on screen over the total, and `col +16` appears when the table
+is scrolled sideways. The total counts the rows being shown.
+
 Ctrl+S saves into the output folder (`output_dir`). R writes the raw output as
 `soql-output-<stamp>.txt`. T writes the table as `soql-output-<stamp>.csv`: one
 header row of column names, then the rows the pane is showing, so with F4 hide

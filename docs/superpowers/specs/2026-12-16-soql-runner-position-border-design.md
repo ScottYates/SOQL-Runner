@@ -27,7 +27,7 @@ numbers and opsition info in the border"
 On the right of the output box's top line, in both modes:
 
 ```
-┌─ Output - ABC-DEV-UAT    exit 0 in 0.1s ────── lines 7-35 of 102   34%   bottom ─┐
+┌─ Output - ABC-DEV-UAT    exit 0 in 0.1s ────── lines 7-35 of 102  34%  bottom ─┐
 ```
 
 - Text mode says `lines`, table mode says `rows`.
@@ -39,6 +39,16 @@ On the right of the output box's top line, in both modes:
 - `col +N` is added in the table when it is scrolled sideways.
 - An empty output shows `0 lines` or `0 rows`.
 
+### When the border is too short
+
+The parts are separated by two spaces, which is what lets the usual label fit
+an 80-column terminal beside the title. When it still does not fit, the least
+important parts are dropped rather than cut in the middle of a word: the
+position word goes first, then the sideways offset, then the percent. The range
+of lines or rows is always kept and is clipped with an ellipsis only when even
+that does not fit. With fewer than nine columns left the label is dropped
+entirely.
+
 ### How it is built
 
 - `OutputView.position()` returns a `Position` with the first row, the last row,
@@ -46,8 +56,8 @@ On the right of the output box's top line, in both modes:
   the current scroll state and the last known pane height, so the border is
   right on the frame the pane scrolls.
 - `BoxedArea` gains an optional right-hand label, used only by the output box.
-  The other three boxes draw exactly as they do now. A label that does not fit
-  a narrow terminal is clipped, and dropped when there is no room for it.
+  The other three boxes draw exactly as they do now. The label is asked how
+  much room it has, so it can drop parts that do not fit.
 - No gutter and no line numbers inside the pane. The flags line is unchanged.
 
 ## Testing

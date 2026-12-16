@@ -648,6 +648,81 @@ class OutputViewKeysTest(TuiTestCase):
         self.assertEqual(tui.output_view.top, 0)
 
 
+class OutputBorderTest(TuiTestCase):
+    async def run_lines(self, chunks=(), lines=None):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        lines = lines if lines is not None else [f"line {index}" for index in range(100)]
+        return await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=lines)),
+        )
+
+    async def test_the_border_shows_the_position(self):
+        tui = await self.run_lines()
+
+        top = row_text(tui.output_box.top_line(120))
+
+        self.assertIn("lines ", top)
+        self.assertIn("of 100", top)
+        self.assertIn("100%", top)
+        self.assertTrue(top.endswith("following ┐"))
+
+    async def test_the_border_says_rows_in_the_table(self):
+        records = "[" + ", ".join('{"Id": "%03d"}' % index for index in range(30)) + "]"
+
+        tui = await self.run_lines([F6], lines=[records])
+
+        top = row_text(tui.output_box.top_line(120))
+        self.assertIn("rows ", top)
+        self.assertIn("of 30", top)
+
+    async def test_the_border_shows_the_sideways_offset(self):
+        wide = '[{"Id": "0063k00000vxnbmBAD", "Name": "%s"}]' % ("x" * 100)
+
+        tui = await self.run_lines([F6, RIGHT], lines=[wide])
+
+        self.assertIn("col +8", row_text(tui.output_box.top_line(120)))
+
+    async def test_a_tight_label_drops_the_word_before_the_offset(self):
+        wide = '[{"Id": "0063k00000vxnbmBAD", "Name": "%s"}]' % ("x" * 100)
+
+        tui = await self.run_lines([F6, RIGHT], lines=[wide])
+
+        tight = tui._output_position(28)
+
+        self.assertIn("col +8", tight)
+        self.assertNotIn("following", tight)
+        self.assertNotIn("...", tight)
+
+    async def test_a_very_tight_label_keeps_only_the_range(self):
+        wide = '[{"Id": "0063k00000vxnbmBAD", "Name": "%s"}]' % ("x" * 100)
+
+        tui = await self.run_lines([F6], lines=[wide])
+
+        self.assertEqual(tui._output_position(12), "rows 1 of 1")
+        self.assertTrue(tui._output_position(6).endswith("..."))
+
+    async def test_a_narrow_border_drops_the_position(self):
+        tui = await self.run_lines()
+
+        narrow = row_text(tui.output_box.top_line(45))
+
+        self.assertIn("following", row_text(tui.output_box.top_line(120)))
+        self.assertNotIn("following", narrow)
+        self.assertTrue(narrow.endswith("┐"))
+
+    async def test_the_login_box_has_no_position(self):
+        tui = await self.drive([])
+
+        top = row_text(tui.login_box.top_line(80))
+
+        self.assertTrue(top.endswith("┐"))
+        self.assertNotIn("%", top)
+
+
 class ConfigErrorScreenTest(unittest.TestCase):
     def ask(self, keys, path):
         with create_pipe_input() as pipe_input:

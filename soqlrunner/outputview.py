@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from prompt_toolkit.formatted_text import StyleAndTextTuples
@@ -18,6 +19,23 @@ from .output import Match, OutputBuffer
 # In the table the first two lines, the column names and the rule under them,
 # are drawn at the top of the pane and never scroll.
 FROZEN_ROWS = 2
+
+
+@dataclass(frozen=True)
+class Position:
+    """Where the pane is: the rows on screen and how far down they sit.
+
+    first, last and total count the rows that scroll, so in the table the
+    locked header is not counted. percent is the last row over the total, the
+    way vim shows it. where is "top", "bottom", "following" or "".
+    """
+
+    first: int
+    last: int
+    total: int
+    percent: int
+    where: str
+    left: int
 
 
 def _line_fragments(
@@ -229,6 +247,32 @@ class OutputView:
         """Go to the first row and stop following the tail."""
         self.follow = False
         self.top = 0
+
+    def position(self) -> Position:
+        """Where the pane is right now, without waiting for the next draw.
+
+        The border is drawn before the pane, so this works the position out
+        from the current scroll state and the height the last draw recorded.
+        """
+        scrolling = self._scroll_rows()
+        total = len(scrolling)
+        room = self._room()
+        most = max(0, total - room)
+        top = most if self.follow else min(max(self.top, 0), most)
+        first = top + 1 if total else 0
+        last = min(top + room, total)
+        percent = round(100 * last / total) if total else 0
+        if self.follow:
+            where = "following"
+        elif top == 0:
+            where = "top"
+        elif top >= most:
+            where = "bottom"
+        else:
+            where = ""
+        return Position(
+            first, last, total, percent, where, self.left if self.table else 0
+        )
 
     def scroll_end(self) -> None:
         """Go to the last page and follow the tail again."""

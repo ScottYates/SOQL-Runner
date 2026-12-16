@@ -84,13 +84,16 @@ class BoxedArea:
     """An area in a box: a top line carrying its name, two rails, a bottom line.
 
     The classes are chosen when the area is drawn, so the border follows the
-    focus and nothing has to be kept in step by hand.
+    focus and nothing has to be kept in step by hand. A box may also carry a
+    right-hand label on its top line; it is asked how much room it has and is
+    dropped when there is none.
     """
 
-    def __init__(self, body, name, area, focused=None) -> None:
+    def __init__(self, body, name, area, focused=None, right=None) -> None:
         self._name = name
         self._area = area
         self._focused = focused if focused is not None else (lambda: False)
+        self._right = right
         self.container = HSplit(
             [
                 Window(
@@ -126,9 +129,18 @@ class BoxedArea:
         room = width - 3
         if get_cwidth(label) > room:
             label = _clip(label, max(0, room))
-        fill = max(0, room - get_cwidth(label))
+        spare = room - get_cwidth(label)
+        right = ""
+        # Nine columns is the least that can carry anything readable. The
+        # label is asked for the room it has, so it can drop its least
+        # important parts rather than be cut in the middle of a word.
+        if self._right is not None and spare >= 9:
+            right = f" {self._right(spare - 2)} "
+        fill = max(0, spare - get_cwidth(right))
         name_class = border if self._focused() else "class:label"
-        return [(border, "┌─"), (name_class, label), (border, "─" * fill + "┐")]
+        parts: StyleAndTextTuples = [(border, "┌─"), (name_class, label)]
+        parts.append((border, "─" * fill + right + "┐"))
+        return parts
 
     def bottom_line(self, width: int) -> StyleAndTextTuples:
         return [(self.border_class(), "└" + "─" * max(0, width - 2) + "┘")]
@@ -242,6 +254,7 @@ class Tui:
             Window(SlicedLines(self._output_rows)),
             self._output_name,
             "output",
+            right=self._output_position,
         )
 
         main = HSplit(
@@ -375,6 +388,35 @@ class Tui:
         elif self._last_result:
             title += f"    {self._last_result}"
         return title
+
+    def _output_position(self, room: int) -> str:
+        """Where the pane is, for the right of the output box's top line.
+
+        room is the columns the label may use. The parts that matter least are
+        dropped when they do not fit, so a short border never shows half a
+        word: the position word goes first, then the sideways offset, then the
+        percent, and the range of lines or rows is always kept.
+        """
+        view = self._output_view
+        spot = view.position()
+        noun = "rows" if view.table else "lines"
+        if spot.total == 0:
+            return _clip(f"0 {noun}", max(0, room))
+        if spot.first == spot.last:
+            span = f"{noun} {spot.first} of {spot.total}"
+        else:
+            span = f"{noun} {spot.first}-{spot.last} of {spot.total}"
+        extra = [f"{spot.percent}%"]
+        if spot.left:
+            extra.append(f"col +{spot.left}")
+        if spot.where:
+            extra.append(spot.where)
+        while extra:
+            text = "  ".join([span, *extra])
+            if get_cwidth(text) <= room:
+                return text
+            extra.pop()
+        return _clip(span, max(0, room))
 
     def _search_line_text(self) -> StyleAndTextTuples:
         view = self._output_view

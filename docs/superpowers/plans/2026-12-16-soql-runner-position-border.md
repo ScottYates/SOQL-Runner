@@ -96,11 +96,13 @@ and
 In `soqlrunner/tui.py`:
 
 - `BoxedArea.__init__` takes `right=None` and keeps it;
-- `top_line` draws ` right ` after the fill, clipped with `_clip` and dropped
-  when fewer than 9 columns are left;
+- `top_line` asks the label for the room it has (`spare - 2`), pads it with a
+  space each side, and leaves it out when fewer than 9 columns are left;
 - the output box is built with `right=self._output_position`;
-- `_output_position()` returns `lines 7-35 of 102   34%   bottom`, with `rows`
-  in the table, `col +N` when scrolled sideways, and `0 lines` when empty.
+- `_output_position(room)` returns `lines 7-35 of 102  34%  bottom`, with `rows`
+  in the table, `col +N` when scrolled sideways and `0 lines` when empty. The
+  parts are joined by two spaces, and when they do not fit the word is dropped
+  first, then the offset, then the percent; the range is always kept.
 
 - [ ] **Step 5: Document it**
 
