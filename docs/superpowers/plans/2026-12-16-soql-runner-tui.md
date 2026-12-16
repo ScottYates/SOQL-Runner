@@ -2926,9 +2926,9 @@ git commit -m "feat: add the config error screen and the folder helper"
 
 - [ ] **Step 1: Check nothing still imports tkinter**
 
-Run: `python -c "import pathlib, sys; bad = [str(p) for p in pathlib.Path('.').rglob('*.py') if '.tmp' not in p.parts and 'tkinter' in p.read_text(encoding='utf-8')]; print(bad); sys.exit(1 if bad else 0)"`
+Run: `python -c "import pathlib, re, sys; bad = [str(p) for p in pathlib.Path('.').rglob('*.py') if '.tmp' not in p.parts and re.search(r'^\s*(import tkinter|from tkinter)', p.read_text(encoding='utf-8'), re.M)]; print(bad); sys.exit(1 if bad else 0)"`
 
-Expected: prints `[]` and exits 0. `tests/.tmp` is skipped because it holds the throwaway probes from the design work, which are not tracked and still import tkinter.
+Expected: prints `[]` and exits 0. Two files are deliberately not flagged: `tests/.tmp` is skipped because it holds the throwaway probes from the design work, which are not tracked and still import tkinter, and `tests/test_entry.py` only names tkinter in an assertion, which the import pattern does not match.
 
 - [ ] **Step 2: Rewrite the README**
 
