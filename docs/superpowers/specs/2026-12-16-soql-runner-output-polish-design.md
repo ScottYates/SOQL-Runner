@@ -11,6 +11,12 @@ Four requests, in his words:
 3. "Very large files take a long time to search. make that faster."
 4. "Add an option to turn the json into a table."
 
+Two follow-up requests on the table, after it shipped:
+
+5. "for the F6 table function, have it locate the start of the JSON in the output
+   first so that it does not try to decode other text."
+6. "also allow for side scrolling with left and right arrows in table mode."
+
 ## What the pull changed
 
 - `.gitignore` now ignores `config/soql-runner.ini`, `config/soql-output*.*` and
@@ -68,9 +74,12 @@ The speed-up is measured with a benchmark over a large buffer, before and after.
 ## 3. JSON table
 
 - A new key, F6, toggles a table in the output view.
-- The table is built when the captured output parses as JSON that is a list of
-  objects, or an object holding a `records` list of objects. Anything else leaves
-  the view as text and says `not a JSON list of records` on the flags line.
+- The table is built from the first JSON value in the captured output that is a
+  list holding at least one object, or an object holding a `records` list of
+  objects. Every `[` and `{` is tried in turn, so text printed before the JSON
+  is skipped and text after it is left alone; a value that decodes is skipped
+  whole, so an array of records is decoded once. When no such value is found the
+  view stays text and says `not a JSON list of records` on the flags line.
 - Columns are the top-level fields whose values are not objects or lists, in the
   order the first record lists them. A field missing from a record is blank.
 - The first line is the column names, the second is a rule, then one line per
@@ -79,6 +88,12 @@ The speed-up is measured with a benchmark over a large buffer, before and after.
   still saves the raw captured output.
 - Output that arrives while the table is on rebuilds it.
 - The flags line gains `[x] table`, and the hint line gains `F6 table`.
+- Left and Right scroll the table sideways, 8 columns a press, and stop at
+  either edge of the widest row. They do nothing in the text view. While the
+  table is on they move the table instead of the cursor in the Find line; F6
+  gives the cursor back. The flags line says `left/right scroll sideways` while
+  the table is on, and the sideways position resets when the table is rebuilt or
+  switched off.
 
 ## Testing
 
@@ -90,11 +105,17 @@ The speed-up is measured with a benchmark over a large buffer, before and after.
 - Table: his example gives `Id` and `Name`; a nested `attributes` block is not a
   column; a non-JSON output and a JSON list of scalars both leave the view as
   text; F6 toggles; search and scrolling work on the table lines.
+- Locating the JSON: text before the JSON, text after it, and brackets in the
+  text before it all still give the table; output with no JSON at all leaves the
+  view as text.
+- Sideways scrolling: the table moves left and right and stops at both edges;
+  the text view does not move; the position resets when the table is switched
+  off or rebuilt.
 - The whole suite stays green.
 
 ## Not in scope
 
-- No horizontal scrolling in the table: a row wider than the pane is cut, as
-  output lines already are.
+- No horizontal scrolling in the text view: a line wider than the pane is cut,
+  as output lines already are.
 - No change to the keys of the main screen, the run logic or the history file.
 - The `output_dir` key is not validated beyond "blank means the config folder".

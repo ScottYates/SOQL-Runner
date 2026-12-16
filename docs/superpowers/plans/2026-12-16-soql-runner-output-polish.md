@@ -907,3 +907,73 @@ Expected: nothing modified.
 
 Report the suite count, the before and after search timings, and that
 `config/soql-runner.ini` was never touched.
+
+---
+
+### Task 6: follow-up, locate the JSON and scroll the table sideways
+
+Asked after Task 5 shipped: "for the F6 table function, have it locate the start
+of the JSON in the output first so that it does not try to decode other text.
+also allow for side scrolling with left and right arrows in table mode."
+
+**Files:**
+- Modify: `soqlrunner/jsontable.py`
+- Modify: `soqlrunner/output.py`
+- Modify: `soqlrunner/outputview.py`
+- Modify: `soqlrunner/tui.py`
+- Modify: `README.md`, the design spec
+- Test: `tests/test_jsontable.py`, `tests/test_outputview.py`, `tests/test_tui.py`
+
+**Interfaces:**
+- Consumes: `table_lines`, `OutputBuffer`, `OutputView` from Tasks 3 and 4.
+- Produces: `_find_records(text) -> list | None`, `OutputBuffer.widest_line() -> int`,
+  `OutputView.left`, `OutputView.width`, `OutputView.scroll_side(columns)`, and the
+  `left` / `right` key bindings filtered on the table being on.
+
+- [ ] **Step 1: Write the failing tests**
+
+Add to `tests/test_jsontable.py`: text before the JSON, text after it, brackets in
+the text before it, a `records` object after text, and output with no JSON at all.
+
+Add `TableSideScrollTest` to `tests/test_outputview.py`: the table scrolls
+sideways, stops at both edges, does not move in the text view, and resets when
+the table is switched off.
+
+Add to `tests/test_tui.py`: the arrows scroll the table sideways, and do not
+scroll the text view.
+
+- [ ] **Step 2: Locate the JSON**
+
+In `soqlrunner/jsontable.py`, replace the single `json.loads` with `_find_records`:
+try every `[` and `{` in order with `json.JSONDecoder().raw_decode`, skip a
+decoded value whole, and take the first value that is a list holding at least
+one object or a dict with a `records` list. Return None otherwise.
+
+- [ ] **Step 3: Cache the widest line**
+
+In `soqlrunner/output.py`, add `widest_line()`, computed once and dropped only
+in `append_lines`.
+
+- [ ] **Step 4: Scroll sideways**
+
+In `soqlrunner/outputview.py`, add `left`, `width` and `scroll_side(columns)`,
+which does nothing unless the table is on and clamps to `widest_line() - width`.
+`rows()` records the width, clamps `left` and slices the styled fragments in
+table mode; `left` resets when the table is rebuilt or switched off.
+
+- [ ] **Step 5: Bind the arrows**
+
+In `soqlrunner/tui.py`, add `SIDE_STEP = 8` and the `left` / `right` bindings,
+filtered on `output` and on the table being on, and add
+`left/right scroll sideways` to the flags line while the table is on.
+
+- [ ] **Step 6: Document it**
+
+Update the README key table and the table paragraph, and the design spec's
+section 3, testing list and "Not in scope".
+
+- [ ] **Step 7: Run the suite**
+
+Run: `python -m unittest discover -s tests -t .`
+
+Expected: OK, 225 tests.

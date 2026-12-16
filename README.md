@@ -113,11 +113,18 @@ The output view is full screen while the script runs.
 | Ctrl+X | stops the script |
 | Esc | back to the three boxes, stopping a running script |
 | Up / Down / PageUp / PageDown | scrolls |
+| Left / Right | scrolls the table sideways, 8 columns a press, while the table is on |
 
 The table shows one column per top-level field that is not an object or a
 list, so a Salesforce record's `attributes` block is left out. The search and
 the scrolling work on the table while it is on, and Ctrl+S still saves the raw
 output.
+
+The table is built from the first JSON in the output that is a list of
+objects, or an object holding a `records` list, so anything the script printed
+before or after the JSON is ignored. While the table is on, Left and Right
+move the table instead of the cursor in the search line; press F6 to get the
+cursor back.
 
 Ctrl+Enter needs a terminal that reports it. On Windows the tool reads the
 console's key records so the key is seen; in other terminals F5 always works.
