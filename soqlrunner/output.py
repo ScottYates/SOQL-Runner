@@ -102,6 +102,14 @@ class OutputBuffer:
         """Everything captured so far, whatever the filter."""
         return list(self._lines)
 
+    def line(self, index: int) -> str:
+        """One captured line, without copying the rest."""
+        return self._lines[index]
+
+    def line_count(self) -> int:
+        """How many lines have been captured."""
+        return len(self._lines)
+
     def widest_line(self) -> int:
         """The length of the longest captured line, kept until lines are added."""
         if self._widest is None:

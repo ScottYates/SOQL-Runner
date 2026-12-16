@@ -301,3 +301,124 @@ class HomeEndTest(unittest.TestCase):
         view.append_lines(["line 10"])
 
         self.assertEqual(row_text(view.rows(3, 40)[0]), "line 0")
+
+
+MANY_RECORDS = "[" + ", ".join(
+    '{"Id": "%03d", "Name": "row %d"}' % (index, index) for index in range(20)
+) + "]"
+
+
+class TableHeaderTest(unittest.TestCase):
+    """The column names and the rule stay at the top while the rows scroll."""
+
+    HEIGHT = 6
+    WIDTH = 40
+
+    def table_view(self):
+        view = OutputView()
+        view.append_lines([MANY_RECORDS])
+        view.toggle_table()
+        view.rows(self.HEIGHT, self.WIDTH)
+        return view
+
+    def texts(self, view):
+        return [row_text(row) for row in view.rows(self.HEIGHT, self.WIDTH)]
+
+    def test_the_header_and_rule_are_the_first_two_rows_at_the_top(self):
+        view = self.table_view()
+        view.scroll_home()
+
+        rows = self.texts(view)
+
+        self.assertEqual(rows[0], view.active.line(0))
+        self.assertEqual(rows[1], view.active.line(1))
+        self.assertIn("000", rows[2])
+
+    def test_the_header_and_rule_stay_while_the_rows_are_scrolled(self):
+        view = self.table_view()
+        view.scroll_home()
+        view.scroll(5)
+
+        rows = self.texts(view)
+
+        self.assertEqual(rows[0], view.active.line(0))
+        self.assertEqual(rows[1], view.active.line(1))
+        self.assertIn("005", rows[2])
+
+    def test_the_header_and_rule_stay_at_the_bottom(self):
+        view = self.table_view()
+        view.scroll_end()
+
+        rows = self.texts(view)
+
+        self.assertEqual(rows[0], view.active.line(0))
+        self.assertEqual(rows[1], view.active.line(1))
+        self.assertIn("016", rows[2])
+        self.assertIn("019", rows[-1])
+
+    def test_a_page_scroll_moves_by_the_data_height(self):
+        view = self.table_view()
+        view.scroll_home()
+
+        view.scroll_page(1)
+
+        self.assertIn("004", self.texts(view)[2])
+
+    def test_the_header_moves_sideways_with_the_rows(self):
+        view = OutputView()
+        view.append_lines([WIDE_JSON])
+        view.toggle_table()
+        view.rows(5, 20)
+
+        view.scroll_side(8)
+
+        rows = [row_text(row) for row in view.rows(5, 20)]
+        self.assertEqual(rows[0], view.active.line(0)[8:28])
+        self.assertEqual(rows[1], view.active.line(1)[8:28])
+        self.assertEqual(rows[2], view.active.line(2)[8:28])
+
+    def test_the_header_stays_when_hide_leaves_it_out(self):
+        view = self.table_view()
+        view.toggle_hide()
+
+        view.apply_search("row 1")
+
+        rows = self.texts(view)
+        self.assertEqual(rows[0], view.active.line(0))
+        self.assertEqual(rows[1], view.active.line(1))
+        self.assertIn("row 1", rows[2])
+
+    def test_the_header_row_is_bold_and_the_rows_are_not(self):
+        view = self.table_view()
+        view.scroll_home()
+
+        rows = view.rows(self.HEIGHT, self.WIDTH)
+
+        self.assertTrue(all("class:table.header" in style for style, _text in rows[0]))
+        self.assertTrue(
+            all("class:table.header" not in style for style, _text in rows[1])
+        )
+        self.assertTrue(
+            all("class:table.header" not in style for style, _text in rows[2])
+        )
+
+    def test_next_match_reveals_a_data_row_in_the_table(self):
+        view = self.table_view()
+        view.apply_search("row 19")
+        view.rows(self.HEIGHT, self.WIDTH)
+
+        view.next_match()
+
+        self.assertIsNotNone(view.active.current())
+        self.assertIn("019", self.texts(view)[-1])
+
+    def test_a_match_in_the_locked_header_does_not_scroll(self):
+        view = self.table_view()
+        view.apply_search("Name")
+        view.rows(self.HEIGHT, self.WIDTH)
+        view.scroll(3)
+
+        view.next_match()
+
+        self.assertEqual(view.active.current().line_index, 0)
+        self.assertEqual(view.top, 3)

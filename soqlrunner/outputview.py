@@ -14,6 +14,10 @@ from prompt_toolkit.formatted_text import StyleAndTextTuples
 from .jsontable import table_lines
 from .output import Match, OutputBuffer
 
+# In the table the first two lines, the column names and the rule under them,
+# are drawn at the top of the pane and never scroll.
+FROZEN_ROWS = 2
+
 
 def _line_fragments(
     text: str, matches: list[Match], current: Match | None
@@ -126,17 +130,30 @@ class OutputView:
         most = max(0, self.active.widest_line() - max(1, self.width))
         self.left = min(max(self.left + columns, 0), most)
 
+    def _scroll_rows(self) -> list[tuple[int, str]]:
+        """The rows that scroll; in the table the locked header sits above them."""
+        visible = self.active.visible_rows()
+        if self.table:
+            return [row for row in visible if row[0] >= FROZEN_ROWS]
+        return visible
+
+    def _room(self) -> int:
+        """How many scrolling rows the pane holds."""
+        return max(1, self.height - (FROZEN_ROWS if self.table else 0))
+
     def rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
         """The rows to draw for a pane of this size.
 
         The height is only known here, so the pane's own height is recorded
-        for the scrolling methods, and following the tail is applied here.
+        for the scrolling methods, and following the tail is applied here. In
+        the table the locked header is drawn first and the data rows follow.
         """
         self.height = height
         self.width = width
         active = self.active
-        visible = active.visible_rows()
-        most = max(0, len(visible) - height)
+        scrolling = self._scroll_rows()
+        room = self._room()
+        most = max(0, len(scrolling) - room)
         if self.follow:
             self.top = most
         self.top = min(max(self.top, 0), most)
@@ -144,9 +161,21 @@ class OutputView:
             self.left = min(self.left, max(0, active.widest_line() - max(1, width)))
         by_line = active.matches_by_line()
         current = active.current()
-        rows = []
-        for row in range(self.top, min(self.top + height, len(visible))):
-            line_index, text = visible[row]
+        rows: list[StyleAndTextTuples] = []
+        if self.table:
+            for index in range(min(FROZEN_ROWS, active.line_count())):
+                fragments = _line_fragments(
+                    active.line(index), by_line.get(index, []), current
+                )
+                fragments = _slice_fragments(fragments, self.left, width)
+                if index == 0:
+                    fragments = [
+                        (f"{style} class:table.header".strip(), text)
+                        for style, text in fragments
+                    ]
+                rows.append(fragments)
+        for row in range(self.top, min(self.top + room, len(scrolling))):
+            line_index, text = scrolling[row]
             fragments = _line_fragments(text, by_line.get(line_index, []), current)
             if self.table:
                 fragments = _slice_fragments(fragments, self.left, width)
@@ -179,21 +208,21 @@ class OutputView:
         self.apply_search(self.needle)
 
     def next_match(self) -> None:
-        self.buffer.next_match()
+        self.active.next_match()
         self._reveal_current()
 
     def previous_match(self) -> None:
-        self.buffer.previous_match()
+        self.active.previous_match()
         self._reveal_current()
 
     def scroll(self, lines: int) -> None:
         """Scroll by a number of lines. At the bottom the pane follows again."""
-        most = max(0, len(self.active.visible_rows()) - max(1, self.height))
+        most = max(0, len(self._scroll_rows()) - self._room())
         self.top = min(max(self.top + lines, 0), most)
         self.follow = self.top >= most
 
     def scroll_page(self, direction: int) -> None:
-        self.scroll(direction * max(1, self.height))
+        self.scroll(direction * self._room())
 
     def scroll_home(self) -> None:
         """Go to the first row and stop following the tail."""
@@ -203,7 +232,7 @@ class OutputView:
     def scroll_end(self) -> None:
         """Go to the last page and follow the tail again."""
         self.follow = True
-        self.top = max(0, len(self.active.visible_rows()) - max(1, self.height))
+        self.top = max(0, len(self._scroll_rows()) - self._room())
 
     def save_to_file(self, folder: Path) -> None:
         """Write every captured line into folder and say what happened."""
@@ -227,15 +256,27 @@ class OutputView:
         self.message = f"saved {path}"
 
     def _reveal_current(self) -> None:
-        current = self.active.current()
+        active = self.active
+        current = active.current()
         if current is None:
             return
-        row = self.active.visible_row(current.line_index)
+        if self.table and current.line_index < FROZEN_ROWS:
+            # The locked header is always on screen, so nothing has to move.
+            return
+        row = active.visible_row(current.line_index)
         if row is None:
             return
+        if self.table:
+            # The visible row counts the locked lines that are still visible;
+            # the data rows start after them.
+            row -= sum(
+                1
+                for index in range(FROZEN_ROWS)
+                if active.visible_row(index) is not None
+            )
         self.follow = False
-        height = max(1, self.height)
+        room = self._room()
         if row < self.top:
             self.top = row
-        elif row >= self.top + height:
-            self.top = row - height + 1
+        elif row >= self.top + room:
+            self.top = row - room + 1

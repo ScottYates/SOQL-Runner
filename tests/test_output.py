@@ -163,6 +163,13 @@ class OutputBufferTest(unittest.TestCase):
         self.assertEqual([m.line_index for m in buffer.matches()], [1])
         self.assertEqual(buffer.visible_lines(), ["alpha", "beta"])
 
+    def test_one_line_can_be_read_on_its_own(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["alpha", "beta"])
+
+        self.assertEqual(buffer.line(1), "beta")
+        self.assertEqual(buffer.line_count(), 2)
+
 
 class SearchReuseTest(unittest.TestCase):
     """The shortcuts the search takes must never lose a match."""

@@ -60,6 +60,7 @@ STYLE = Style.from_dict(
         "match.login": "ansicyan bold",
         "match.history": "ansimagenta bold",
         "row.selected": "reverse",
+        "table.header": "bold",
     }
 )
 
