@@ -4,6 +4,11 @@ Date: 2026-12-16
 Status: approved by Scott, written spec reviewed
 Project root: `C:/Users/Scott/.minimax/agents/coder/workspace/soql-runner/`
 
+Superseded in part: the boxed areas, the per-area colours and the empty history
+behaviour are described in `2026-12-16-soql-runner-tui-polish-design.md`, which
+replaces the screen layout in section 7.1, the history box wording and the
+Esc-from-editor row of the key table in section 7.2.
+
 ## 1. Purpose
 
 Replace the tkinter front end of SOQL Runner with a text user interface built on prompt_toolkit, keeping the core unchanged.
