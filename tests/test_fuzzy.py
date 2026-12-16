@@ -28,7 +28,7 @@ class FuzzyMatchTest(unittest.TestCase):
 
         self.assertIsNotNone(match)
         # The space is dropped, so "acc" takes both c's from "Account".
-        self.assertEqual(match.positions, (0, 1, 2, 12, 22, 23))
+        self.assertEqual(match.positions, (0, 1, 2, 21, 22, 23))
 
     def test_an_empty_needle_matches_everything(self):
         match = fuzzy.fuzzy_match("", "anything")
@@ -39,6 +39,77 @@ class FuzzyMatchTest(unittest.TestCase):
         match = fuzzy.fuzzy_match("   ", "anything")
 
         self.assertEqual(match.positions, ())
+
+    def test_the_best_alignment_is_kept(self):
+        match = fuzzy.fuzzy_match("ab", "xa-ab")
+
+        self.assertIsNotNone(match)
+        self.assertEqual(match.positions, (3, 4))
+
+    def test_a_tie_keeps_the_earliest_alignment(self):
+        # "b-b abc" holds "bc" at (0, 6) and at (2, 6). Both score 23, so the
+        # earlier one wins.
+        match = fuzzy.fuzzy_match("bc", "b-b abc")
+
+        self.assertIsNotNone(match)
+        self.assertEqual(match.positions, (0, 6))
+
+    def test_a_character_whose_lower_case_is_longer_keeps_its_position(self):
+        # The lower case of the first character is two characters long, so
+        # lowercasing the whole text would move every position along.
+        match = fuzzy.fuzzy_match("b", "\u0130abc")
+
+        self.assertIsNotNone(match)
+        self.assertEqual(match.positions, (2,))
+
+    def test_the_needle_can_hold_a_character_whose_lower_case_is_longer(self):
+        match = fuzzy.fuzzy_match("\u0130", "\u0130abc")
+
+        self.assertIsNotNone(match)
+        self.assertEqual(match.positions, (0,))
+
+
+class PositionsContractTest(unittest.TestCase):
+    """The positions always point at the characters that matched."""
+
+    CASES = (
+        ("adu", "ABC-DEV-UAT"),
+        ("sel acc", "SELECT Id, Name FROM Account"),
+        ("ab", "xa-ab"),
+        ("dev", "xx-dev"),
+        ("b", "xbx"),
+        ("", "anything"),
+    )
+
+    def _match(self, needle, text):
+        match = fuzzy.fuzzy_match(needle, text)
+        self.assertIsNotNone(match)
+        return match
+
+    def test_one_position_for_every_needle_character(self):
+        for needle, text in self.CASES:
+            with self.subTest(needle=needle, text=text):
+                match = self._match(needle, text)
+                wanted = needle.replace(" ", "")
+
+                self.assertEqual(len(match.positions), len(wanted))
+
+    def test_the_positions_are_in_order(self):
+        for needle, text in self.CASES:
+            with self.subTest(needle=needle, text=text):
+                match = self._match(needle, text)
+
+                self.assertEqual(list(match.positions), sorted(match.positions))
+                self.assertEqual(len(set(match.positions)), len(match.positions))
+
+    def test_every_position_points_at_the_matching_character(self):
+        for needle, text in self.CASES:
+            with self.subTest(needle=needle, text=text):
+                match = self._match(needle, text)
+                wanted = needle.replace(" ", "")
+
+                for char, index in zip(wanted, match.positions):
+                    self.assertEqual(text[index].lower(), char.lower())
 
 
 class FuzzyFilterTest(unittest.TestCase):
@@ -76,3 +147,8 @@ class FuzzyFilterTest(unittest.TestCase):
         result = fuzzy.fuzzy_filter("b", ["cb", "ab"])
 
         self.assertEqual([match.text for match in result], ["cb", "ab"])
+
+    def test_a_word_start_alignment_beats_an_earlier_mid_word_one(self):
+        result = fuzzy.fuzzy_filter("ab", ["xab", "xa-ab"])
+
+        self.assertEqual([match.text for match in result], ["xa-ab", "xab"])

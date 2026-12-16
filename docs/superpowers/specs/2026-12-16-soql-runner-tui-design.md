@@ -105,7 +105,7 @@ Rules:
 
 1. The needle is lowercased and its spaces are removed. `sel acc` therefore matches `SELECT Id, Name FROM Account`.
 2. A match requires every needle character to appear in the text, in order, ignoring case. Gaps are allowed, so `adu` matches `ABC-DEV-UAT`.
-3. The alignment is found greedily from the left: each needle character takes its earliest free occurrence. `positions` are indices into the original text, so the highlight lines up even when lowercasing would change lengths.
+3. Every alignment of the needle inside the text is scored and the best one is kept, so a match that starts a word beats the same characters found earlier inside a word. When two alignments score the same, the one whose positions come first in the text wins. `positions` are indices into the original text, so the highlight lines up even when lowercasing would change lengths.
 4. Score, higher is better:
 
 | Term | Value |
