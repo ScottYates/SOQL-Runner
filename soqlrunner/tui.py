@@ -23,6 +23,7 @@ from prompt_toolkit.styles import Style
 from prompt_toolkit.widgets import TextArea
 
 from .console_input import create_key_input
+from .desktop import open_folder
 from .fuzzy import FuzzyMatch, fuzzy_filter
 from .history import History
 from .outputview import OutputView
@@ -621,3 +622,56 @@ class Tui:
             self._output_view.scroll_page(1)
 
         return bindings
+
+
+def ask_config_action(path: Path, message: str, input=None, output=None) -> str:
+    """Show a configuration problem and return "retry" or "exit"."""
+    state = {"choice": "exit", "note": ""}
+
+    def text() -> StyleAndTextTuples:
+        parts: StyleAndTextTuples = [
+            ("", " SOQL Runner - configuration problem\n\n"),
+            ("", f" {path}\n\n {message}\n\n"),
+        ]
+        if state["note"]:
+            parts.append(("class:reverse", f" {state['note']}\n\n"))
+        parts.append(("", " R retry   O open config folder   any other key exit"))
+        return parts
+
+    bindings = KeyBindings()
+
+    # prompt_toolkit puts the binding with the fewest "any" parts last and
+    # calls that one, so the specific keys below win over this catch-all.
+    @bindings.add("<any>")
+    def _anything(event):
+        state["choice"] = "exit"
+        event.app.exit()
+
+    @bindings.add("r")
+    @bindings.add("R")
+    def _retry(event):
+        state["choice"] = "retry"
+        event.app.exit()
+
+    @bindings.add("o")
+    @bindings.add("O")
+    def _open(event):
+        try:
+            open_folder(Path(path).parent)
+        except OSError as exc:
+            state["note"] = f"the folder could not be opened: {exc}"
+            return
+        state["choice"] = "retry"
+        event.app.exit()
+
+    app = Application(
+        layout=Layout(Window(FormattedTextControl(text))),
+        key_bindings=bindings,
+        style=STYLE,
+        full_screen=True,
+        mouse_support=False,
+        input=input if input is not None else create_key_input(),
+        output=output,
+    )
+    app.run()
+    return state["choice"]

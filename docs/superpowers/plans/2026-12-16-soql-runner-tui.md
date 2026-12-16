@@ -3026,7 +3026,8 @@ def ask_config_action(path: Path, message: str, input=None, output=None) -> str:
 
     bindings = KeyBindings()
 
-    # Registered first so the keys below, which are registered later, win.
+    # prompt_toolkit puts the binding with the fewest "any" parts last and
+    # calls that one, so the specific keys below win over this catch-all.
     @bindings.add("<any>")
     def _anything(event):
         state["choice"] = "exit"
@@ -3066,7 +3067,7 @@ def ask_config_action(path: Path, message: str, input=None, output=None) -> str:
 
 Run: `python -m unittest tests.test_tui -v`
 
-Expected: PASS.
+Expected: PASS, 31 tests.
 
 - [ ] **Step 6: Run the whole suite**
 

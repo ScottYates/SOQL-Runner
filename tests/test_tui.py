@@ -11,6 +11,7 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from prompt_toolkit.input.defaults import create_pipe_input
 from prompt_toolkit.output.base import DummyOutput
@@ -18,7 +19,7 @@ from prompt_toolkit.output.base import DummyOutput
 from soqlrunner.history import History
 from soqlrunner.runner import RunResult
 from soqlrunner.settings import ScriptEntry, Settings
-from soqlrunner.tui import Tui
+from soqlrunner.tui import Tui, ask_config_action
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 TMP_ROOT = PROJECT_ROOT / "tests" / ".tmp"
@@ -428,3 +429,38 @@ class OutputViewKeysTest(TuiTestCase):
         self.assertEqual(tui.view, "main")
         self.assertEqual(self.runners[0].stop_calls, 1)
         self.assertTrue(tui.app.layout.has_focus(tui.editor))
+
+
+class ConfigErrorScreenTest(unittest.TestCase):
+    def ask(self, keys, path):
+        with create_pipe_input() as pipe_input:
+            pipe_input.send_text(keys)
+            return ask_config_action(
+                path, "file not found", input=pipe_input, output=DummyOutput()
+            )
+
+    def test_r_returns_retry(self):
+        self.assertEqual(self.ask("r", Path("C:/work/soql-runner.ini")), "retry")
+
+    def test_a_capital_r_returns_retry(self):
+        self.assertEqual(self.ask("R", Path("C:/work/soql-runner.ini")), "retry")
+
+    def test_any_other_key_exits(self):
+        self.assertEqual(self.ask("x", Path("C:/work/soql-runner.ini")), "exit")
+
+    def test_o_opens_the_folder_and_retries(self):
+        TMP_ROOT.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=TMP_ROOT) as folder:
+            path = Path(folder) / "soql-runner.ini"
+            with mock.patch("soqlrunner.tui.open_folder") as open_folder:
+                choice = self.ask("o", path)
+
+        self.assertEqual(choice, "retry")
+        open_folder.assert_called_once_with(Path(folder))
+
+    def test_o_stays_on_the_screen_when_the_folder_is_missing(self):
+        missing = TMP_ROOT / "no-such-folder" / "soql-runner.ini"
+
+        # The screen stays up after O, so the key that follows is the one
+        # that ends it.
+        self.assertEqual(self.ask("ox", missing), "exit")
