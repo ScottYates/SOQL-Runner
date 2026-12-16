@@ -217,3 +217,54 @@ class TableViewTest(unittest.TestCase):
         saved = list(self.tmp.glob("soql-output-*.txt"))
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved[0].read_text(encoding="utf-8"), JSON_RECORDS + "\n")
+
+
+WIDE_JSON = (
+    '[{"Id": "0063k00000vxnbmBAD",'
+    ' "Name": "ISI - 12/31/2003 - TESTING Center, Inc."}]'
+)
+
+
+class TableSideScrollTest(unittest.TestCase):
+    def wide_view(self, width=20):
+        view = OutputView()
+        view.append_lines([WIDE_JSON])
+        view.toggle_table()
+        view.rows(5, width)
+        return view
+
+    def test_the_table_scrolls_sideways(self):
+        view = self.wide_view()
+
+        view.scroll_side(8)
+
+        self.assertEqual(view.left, 8)
+        self.assertEqual(
+            row_text(view.rows(5, 20)[0]), view.active.lines()[0][8:28]
+        )
+
+    def test_side_scrolling_stops_at_both_edges(self):
+        view = self.wide_view()
+
+        view.scroll_side(-100)
+        self.assertEqual(view.left, 0)
+
+        view.scroll_side(1000)
+        self.assertEqual(view.left, view.active.widest_line() - 20)
+
+    def test_side_scrolling_does_nothing_in_text_mode(self):
+        view = OutputView()
+        view.append_lines([WIDE_JSON])
+        view.rows(5, 20)
+
+        view.scroll_side(8)
+
+        self.assertEqual(view.left, 0)
+
+    def test_leaving_the_table_puts_the_side_scroll_back(self):
+        view = self.wide_view()
+        view.scroll_side(8)
+
+        view.toggle_table()
+
+        self.assertEqual(view.left, 0)

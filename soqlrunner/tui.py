@@ -39,6 +39,8 @@ HISTORY_ROWS = 10
 KEY_TIMEOUT = 0.05
 POLL_SECONDS = 0.05
 STOP_WAIT_SECONDS = 5
+# How far the table moves sideways on one arrow key press.
+SIDE_STEP = 8
 
 STYLE = Style.from_dict(
     {
@@ -380,6 +382,8 @@ class Tui:
             f"[{'x' if view.table else ' '}] table",
         ]
         parts = "   ".join(flags) + f"   {view.active.match_count()} matches"
+        if view.table:
+            parts += "   left/right scroll sideways"
         note = view.error or view.message
         if note:
             parts += f"   {note}"
@@ -750,6 +754,16 @@ class Tui:
         @bindings.add("f6", filter=output)
         def _table(event):
             self._output_view.toggle_table()
+
+        # While the table is on the arrows move the table, so they no longer
+        # move the cursor in the Find line.
+        @bindings.add("left", filter=output & Condition(lambda: self._output_view.table))
+        def _table_left(event):
+            self._output_view.scroll_side(-SIDE_STEP)
+
+        @bindings.add("right", filter=output & Condition(lambda: self._output_view.table))
+        def _table_right(event):
+            self._output_view.scroll_side(SIDE_STEP)
 
         @bindings.add("c-s", filter=output)
         def _save(event):

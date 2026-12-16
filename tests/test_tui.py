@@ -32,6 +32,8 @@ CTRL_ENTER = "\x1b\n"
 ESCAPE = "\x1b"
 UP = "\x1b[A"
 DOWN = "\x1b[B"
+LEFT = "\x1b[D"
+RIGHT = "\x1b[C"
 F2 = "\x1bOQ"
 F4 = "\x1bOS"
 F5 = "\x1b[15~"
@@ -449,6 +451,23 @@ class OutputViewKeysTest(TuiTestCase):
 
         self.assertTrue(tui.output_view.table)
         self.assertIn("Name", tui.output_view.active.lines()[0])
+
+    async def test_the_arrows_scroll_the_table_sideways(self):
+        wide = '[{"Id": "0063k00000vxnbmBAD", "Name": "%s"}]' % ("x" * 100)
+
+        tui = await self.run_and_then(
+            [F6, RIGHT, RIGHT],
+            runner_factory=self.factory(lambda: FakeRunner(lines=[wide])),
+        )
+
+        self.assertTrue(tui.output_view.table)
+        self.assertEqual(tui.output_view.left, 16)
+
+    async def test_the_arrows_do_not_scroll_the_text_view(self):
+        tui = await self.run_and_then([RIGHT, RIGHT])
+
+        self.assertFalse(tui.output_view.table)
+        self.assertEqual(tui.output_view.left, 0)
 
 
 class ConfigErrorScreenTest(unittest.TestCase):

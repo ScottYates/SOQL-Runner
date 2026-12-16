@@ -38,6 +38,30 @@ def _line_fragments(
     return fragments
 
 
+def _slice_fragments(
+    fragments: StyleAndTextTuples, left: int, width: int
+) -> StyleAndTextTuples:
+    """The part of a styled row between left and left + width."""
+    if left <= 0 and sum(len(text) for _style, text in fragments) <= width:
+        return fragments
+    out: StyleAndTextTuples = []
+    position = 0
+    room = width
+    for style, text in fragments:
+        if room <= 0:
+            break
+        skip = left - position
+        position += len(text)
+        if skip >= len(text):
+            continue
+        piece = text[max(skip, 0) :]
+        if len(piece) > room:
+            piece = piece[:room]
+        out.append((style, piece))
+        room -= len(piece)
+    return out
+
+
 class OutputView:
     """The state of the full-screen output view."""
 
@@ -50,8 +74,10 @@ class OutputView:
         self.use_regex = False
         self.hide_non_matching = False
         self.top = 0
+        self.left = 0
         self.follow = True
         self.height = 1
+        self.width = 1
         self.error = ""
         self.message = ""
 
@@ -72,6 +98,7 @@ class OutputView:
         if self.table:
             self.table = False
             self.table_buffer = None
+            self.left = 0
             self.apply_search(self.needle)
             return
         if not self._rebuild_table():
@@ -80,6 +107,7 @@ class OutputView:
     def _rebuild_table(self) -> bool:
         """Rebuild the table from the captured text; False when there is none."""
         lines = table_lines("\n".join(self.buffer.lines()))
+        self.left = 0
         if lines is None:
             self.table = False
             self.table_buffer = None
@@ -91,6 +119,13 @@ class OutputView:
         self.apply_search(self.needle)
         return True
 
+    def scroll_side(self, columns: int) -> None:
+        """Move the table sideways; the text view does not scroll sideways."""
+        if not self.table:
+            return
+        most = max(0, self.active.widest_line() - max(1, self.width))
+        self.left = min(max(self.left + columns, 0), most)
+
     def rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
         """The rows to draw for a pane of this size.
 
@@ -98,18 +133,24 @@ class OutputView:
         for the scrolling methods, and following the tail is applied here.
         """
         self.height = height
+        self.width = width
         active = self.active
         visible = active.visible_rows()
         most = max(0, len(visible) - height)
         if self.follow:
             self.top = most
         self.top = min(max(self.top, 0), most)
+        if self.table:
+            self.left = min(self.left, max(0, active.widest_line() - max(1, width)))
         by_line = active.matches_by_line()
         current = active.current()
         rows = []
         for row in range(self.top, min(self.top + height, len(visible))):
             line_index, text = visible[row]
-            rows.append(_line_fragments(text, by_line.get(line_index, []), current))
+            fragments = _line_fragments(text, by_line.get(line_index, []), current)
+            if self.table:
+                fragments = _slice_fragments(fragments, self.left, width)
+            rows.append(fragments)
         return rows
 
     def apply_search(self, needle: str) -> None:

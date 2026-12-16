@@ -78,11 +78,13 @@ class OutputBuffer:
         self._scanned = 0
         self._rows: list[tuple[int, str]] | None = None
         self._by_line: dict[int, list[Match]] | None = None
+        self._widest: int | None = None
 
     def append_lines(self, lines: list[str]) -> None:
         """Add the lines produced since the last call."""
         first_new = len(self._lines)
         self._lines.extend(lines)
+        self._widest = None
         if self._pattern is not None:
             # Only the new lines can hold new matches, so the rest is left alone.
             found = _scan(
@@ -99,6 +101,12 @@ class OutputBuffer:
     def lines(self) -> list[str]:
         """Everything captured so far, whatever the filter."""
         return list(self._lines)
+
+    def widest_line(self) -> int:
+        """The length of the longest captured line, kept until lines are added."""
+        if self._widest is None:
+            self._widest = max((len(line) for line in self._lines), default=0)
+        return self._widest
 
     def set_filter(
         self,
