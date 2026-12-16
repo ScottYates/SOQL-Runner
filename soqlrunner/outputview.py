@@ -1,0 +1,150 @@
+"""The output view: what the pane shows, where it is scrolled to, and the search.
+
+This holds the state a person would call "where I am in the output". It knows
+nothing about keys or widgets; tui.py wires those to the methods here.
+"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from prompt_toolkit.formatted_text import StyleAndTextTuples
+
+from .output import Match, OutputBuffer
+
+
+def _line_fragments(
+    text: str, matches: list[Match], current: Match | None
+) -> StyleAndTextTuples:
+    """One output line, with its matches marked and the current one reversed."""
+    spans = []
+    for match in matches:
+        style = "class:reverse" if match == current else "class:match"
+        spans.append((match.start, match.end, style))
+    spans.sort()
+    fragments: StyleAndTextTuples = []
+    position = 0
+    for start, end, style in spans:
+        if start < position:
+            continue
+        if start > position:
+            fragments.append(("", text[position:start]))
+        fragments.append((style, text[start:end]))
+        position = end
+    if position < len(text):
+        fragments.append(("", text[position:]))
+    return fragments
+
+
+class OutputView:
+    """The state of the full-screen output view."""
+
+    def __init__(self, buffer: OutputBuffer | None = None) -> None:
+        self.buffer = buffer if buffer is not None else OutputBuffer()
+        self.needle = ""
+        self.match_case = False
+        self.use_regex = False
+        self.hide_non_matching = False
+        self.top = 0
+        self.follow = True
+        self.height = 1
+        self.error = ""
+        self.message = ""
+
+    def append_lines(self, lines: list[str]) -> None:
+        self.buffer.append_lines(lines)
+
+    def rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
+        """The rows to draw for a pane of this size.
+
+        The height is only known here, so the pane's own height is recorded
+        for the scrolling methods, and following the tail is applied here.
+        """
+        self.height = height
+        visible = self.buffer.visible_rows()
+        most = max(0, len(visible) - height)
+        if self.follow:
+            self.top = most
+        self.top = min(max(self.top, 0), most)
+        by_line: dict[int, list[Match]] = {}
+        for match in self.buffer.matches():
+            by_line.setdefault(match.line_index, []).append(match)
+        current = self.buffer.current()
+        rows = []
+        for row in range(self.top, min(self.top + height, len(visible))):
+            line_index, text = visible[row]
+            rows.append(_line_fragments(text, by_line.get(line_index, []), current))
+        return rows
+
+    def apply_search(self, needle: str) -> None:
+        """Run the search for this needle with the current flags."""
+        self.needle = needle
+        error = self.buffer.set_filter(
+            needle, self.match_case, self.use_regex, self.hide_non_matching
+        )
+        self.error = error or ""
+        self.message = ""
+        self.top = 0
+        # An empty search shows the tail again; a search holds the pane at the
+        # first match.
+        self.follow = not needle
+
+    def toggle_match_case(self) -> None:
+        self.match_case = not self.match_case
+        self.apply_search(self.needle)
+
+    def toggle_regex(self) -> None:
+        self.use_regex = not self.use_regex
+        self.apply_search(self.needle)
+
+    def toggle_hide(self) -> None:
+        self.hide_non_matching = not self.hide_non_matching
+        self.apply_search(self.needle)
+
+    def next_match(self) -> None:
+        self.buffer.next_match()
+        self._reveal_current()
+
+    def previous_match(self) -> None:
+        self.buffer.previous_match()
+        self._reveal_current()
+
+    def scroll(self, lines: int) -> None:
+        """Scroll by a number of lines. At the bottom the pane follows again."""
+        most = max(0, len(self.buffer.visible_rows()) - max(1, self.height))
+        self.top = min(max(self.top + lines, 0), most)
+        self.follow = self.top >= most
+
+    def scroll_page(self, direction: int) -> None:
+        self.scroll(direction * max(1, self.height))
+
+    def save_to_file(self, folder: Path) -> None:
+        """Write every captured line into folder and say what happened."""
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        path = Path(folder) / f"soql-output-{stamp}.txt"
+        counter = 1
+        while path.exists():
+            path = Path(folder) / f"soql-output-{stamp}-{counter}.txt"
+            counter += 1
+        try:
+            with path.open("w", encoding="utf-8", newline="\n") as handle:
+                handle.write("\n".join(self.buffer.lines()) + "\n")
+        except OSError as exc:
+            self.message = f"could not save: {exc}"
+            return
+        self.message = f"saved {path}"
+
+    def _reveal_current(self) -> None:
+        current = self.buffer.current()
+        if current is None:
+            return
+        row = self.buffer.visible_row(current.line_index)
+        if row is None:
+            return
+        self.follow = False
+        height = max(1, self.height)
+        if row < self.top:
+            self.top = row
+        elif row >= self.top + height:
+            self.top = row - height + 1
