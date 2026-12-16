@@ -8,3 +8,4 @@ tests/.tmp/
 config/soql-runner.ini
 config/soql-output*.*
 config/query-history.ini
+soql-output-*.txt

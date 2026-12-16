@@ -9,7 +9,7 @@ from soqlrunner.runner import ScriptRunner
 from soqlrunner.scriptdef import build_argv
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-CONFIG_PATH = PROJECT_ROOT / "config" / "soql-runner.ini"
+CONFIG_PATH = PROJECT_ROOT / "config" / "soql-runner-example.ini"
 
 
 class EndToEndTest(unittest.TestCase):
