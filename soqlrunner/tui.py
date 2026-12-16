@@ -378,7 +378,7 @@ class Tui:
             f"[{'x' if view.use_regex else ' '}] regex",
             f"[{'x' if view.hide_non_matching else ' '}] hide",
         ]
-        parts = "   ".join(flags) + f"   {len(view.buffer.matches())} matches"
+        parts = "   ".join(flags) + f"   {view.active.match_count()} matches"
         note = view.error or view.message
         if note:
             parts += f"   {note}"

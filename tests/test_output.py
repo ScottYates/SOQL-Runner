@@ -162,3 +162,83 @@ class OutputBufferTest(unittest.TestCase):
         self.assertIsNotNone(error)
         self.assertEqual([m.line_index for m in buffer.matches()], [1])
         self.assertEqual(buffer.visible_lines(), ["alpha", "beta"])
+
+
+class SearchReuseTest(unittest.TestCase):
+    """The shortcuts the search takes must never lose a match."""
+
+    def test_a_growing_needle_finds_the_same_matches_as_a_full_scan(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["alpha beta", "BETA gamma", "delta", "beta"])
+
+        for needle in ("b", "be", "bet", "beta"):
+            buffer.set_filter(needle, False, False, False)
+            self.assertEqual(
+                buffer.matches(),
+                output.find_matches(buffer.lines(), needle),
+                needle,
+            )
+
+    def test_appending_after_a_search_finds_the_new_matches(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["alpha", "beta"])
+        buffer.set_filter("beta", False, False, False)
+
+        buffer.append_lines(["beta again", "gamma"])
+
+        self.assertEqual([match.line_index for match in buffer.matches()], [1, 2])
+
+    def test_a_growing_needle_after_an_append_still_finds_the_new_lines(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["alpha", "beta"])
+        buffer.set_filter("bet", False, False, False)
+
+        buffer.append_lines(["beta again"])
+        buffer.set_filter("beta", False, False, False)
+
+        self.assertEqual([match.line_index for match in buffer.matches()], [1, 2])
+
+    def test_a_needle_that_grows_past_the_candidates_still_matches_everywhere(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["xbeta", "betax"])
+        buffer.set_filter("beta", False, False, False)
+
+        buffer.set_filter("betax", False, False, False)
+
+        self.assertEqual([match.line_index for match in buffer.matches()], [1])
+
+    def test_a_shorter_needle_scans_everything_again(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["alpha", "beta"])
+        buffer.set_filter("beta", False, False, False)
+
+        buffer.set_filter("a", False, False, False)
+
+        # "alpha" holds two a's, so a full scan finds three matches.
+        self.assertEqual([match.line_index for match in buffer.matches()], [0, 0, 1])
+
+    def test_switching_to_regex_scans_everything_again(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["alpha", "beta"])
+        buffer.set_filter("a", False, False, False)
+
+        buffer.set_filter("a", False, True, False)
+
+        self.assertEqual([match.line_index for match in buffer.matches()], [0, 0, 1])
+
+    def test_switching_match_case_scans_everything_again(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["Alpha", "alpha"])
+        buffer.set_filter("alpha", False, False, False)
+
+        buffer.set_filter("alpha", True, False, False)
+
+        self.assertEqual([match.line_index for match in buffer.matches()], [1])
+
+    def test_matches_by_line_groups_the_matches(self):
+        buffer = output.OutputBuffer()
+        buffer.append_lines(["aa", "a"])
+        buffer.set_filter("a", False, False, False)
+
+        self.assertEqual(sorted(buffer.matches_by_line()), [0, 1])
+        self.assertEqual(buffer.match_count(), 3)

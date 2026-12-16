@@ -52,6 +52,11 @@ class OutputView:
         self.error = ""
         self.message = ""
 
+    @property
+    def active(self) -> OutputBuffer:
+        """The buffer the pane is showing."""
+        return self.buffer
+
     def append_lines(self, lines: list[str]) -> None:
         self.buffer.append_lines(lines)
 
@@ -62,15 +67,14 @@ class OutputView:
         for the scrolling methods, and following the tail is applied here.
         """
         self.height = height
-        visible = self.buffer.visible_rows()
+        active = self.active
+        visible = active.visible_rows()
         most = max(0, len(visible) - height)
         if self.follow:
             self.top = most
         self.top = min(max(self.top, 0), most)
-        by_line: dict[int, list[Match]] = {}
-        for match in self.buffer.matches():
-            by_line.setdefault(match.line_index, []).append(match)
-        current = self.buffer.current()
+        by_line = active.matches_by_line()
+        current = active.current()
         rows = []
         for row in range(self.top, min(self.top + height, len(visible))):
             line_index, text = visible[row]
@@ -80,7 +84,7 @@ class OutputView:
     def apply_search(self, needle: str) -> None:
         """Run the search for this needle with the current flags."""
         self.needle = needle
-        error = self.buffer.set_filter(
+        error = self.active.set_filter(
             needle, self.match_case, self.use_regex, self.hide_non_matching
         )
         self.error = error or ""
@@ -112,7 +116,7 @@ class OutputView:
 
     def scroll(self, lines: int) -> None:
         """Scroll by a number of lines. At the bottom the pane follows again."""
-        most = max(0, len(self.buffer.visible_rows()) - max(1, self.height))
+        most = max(0, len(self.active.visible_rows()) - max(1, self.height))
         self.top = min(max(self.top + lines, 0), most)
         self.follow = self.top >= most
 
@@ -141,10 +145,10 @@ class OutputView:
         self.message = f"saved {path}"
 
     def _reveal_current(self) -> None:
-        current = self.buffer.current()
+        current = self.active.current()
         if current is None:
             return
-        row = self.buffer.visible_row(current.line_index)
+        row = self.active.visible_row(current.line_index)
         if row is None:
             return
         self.follow = False
