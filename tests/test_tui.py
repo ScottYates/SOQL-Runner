@@ -1,0 +1,402 @@
+"""Tests for the text user interface, driven headless.
+
+A real prompt_toolkit Application runs against a pipe input and a dummy output,
+so no terminal is touched and no window appears. Keys are sent in stages with
+a pause between them, which gives the application and its background tasks time
+to act.
+"""
+
+import asyncio
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from prompt_toolkit.input.defaults import create_pipe_input
+from prompt_toolkit.output.base import DummyOutput
+
+from soqlrunner.history import History
+from soqlrunner.runner import RunResult
+from soqlrunner.settings import ScriptEntry, Settings
+from soqlrunner.tui import Tui
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+TMP_ROOT = PROJECT_ROOT / "tests" / ".tmp"
+PAUSE = 0.2
+
+ENTER = "\r"
+CTRL_ENTER = "\x1b\n"
+ESCAPE = "\x1b"
+UP = "\x1b[A"
+DOWN = "\x1b[B"
+F2 = "\x1bOQ"
+F4 = "\x1bOS"
+F5 = "\x1b[15~"
+CTRL_Q = "\x11"
+CTRL_S = "\x13"
+
+_EOF = object()
+
+
+class FakeRunner:
+    """A ScriptRunner stand-in that hands its lines over in one go."""
+
+    def __init__(self, lines=("one", "two"), exit_code=0, blocking=False):
+        self.lines = list(lines)
+        self.exit_code = exit_code
+        self.blocking = blocking
+        self.calls = []
+        self.stop_calls = 0
+        self.is_running = False
+        self.finished = False
+        self.result = None
+        self._pending = None
+        self._stopped = False
+
+    def start(self, argv, cwd):
+        self.calls.append((list(argv), Path(cwd)))
+        self.is_running = True
+        self._pending = list(self.lines) + [_EOF]
+
+    def read_lines(self):
+        if self._pending is None or (self.blocking and not self._stopped):
+            return []
+        out = []
+        while self._pending:
+            item = self._pending.pop(0)
+            if item is _EOF:
+                self.finished = True
+                self.is_running = False
+                self.result = RunResult(
+                    exit_code=self.exit_code,
+                    duration_seconds=0.1,
+                    command=tuple(self.calls[-1][0]),
+                )
+                break
+            out.append(item)
+        return out
+
+    def stop(self):
+        self.stop_calls += 1
+        self._stopped = True
+        self.is_running = False
+
+
+class HangingRunner(FakeRunner):
+    """A child that never ends, even when it is stopped.
+
+    `blocking=True` keeps `read_lines()` empty until the fake is stopped, and
+    the `stop()` below deliberately does not stop it, so the run stays open
+    for the whole test.
+    """
+
+    def __init__(self):
+        super().__init__(blocking=True)
+
+    def stop(self):
+        self.stop_calls += 1
+
+
+def make_settings(folder, logins=("ABC-DEV-UAT", "ABC-DEV-PROD", "DEF-PROD-UAT")):
+    script_path = folder / "export.py"
+    script_path.write_text("print('hello')\n", encoding="utf-8")
+    script = ScriptEntry(
+        name="export",
+        path="export.py",
+        params='--login {login} --soql "{soql}"',
+        description="Example script",
+        python=None,
+        resolved_path=script_path,
+    )
+    return Settings(
+        config_path=folder / "soql-runner.ini",
+        history_path=folder / "query-history.ini",
+        logins=tuple(logins),
+        scripts=(script,),
+        history_limit=100,
+    )
+
+
+class TuiTestCase(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        TMP_ROOT.mkdir(parents=True, exist_ok=True)
+        self._scratch = TemporaryDirectory(dir=TMP_ROOT)
+        self.addCleanup(self._scratch.cleanup)
+        self.tmp = Path(self._scratch.name)
+        self.runners = []
+
+    def factory(self, runner_class=FakeRunner):
+        def make():
+            runner = runner_class()
+            self.runners.append(runner)
+            return runner
+
+        return make
+
+    def history_with(self, settings, login, *queries):
+        history = History(settings.history_path, settings.history_limit)
+        for query in queries:
+            history.add(login, query)
+        return history
+
+    async def drive(self, chunks, settings=None, history=None, runner_factory=None):
+        settings = settings if settings is not None else make_settings(self.tmp)
+        history = history if history is not None else History(
+            settings.history_path, settings.history_limit
+        )
+        factory = runner_factory if runner_factory is not None else self.factory()
+        with create_pipe_input() as pipe_input:
+            tui = Tui(
+                settings,
+                history,
+                runner_factory=factory,
+                input=pipe_input,
+                output=DummyOutput(),
+            )
+            task = asyncio.create_task(tui.app.run_async())
+            try:
+                for chunk in chunks:
+                    pipe_input.send_text(chunk)
+                    await asyncio.sleep(PAUSE)
+                await asyncio.sleep(PAUSE)
+            finally:
+                if tui.app.future is not None and not tui.app.future.done():
+                    tui.app.exit()
+                await task
+        return tui
+
+
+class MainScreenTest(TuiTestCase):
+    async def test_focus_starts_in_the_login_filter(self):
+        tui = await self.drive([])
+
+        self.assertTrue(tui.app.layout.has_focus(tui.login_filter))
+
+    async def test_typing_filters_the_login_list_and_ranks_the_best_first(self):
+        tui = await self.drive(["de"])
+
+        self.assertEqual(
+            [match.text for match in tui.login_matches],
+            ["DEF-PROD-UAT", "ABC-DEV-UAT", "ABC-DEV-PROD"],
+        )
+        self.assertEqual(tui.login_index, 0)
+
+    async def test_typing_something_that_matches_nothing_empties_the_list(self):
+        tui = await self.drive(["zzz"])
+
+        self.assertEqual(tui.login_matches, [])
+
+    async def test_up_and_down_move_the_highlight_and_stop_at_the_ends(self):
+        tui = await self.drive([DOWN, DOWN, DOWN, UP])
+
+        self.assertEqual(tui.login_index, 1)
+
+    async def test_up_at_the_top_stays_at_the_top(self):
+        tui = await self.drive([UP])
+
+        self.assertEqual(tui.login_index, 0)
+
+    async def test_enter_on_a_login_loads_its_queries_newest_first(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(
+            settings, "ABC-DEV-UAT", "SELECT Id FROM Account", "SELECT Name FROM Contact"
+        )
+
+        tui = await self.drive([ENTER], settings=settings, history=history)
+
+        self.assertEqual(tui.selected_login, "ABC-DEV-UAT")
+        self.assertEqual(
+            [match.text for match in tui.history_matches],
+            ["SELECT Name FROM Contact", "SELECT Id FROM Account"],
+        )
+        self.assertTrue(tui.app.layout.has_focus(tui.history_filter))
+
+    async def test_enter_with_no_match_says_so_and_stays(self):
+        tui = await self.drive(["zzz", ENTER])
+
+        self.assertEqual(tui.message, "no login matches")
+        self.assertTrue(tui.app.layout.has_focus(tui.login_filter))
+
+    async def test_enter_in_history_before_a_login_says_pick_one(self):
+        tui = await self.drive([])
+
+        # Nothing has focus in the history box yet, so drive the key through
+        # the same path the application uses once a login is chosen and then
+        # cleared: this checks the guard on the history box itself.
+        tui._select_history()
+
+        self.assertEqual(tui.message, "pick a login first")
+
+    async def test_enter_on_a_history_row_fills_the_editor(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive([ENTER, ENTER], settings=settings, history=history)
+
+        self.assertEqual(tui.editor.text, "SELECT Id")
+        self.assertTrue(tui.app.layout.has_focus(tui.editor))
+
+    async def test_enter_in_the_editor_adds_a_line(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive(
+            [ENTER, ENTER, "abc", ENTER, "def"], settings=settings, history=history
+        )
+
+        self.assertEqual(tui.editor.text, "SELECT Idabc\ndef")
+
+    async def test_esc_walks_focus_up_and_clears_the_top_filter(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive(
+            ["abc", ENTER, ENTER, ESCAPE, ESCAPE, ESCAPE],
+            settings=settings,
+            history=history,
+        )
+
+        self.assertTrue(tui.app.layout.has_focus(tui.login_filter))
+        self.assertEqual(tui.login_filter.text, "")
+        self.assertEqual(len(tui.login_matches), 3)
+
+
+class RunTest(TuiTestCase):
+    async def test_ctrl_enter_runs_the_script(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+
+        tui = await self.drive(
+            [ENTER, ENTER, CTRL_ENTER], settings=settings, history=history
+        )
+
+        self.assertEqual(len(self.runners), 1)
+        argv, cwd = self.runners[0].calls[0]
+        self.assertEqual(argv[0], sys.executable)
+        self.assertEqual(argv[1], str(settings.scripts[0].resolved_path))
+        self.assertEqual(
+            argv[2:], ["--login", "ABC-DEV-UAT", "--soql", "SELECT Id FROM Account"]
+        )
+        self.assertEqual(cwd, settings.scripts[0].resolved_path.parent)
+        self.assertEqual(tui.view, "output")
+
+    async def test_f5_runs_the_script_too(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        await self.drive([ENTER, ENTER, F5], settings=settings, history=history)
+
+        self.assertEqual(len(self.runners), 1)
+
+    async def test_the_run_saves_the_query_in_the_history(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        await self.drive(
+            [ENTER, ENTER, " FROM Account", CTRL_ENTER],
+            settings=settings,
+            history=history,
+        )
+
+        saved = History(settings.history_path)
+        saved.load()
+
+        self.assertIn("SELECT Id FROM Account", saved.queries("ABC-DEV-UAT"))
+        self.assertTrue(settings.history_path.is_file())
+
+    async def test_a_blank_query_does_not_run(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", " ")
+
+        tui = await self.drive([ENTER, ENTER, F5], settings=settings, history=history)
+
+        self.assertEqual(self.runners, [])
+        self.assertEqual(tui.message, "Enter a SOQL query first.")
+
+    async def test_the_output_view_shows_the_streamed_lines(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive(
+            [ENTER, ENTER, CTRL_ENTER], settings=settings, history=history
+        )
+
+        self.assertEqual(tui.output_view.buffer.lines(), ["one", "two"])
+
+    async def test_a_second_run_is_refused_until_the_first_is_drained(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, ESCAPE, F5],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(HangingRunner),
+        )
+
+        self.assertEqual(len(self.runners), 1)
+        self.assertEqual(tui.message, "A run is already in progress.")
+
+    async def test_ctrl_q_exits_and_stops_a_running_child(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, CTRL_Q],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(blocking=True)),
+        )
+
+        self.assertEqual(self.runners[0].stop_calls, 1)
+
+
+class OutputViewKeysTest(TuiTestCase):
+    async def run_and_then(self, chunks, runner_factory=None):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        return await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=runner_factory,
+        )
+
+    async def test_typing_in_the_search_line_searches(self):
+        tui = await self.run_and_then(["one"])
+
+        self.assertEqual(len(tui.output_view.buffer.matches()), 1)
+        self.assertEqual(tui.output_view.error, "")
+
+    async def test_enter_moves_to_the_next_match(self):
+        tui = await self.run_and_then(["o", ENTER, ENTER])
+
+        self.assertEqual(tui.output_view.buffer.current().line_index, 1)
+
+    async def test_f4_hides_the_non_matching_lines(self):
+        tui = await self.run_and_then(["one", F4])
+
+        self.assertEqual(tui.output_view.buffer.visible_lines(), ["one"])
+
+    async def test_f2_toggles_match_case(self):
+        tui = await self.run_and_then(["ONE", F2])
+
+        self.assertTrue(tui.output_view.match_case)
+        self.assertEqual(tui.output_view.buffer.matches(), [])
+
+    async def test_ctrl_s_saves_the_output_next_to_the_config(self):
+        tui = await self.run_and_then([CTRL_S])
+
+        saved = list(self.tmp.glob("soql-output-*.txt"))
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0].read_text(encoding="utf-8"), "one\ntwo\n")
+        self.assertTrue(tui.output_view.message.startswith("saved "))
+
+    async def test_esc_leaves_the_view_and_stops_a_running_child(self):
+        tui = await self.run_and_then(
+            [ESCAPE], runner_factory=self.factory(lambda: FakeRunner(blocking=True))
+        )
+
+        self.assertEqual(tui.view, "main")
+        self.assertEqual(self.runners[0].stop_calls, 1)
+        self.assertTrue(tui.app.layout.has_focus(tui.editor))
