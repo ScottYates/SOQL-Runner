@@ -4,11 +4,12 @@ import sys
 import unittest
 
 if sys.platform == "win32":
+    from prompt_toolkit.input import win32 as win32_input
     from prompt_toolkit.input.win32 import ConsoleInputReader
     from prompt_toolkit.keys import Keys
     from prompt_toolkit.win32_types import KEY_EVENT_RECORD
 
-    from soqlrunner.console_input import CtrlEnterReader
+    from soqlrunner.console_input import CtrlEnterReader, KeyRecordRawMode
 
 VK_RETURN = 0x0D
 
@@ -74,3 +75,77 @@ class CtrlEnterReaderTest(unittest.TestCase):
         )
 
         self.assertEqual([key.key for key in keys], ["a"])
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows console input only")
+class KeyRecordRawModeTest(unittest.TestCase):
+    """The raw mode has to take the VT input flag off the console.
+
+    The console turns key presses into VT sequences while that flag is on,
+    and a VT sequence carries no modifier flags, so Ctrl+Enter would arrive
+    as a plain Enter.
+    """
+
+    ENABLE_ECHO_INPUT = 0x0004
+    ENABLE_LINE_INPUT = 0x0002
+    ENABLE_PROCESSED_INPUT = 0x0001
+    ENABLE_VIRTUAL_TERMINAL_INPUT = 0x0200
+
+    def setUp(self):
+        self.kernel32 = win32_input.windll.kernel32
+        self._saved = {
+            name: getattr(self.kernel32, name)
+            for name in ("GetStdHandle", "GetConsoleMode", "SetConsoleMode")
+        }
+        self.addCleanup(self._restore)
+        self.mode = 0
+        self.modes = []
+
+    def _restore(self):
+        for name, function in self._saved.items():
+            setattr(self.kernel32, name, function)
+
+    def _patch_kernel(self, original_mode):
+        """A console that remembers its mode, without a real console."""
+
+        def get_std_handle(_which):
+            return 0
+
+        def get_console_mode(_handle, mode_ptr):
+            mode_ptr[0] = self.mode
+            return 1
+
+        def set_console_mode(_handle, mode):
+            self.mode = mode.value if hasattr(mode, "value") else int(mode)
+            self.modes.append(self.mode)
+            return 1
+
+        self.mode = original_mode
+        self.modes = []
+        self.kernel32.GetStdHandle = get_std_handle
+        self.kernel32.GetConsoleMode = get_console_mode
+        self.kernel32.SetConsoleMode = set_console_mode
+
+    def test_the_vt_input_flag_is_cleared_while_raw_mode_runs(self):
+        original = (
+            self.ENABLE_ECHO_INPUT
+            | self.ENABLE_LINE_INPUT
+            | self.ENABLE_PROCESSED_INPUT
+            | self.ENABLE_VIRTUAL_TERMINAL_INPUT
+        )
+        self._patch_kernel(original)
+
+        with KeyRecordRawMode():
+            raw_mode = self.mode
+
+        self.assertEqual(raw_mode & self.ENABLE_VIRTUAL_TERMINAL_INPUT, 0)
+        self.assertEqual(
+            raw_mode
+            & (
+                self.ENABLE_ECHO_INPUT
+                | self.ENABLE_LINE_INPUT
+                | self.ENABLE_PROCESSED_INPUT
+            ),
+            0,
+        )
+        self.assertEqual(self.mode, original)

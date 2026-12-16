@@ -1142,6 +1142,7 @@ git commit -m "feat: store logins as plain usernames"
 - Produces:
   - `console_input.create_key_input() -> prompt_toolkit.input.Input`. On Windows with a console on stdin it returns a `ConsoleKeyInput`; otherwise prompt_toolkit's own default input.
   - `console_input.CtrlEnterReader` and `console_input.ConsoleKeyInput`, defined only when `sys.platform == "win32"`.
+  - `console_input.KeyRecordRawMode`, defined only when `sys.platform == "win32"`. It is prompt_toolkit's `raw_mode` with `ENABLE_VIRTUAL_TERMINAL_INPUT` cleared for the duration of raw mode, and the console's original mode put back when raw mode ends.
   - `CtrlEnterReader._event_to_key_presses(ev)` returns `[KeyPress(Keys.Escape, ""), KeyPress(Keys.ControlJ, "")]` for a key-down Enter with either Ctrl key held, and defers every other record to its base class.
 
 - [ ] **Step 1: Write the failing test**
@@ -1155,11 +1156,12 @@ import sys
 import unittest
 
 if sys.platform == "win32":
+    from prompt_toolkit.input import win32 as win32_input
     from prompt_toolkit.input.win32 import ConsoleInputReader
     from prompt_toolkit.keys import Keys
     from prompt_toolkit.win32_types import KEY_EVENT_RECORD
 
-    from soqlrunner.console_input import CtrlEnterReader
+    from soqlrunner.console_input import CtrlEnterReader, KeyRecordRawMode
 
 VK_RETURN = 0x0D
 
@@ -1225,6 +1227,80 @@ class CtrlEnterReaderTest(unittest.TestCase):
         )
 
         self.assertEqual([key.key for key in keys], ["a"])
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows console input only")
+class KeyRecordRawModeTest(unittest.TestCase):
+    """The raw mode has to take the VT input flag off the console.
+
+    The console turns key presses into VT sequences while that flag is on,
+    and a VT sequence carries no modifier flags, so Ctrl+Enter would arrive
+    as a plain Enter.
+    """
+
+    ENABLE_ECHO_INPUT = 0x0004
+    ENABLE_LINE_INPUT = 0x0002
+    ENABLE_PROCESSED_INPUT = 0x0001
+    ENABLE_VIRTUAL_TERMINAL_INPUT = 0x0200
+
+    def setUp(self):
+        self.kernel32 = win32_input.windll.kernel32
+        self._saved = {
+            name: getattr(self.kernel32, name)
+            for name in ("GetStdHandle", "GetConsoleMode", "SetConsoleMode")
+        }
+        self.addCleanup(self._restore)
+        self.mode = 0
+        self.modes = []
+
+    def _restore(self):
+        for name, function in self._saved.items():
+            setattr(self.kernel32, name, function)
+
+    def _patch_kernel(self, original_mode):
+        """A console that remembers its mode, without a real console."""
+
+        def get_std_handle(_which):
+            return 0
+
+        def get_console_mode(_handle, mode_ptr):
+            mode_ptr[0] = self.mode
+            return 1
+
+        def set_console_mode(_handle, mode):
+            self.mode = mode.value if hasattr(mode, "value") else int(mode)
+            self.modes.append(self.mode)
+            return 1
+
+        self.mode = original_mode
+        self.modes = []
+        self.kernel32.GetStdHandle = get_std_handle
+        self.kernel32.GetConsoleMode = get_console_mode
+        self.kernel32.SetConsoleMode = set_console_mode
+
+    def test_the_vt_input_flag_is_cleared_while_raw_mode_runs(self):
+        original = (
+            self.ENABLE_ECHO_INPUT
+            | self.ENABLE_LINE_INPUT
+            | self.ENABLE_PROCESSED_INPUT
+            | self.ENABLE_VIRTUAL_TERMINAL_INPUT
+        )
+        self._patch_kernel(original)
+
+        with KeyRecordRawMode():
+            raw_mode = self.mode
+
+        self.assertEqual(raw_mode & self.ENABLE_VIRTUAL_TERMINAL_INPUT, 0)
+        self.assertEqual(
+            raw_mode
+            & (
+                self.ENABLE_ECHO_INPUT
+                | self.ENABLE_LINE_INPUT
+                | self.ENABLE_PROCESSED_INPUT
+            ),
+            0,
+        )
+        self.assertEqual(self.mode, original)
 ```
 
 - [ ] **Step 2: Run the test to verify it fails**
@@ -1245,6 +1321,14 @@ can, and that reader yields only the character, so Ctrl+Enter arrives as a
 plain Enter. Reading the console's key records instead keeps the modifier
 flags, so this module forces that reader and turns Ctrl+Enter into the
 Escape + ControlJ pair that prompt_toolkit calls meta-enter.
+
+The reader is not enough on its own: the console also has to stop turning key
+presses into VT sequences, because a sequence carries no modifier flags.
+prompt_toolkit's raw_mode only ever sets ENABLE_VIRTUAL_TERMINAL_INPUT, it
+never clears it, so a console that already had the flag on would hide
+Ctrl+Enter behind a plain Enter. The raw mode here clears that flag for as
+long as the interface runs, and the mode the console had is put back when it
+stops.
 """
 
 from __future__ import annotations
@@ -1254,11 +1338,18 @@ import sys
 from prompt_toolkit.input import Input
 
 if sys.platform == "win32":
-    from prompt_toolkit.input.win32 import ConsoleInputReader, Win32Input
+    from ctypes import pointer, windll, wintypes
+
+    from prompt_toolkit.input.win32 import (
+        ConsoleInputReader,
+        Win32Input,
+        raw_mode,
+    )
     from prompt_toolkit.key_binding.key_processor import KeyPress
     from prompt_toolkit.keys import Keys
 
     VK_RETURN = 0x0D
+    ENABLE_VIRTUAL_TERMINAL_INPUT = 0x0200
 
     class CtrlEnterReader(ConsoleInputReader):
         """The key record reader, with Ctrl+Enter reported as meta-enter."""
@@ -1273,6 +1364,20 @@ if sys.platform == "win32":
                 return [KeyPress(Keys.Escape, ""), KeyPress(Keys.ControlJ, "")]
             return super()._event_to_key_presses(ev)
 
+    class KeyRecordRawMode(raw_mode):
+        """raw_mode that clears ENABLE_VIRTUAL_TERMINAL_INPUT while it runs."""
+
+        def _patch(self) -> None:
+            super()._patch()
+            # super() clears echo, line and processed input, but it leaves the
+            # VT input flag as the console had it. Clear that flag as well, so
+            # the console writes key records instead of VT sequences.
+            mode = wintypes.DWORD()
+            windll.kernel32.GetConsoleMode(self.handle, pointer(mode))
+            windll.kernel32.SetConsoleMode(
+                self.handle, mode.value & ~ENABLE_VIRTUAL_TERMINAL_INPUT
+            )
+
     class ConsoleKeyInput(Win32Input):
         """Win32Input that always reads key records, never VT100 sequences."""
 
@@ -1283,6 +1388,11 @@ if sys.platform == "win32":
             self._use_virtual_terminal_input = False
             self.console_input_reader.close()
             self.console_input_reader = CtrlEnterReader()
+
+        def raw_mode(self):
+            # The key records only arrive while the console is not turning key
+            # presses into VT sequences, so the flag is cleared here.
+            return KeyRecordRawMode()
 
 
 def create_key_input() -> Input:
@@ -1299,7 +1409,7 @@ def create_key_input() -> Input:
 
 Run: `python -m unittest tests.test_console_input -v`
 
-Expected: PASS, 6 tests.
+Expected: PASS, 7 tests.
 
 - [ ] **Step 5: Run the whole suite**
 

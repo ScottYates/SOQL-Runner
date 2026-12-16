@@ -275,11 +275,11 @@ Copy all is dropped. With mouse support off, selecting text in the terminal and 
 prompt_toolkit's `Win32Input` turns on the console's VT100 input mode when it can (`input/win32.py:80` and `:888`). That reader yields only the character, so Ctrl+Enter arrives as a plain Enter. The key-record reader keeps the modifier flags, and its base class already turns Ctrl+Enter into Escape followed by ControlJ (`input/win32.py:499`).
 
 - `create_key_input()` returns `ConsoleKeyInput()` on Windows when stdin is a console, and prompt_toolkit's own `create_input()` otherwise.
-- `ConsoleKeyInput(Win32Input)` sets `_use_virtual_terminal_input = False`, closes the reader the base class created and replaces `console_input_reader` with `CtrlEnterReader()`. Because the flag is false, `raw_mode()` does not set `ENABLE_VIRTUAL_TERMINAL_INPUT`, so the console delivers key records with their `ControlKeyState`.
+- `ConsoleKeyInput(Win32Input)` sets `_use_virtual_terminal_input = False`, closes the reader the base class created and replaces `console_input_reader` with `CtrlEnterReader()`. Its `raw_mode()` returns `KeyRecordRawMode()`, a subclass of prompt_toolkit's `raw_mode` that clears `ENABLE_VIRTUAL_TERMINAL_INPUT` for the duration of raw mode and puts the console's original mode back when raw mode ends. prompt_toolkit's own `raw_mode` only ever sets that flag and never clears it (`input/win32.py:847`), so a console that already had it on would turn key presses into VT sequences, which carry no modifier flags, and Ctrl+Enter would arrive as a plain Enter.
 - `CtrlEnterReader(ConsoleInputReader)` overrides `_event_to_key_presses`. When `ev.KeyDown`, `ev.VirtualKeyCode == 0x0D` and `ev.ControlKeyState` has `LEFT_CTRL_PRESSED` or `RIGHT_CTRL_PRESSED` set, it returns `[KeyPress(Keys.Escape, ""), KeyPress(Keys.ControlJ, "")]`. Every other record goes to the base class. The override covers the case where the console reports the key as a carriage return, which the base class does not convert.
 - The run binding is the two-key sequence `"escape", "c-j"`, filtered to the editor. `Application.timeoutlen` is set to 0.05 seconds so a lone Esc, which is a prefix of that sequence, is acted on almost at once. The two keys of Ctrl+Enter arrive in one batch, so the sequence always matches.
 
-The real key press cannot be exercised by an automated run. The unit test feeds synthetic `KEY_EVENT_RECORD`s to `_event_to_key_presses`; pressing the key in a real terminal is the hand check.
+The real key press cannot be exercised by an automated run. The unit test feeds synthetic `KEY_EVENT_RECORD`s to `_event_to_key_presses`; pressing the key in a real terminal is the hand check. The raw mode is covered by patching the console mode calls, so that test needs no console either.
 
 ## 10. Config error screen
 
@@ -347,6 +347,7 @@ No condition closes the tool unexpectedly. A child process that hangs can always
   - The config error screen returns retry for R and for an O press that opened the folder, exit for any other key, and says so when the folder does not exist.
 - `test_console_input.py`
   - Synthetic `KEY_EVENT_RECORD`s: Ctrl+Enter with either Ctrl key held, reported as a line feed or as a carriage return, becomes Escape plus ControlJ. Plain Enter with no Ctrl held, and another key with Ctrl held, are left to the base class. The reader is built without its constructor, so no console is opened. Skipped unless `sys.platform == "win32"`.
+  - The raw mode, with the console mode calls patched: a console that already has `ENABLE_VIRTUAL_TERMINAL_INPUT` set has that flag cleared while raw mode runs, keeps echo, line and processed input cleared, and gets its original mode back when raw mode ends. No console is opened. Skipped unless `sys.platform == "win32"`.
 - `test_entry.py`
   - `load_config` re-reads on `"retry"` and returns `(None, "exit")` for any other answer. No tkinter import remains.
 - `test_runner.py`, `test_history.py`, `test_scriptdef.py`, `test_end_to_end.py`
