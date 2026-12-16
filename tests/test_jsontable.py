@@ -72,3 +72,29 @@ class TableLinesTest(unittest.TestCase):
 
     def test_an_empty_list_has_no_table(self):
         self.assertIsNone(table_lines("[]"))
+
+    def test_text_before_the_json_is_ignored(self):
+        lines = table_lines('starting the run\n[{"Id": "1", "Name": "a"}]')
+
+        self.assertIsNotNone(lines)
+        self.assertEqual([name.strip() for name in lines[0].split("|")], ["Id", "Name"])
+
+    def test_text_after_the_json_is_ignored(self):
+        lines = table_lines('[{"Id": "1"}]\n[exit code 0]')
+
+        self.assertEqual(len(lines), 3)
+        self.assertIn("1", lines[2])
+
+    def test_brackets_in_the_text_before_the_json_are_skipped(self):
+        lines = table_lines('list [1, 2, 3] done\n[{"Id": "1"}]')
+
+        self.assertEqual(len(lines), 3)
+        self.assertIn("Id", lines[0])
+
+    def test_a_records_object_after_text_is_found(self):
+        lines = table_lines('log line\n{"records": [{"Id": "1"}]}')
+
+        self.assertIsNotNone(lines)
+
+    def test_text_with_no_json_at_all_has_no_table(self):
+        self.assertIsNone(table_lines("starting the run\nall done\n"))

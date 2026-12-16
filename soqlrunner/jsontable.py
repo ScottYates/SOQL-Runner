@@ -6,10 +6,43 @@ Nothing here knows about a terminal, so the rules can be tested without one.
 from __future__ import annotations
 
 import json
+import re
+
+# The output often holds other lines around the JSON, so the search for it
+# starts at every "[" and "{" rather than at the first character.
+_JSON_START = re.compile(r"[\[{]")
+
+
+def _find_records(text: str):
+    """The list of objects inside text, or None when there is not one.
+
+    Every "[" and "{" is tried in turn and the first value that decodes to a
+    list holding at least one object wins, so text before the JSON is ignored
+    and text after it is left alone. A value that decodes is skipped whole, so
+    an array of a thousand records is decoded once, not once per record.
+    """
+    decoder = json.JSONDecoder()
+    position = 0
+    while position < len(text):
+        found = _JSON_START.search(text, position)
+        if found is None:
+            return None
+        start = found.start()
+        try:
+            value, end = decoder.raw_decode(text, start)
+        except (ValueError, RecursionError):
+            position = start + 1
+            continue
+        position = end
+        if isinstance(value, dict):
+            value = value.get("records")
+        if isinstance(value, list) and any(isinstance(item, dict) for item in value):
+            return value
+    return None
 
 
 def table_lines(text: str) -> list[str] | None:
-    """The table for a JSON list of objects, or None when text is not one.
+    """The table for the JSON list of objects inside text, or None.
 
     Columns are the top-level fields whose values are not objects or lists, in
     the order the first record lists them, so a Salesforce record's
@@ -19,13 +52,8 @@ def table_lines(text: str) -> list[str] | None:
     The first line holds the column names, the second is a rule, and then comes
     one line per record. Every line is padded to the same width.
     """
-    try:
-        data = json.loads(text)
-    except (ValueError, RecursionError):
-        return None
-    if isinstance(data, dict):
-        data = data.get("records")
-    if not isinstance(data, list) or not data:
+    data = _find_records(text)
+    if data is None:
         return None
     records = [item for item in data if isinstance(item, dict)]
     if not records:
