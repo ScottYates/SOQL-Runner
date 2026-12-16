@@ -484,6 +484,13 @@ class Tui:
             matches, index = self._history_matches, self._history_index
             self._history_index = min(max(index + step, 0), max(len(matches) - 1, 0))
 
+    def _jump_highlight(self, last: bool) -> None:
+        """Put the highlight on the first or the last match of the focused list."""
+        if self.app.layout.has_focus(self.login_filter):
+            self._login_index = max(len(self._login_matches) - 1, 0) if last else 0
+        else:
+            self._history_index = max(len(self._history_matches) - 1, 0) if last else 0
+
     def _select_login(self) -> None:
         if not self._login_matches:
             self._message = "no login matches"
@@ -688,6 +695,15 @@ class Tui:
         def _down(event):
             self._move_highlight(1)
 
+        # Home and End move the highlight rather than the cursor in the filter.
+        @bindings.add("home", filter=main & (login | history))
+        def _list_home(event):
+            self._jump_highlight(False)
+
+        @bindings.add("end", filter=main & (login | history))
+        def _list_end(event):
+            self._jump_highlight(True)
+
         @bindings.add("enter", filter=main & login)
         def _enter_login(event):
             self._select_login()
@@ -792,6 +808,15 @@ class Tui:
         @bindings.add("pagedown", filter=output)
         def _page_down(event):
             self._output_view.scroll_page(1)
+
+        # Home and End move the output rather than the cursor in the Find line.
+        @bindings.add("home", filter=output)
+        def _output_home(event):
+            self._output_view.scroll_home()
+
+        @bindings.add("end", filter=output)
+        def _output_end(event):
+            self._output_view.scroll_end()
 
         return bindings
 

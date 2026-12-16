@@ -40,6 +40,10 @@ F5 = "\x1b[15~"
 F6 = "\x1b[17~"
 CTRL_Q = "\x11"
 CTRL_S = "\x13"
+HOME = "\x1b[H"
+END = "\x1b[F"
+CTRL_HOME = "\x1b[1;5H"
+CTRL_END = "\x1b[1;5F"
 
 _EOF = object()
 
@@ -300,6 +304,90 @@ class MainScreenTest(TuiTestCase):
         self.assertEqual(tui.login_filter.text, "")
         self.assertEqual(len(tui.login_matches), 3)
 
+    async def test_end_jumps_to_the_last_login(self):
+        tui = await self.drive([DOWN, END])
+
+        self.assertEqual(tui.login_index, 2)
+
+    async def test_home_jumps_to_the_first_login(self):
+        tui = await self.drive([DOWN, DOWN, HOME])
+
+        self.assertEqual(tui.login_index, 0)
+
+    async def test_end_jumps_to_the_last_history_row(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(
+            settings, "ABC-DEV-UAT", "SELECT Id FROM Account", "SELECT Name FROM Contact"
+        )
+
+        tui = await self.drive([ENTER, END], settings=settings, history=history)
+
+        self.assertTrue(tui.app.layout.has_focus(tui.history_filter))
+        self.assertEqual(tui.history_index, 1)
+
+    async def test_home_jumps_to_the_first_history_row(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(
+            settings, "ABC-DEV-UAT", "SELECT Id FROM Account", "SELECT Name FROM Contact"
+        )
+
+        tui = await self.drive([ENTER, DOWN, HOME], settings=settings, history=history)
+
+        self.assertEqual(tui.history_index, 0)
+
+    async def test_home_does_not_move_the_cursor_in_the_filter(self):
+        tui = await self.drive(["abc", HOME])
+
+        self.assertEqual(tui.login_filter.text, "abc")
+        self.assertEqual(tui.login_filter.buffer.cursor_position, 3)
+
+    async def test_ctrl_home_goes_to_the_start_of_the_query(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive(
+            [ENTER, ENTER, CTRL_HOME], settings=settings, history=history
+        )
+
+        self.assertEqual(tui.editor.text, "SELECT Id")
+        self.assertEqual(tui.editor.buffer.cursor_position, 0)
+
+    async def test_ctrl_end_goes_to_the_end_of_the_query(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive(
+            [ENTER, ENTER, CTRL_HOME, CTRL_END], settings=settings, history=history
+        )
+
+        self.assertEqual(tui.editor.buffer.cursor_position, len("SELECT Id"))
+
+    async def test_home_still_goes_to_the_start_of_the_editor_line(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive(
+            [ENTER, ENTER, "abc", ENTER, "def", HOME],
+            settings=settings,
+            history=history,
+        )
+
+        self.assertEqual(tui.editor.text, "SELECT Idabc\ndef")
+        self.assertEqual(tui.editor.buffer.cursor_position, len("SELECT Idabc\n"))
+
+    async def test_end_still_goes_to_the_end_of_the_editor_line(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive(
+            [ENTER, ENTER, "abc", ENTER, "def", HOME, END],
+            settings=settings,
+            history=history,
+        )
+
+        self.assertEqual(tui.editor.text, "SELECT Idabc\ndef")
+        self.assertEqual(tui.editor.buffer.cursor_position, len(tui.editor.text))
+
 
 class RunTest(TuiTestCase):
     async def test_ctrl_enter_runs_the_script(self):
@@ -468,6 +556,39 @@ class OutputViewKeysTest(TuiTestCase):
 
         self.assertFalse(tui.output_view.table)
         self.assertEqual(tui.output_view.left, 0)
+
+    def many_lines(self):
+        return self.factory(
+            lambda: FakeRunner(lines=[f"line {index}" for index in range(100)])
+        )
+
+    async def test_home_goes_to_the_top_of_the_output(self):
+        tui = await self.run_and_then([HOME], runner_factory=self.many_lines())
+
+        self.assertFalse(tui.output_view.follow)
+        self.assertEqual(tui.output_view.top, 0)
+
+    async def test_end_goes_to_the_bottom_of_the_output(self):
+        # Scrolling up first is what makes this prove something: without an
+        # End binding the pane would still be sitting above the tail.
+        tui = await self.run_and_then([UP, UP, END], runner_factory=self.many_lines())
+        view = tui.output_view
+
+        self.assertTrue(view.follow)
+        self.assertEqual(row_text(view.rows(view.height, 80)[-1]), "line 99")
+
+    async def test_home_works_in_the_table_too(self):
+        records = "[" + ", ".join(
+            '{"Id": "%03d"}' % index for index in range(100)
+        ) + "]"
+
+        tui = await self.run_and_then(
+            [F6, HOME], runner_factory=self.factory(lambda: FakeRunner(lines=[records]))
+        )
+
+        self.assertTrue(tui.output_view.table)
+        self.assertFalse(tui.output_view.follow)
+        self.assertEqual(tui.output_view.top, 0)
 
 
 class ConfigErrorScreenTest(unittest.TestCase):

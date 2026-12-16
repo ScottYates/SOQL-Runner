@@ -195,6 +195,16 @@ class OutputView:
     def scroll_page(self, direction: int) -> None:
         self.scroll(direction * max(1, self.height))
 
+    def scroll_home(self) -> None:
+        """Go to the first row and stop following the tail."""
+        self.follow = False
+        self.top = 0
+
+    def scroll_end(self) -> None:
+        """Go to the last page and follow the tail again."""
+        self.follow = True
+        self.top = max(0, len(self.active.visible_rows()) - max(1, self.height))
+
     def save_to_file(self, folder: Path) -> None:
         """Write every captured line into folder and say what happened."""
         stamp = time.strftime("%Y%m%d-%H%M%S")

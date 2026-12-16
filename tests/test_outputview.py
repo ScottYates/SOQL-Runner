@@ -268,3 +268,36 @@ class TableSideScrollTest(unittest.TestCase):
         view.toggle_table()
 
         self.assertEqual(view.left, 0)
+
+
+class HomeEndTest(unittest.TestCase):
+    def filled(self, count=10):
+        view = OutputView()
+        view.append_lines([f"line {index}" for index in range(count)])
+        view.rows(3, 40)
+        return view
+
+    def test_home_goes_to_the_first_line_and_stops_following(self):
+        view = self.filled()
+
+        view.scroll_home()
+
+        self.assertFalse(view.follow)
+        self.assertEqual(row_text(view.rows(3, 40)[0]), "line 0")
+
+    def test_end_goes_to_the_last_page_and_follows_again(self):
+        view = self.filled()
+        view.scroll_home()
+
+        view.scroll_end()
+
+        self.assertTrue(view.follow)
+        self.assertEqual(row_text(view.rows(3, 40)[-1]), "line 9")
+
+    def test_home_holds_while_more_output_arrives(self):
+        view = self.filled()
+        view.scroll_home()
+
+        view.append_lines(["line 10"])
+
+        self.assertEqual(row_text(view.rows(3, 40)[0]), "line 0")

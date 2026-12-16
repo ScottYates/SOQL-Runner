@@ -101,14 +101,6 @@ In `soqlrunner/tui.py`:
         def _list_end(event):
             self._jump_highlight(True)
 
-        @bindings.add("c-home", filter=main & editor)
-        def _query_start(event):
-            self.editor.buffer.cursor_position = 0
-
-        @bindings.add("c-end", filter=main & editor)
-        def _query_end(event):
-            self.editor.buffer.cursor_position = len(self.editor.text)
-
         @bindings.add("home", filter=output)
         def _output_home(event):
             self._output_view.scroll_home()
@@ -124,12 +116,14 @@ and the helper:
     def _jump_highlight(self, last: bool) -> None:
         """Put the highlight on the first or the last match of the focused list."""
         if self.app.layout.has_focus(self.login_filter):
-            matches = self._login_matches
-            self._login_index = max(len(matches) - 1, 0) if last else 0
+            self._login_index = max(len(self._login_matches) - 1, 0) if last else 0
         else:
-            matches = self._history_matches
-            self._history_index = max(len(matches) - 1, 0) if last else 0
+            self._history_index = max(len(self._history_matches) - 1, 0) if last else 0
 ```
+
+The editor needs no binding: its own Home, End, Ctrl+Home and Ctrl+End already
+go to the line start, the line end, the start of the query and the end of the
+query. The tests hold that behaviour in place.
 
 - [ ] **Step 5: Run the tests**
 
