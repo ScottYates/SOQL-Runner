@@ -771,13 +771,16 @@ def load_config(config_path: Path, history_path: Path, report) -> tuple[Settings
 
 def main(argv: list[str] | None = None) -> int:
     """Start the tool. Returns the process exit code."""
+    args = build_parser().parse_args(argv)
+
     # The interface is imported here, not at the top of the module, so that
     # importing this module does not pull in prompt_toolkit or touch a
-    # terminal. It also means this module imports before the interface exists,
-    # which is the case between this task and Task 6.
+    # terminal. It sits after the argument parsing so that --help prints the
+    # usage and exits without the interface. It also means this module imports
+    # before the interface exists, which is the case between this task and
+    # Task 6.
     from soqlrunner.tui import Tui, ask_config_action
 
-    args = build_parser().parse_args(argv)
     config_path = args.config or settings_module.default_config_path()
     history_path = args.history or settings_module.default_history_path(config_path)
 
@@ -807,6 +810,8 @@ Replace `tests/test_entry.py` with:
 ```python
 """Tests for the entry point, without starting the interface."""
 
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -903,6 +908,23 @@ class ArgumentTest(unittest.TestCase):
 
         self.assertIsNone(args.config)
         self.assertIsNone(args.history)
+
+
+class HelpTest(unittest.TestCase):
+    def test_help_prints_the_usage_without_the_interface(self):
+        # The interface does not exist yet, so this also holds the argument
+        # parsing ahead of the import of the interface.
+        result = subprocess.run(
+            [sys.executable, "-B", str(PROJECT_ROOT / "soql_runner.py"), "--help"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("usage:", result.stdout)
 
 
 class NoTkinterTest(unittest.TestCase):
