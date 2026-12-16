@@ -105,7 +105,7 @@ class FuzzyMatchTest(unittest.TestCase):
         match = fuzzy.fuzzy_match("sel acc", "SELECT Id, Name FROM Account")
 
         self.assertIsNotNone(match)
-        self.assertEqual(match.positions, (0, 1, 2, 12, 22))
+        self.assertEqual(match.positions, (0, 1, 2, 12, 22, 23))
 
     def test_an_empty_needle_matches_everything(self):
         match = fuzzy.fuzzy_match("", "anything")
