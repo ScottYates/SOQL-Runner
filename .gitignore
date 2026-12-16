@@ -5,3 +5,6 @@ __pycache__/
 venv/
 .pytest_cache/
 tests/.tmp/
+config/soql-runner.ini
+config/soql-output*.*
+config/query-history.ini
