@@ -1578,7 +1578,9 @@ class OutputViewTest(unittest.TestCase):
 
         names = sorted(path.name for path in self.tmp.glob("soql-output-*.txt"))
         self.assertEqual(len(names), 2)
-        self.assertTrue(names[1].endswith("-1.txt"))
+        # The suffixed name sorts before the plain one, because "-" comes
+        # before ".".
+        self.assertTrue(any(name.endswith("-1.txt") for name in names))
 
     def test_a_save_that_cannot_be_written_reports_the_error(self):
         blocker = self.tmp / "blocker"
