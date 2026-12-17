@@ -556,7 +556,7 @@ class Tui:
             (
                 "class:hint",
                 " Space tick   Enter insert   Esc cancel   Up/Down move   "
-                "Home/End jump   Ctrl+Q quit",
+                "PgUp/PgDn page   Home/End jump   Ctrl+Q quit",
             )
         ]
 
@@ -1024,6 +1024,23 @@ class Tui:
         self._schema_index = min(max(self._schema_index + step, 0), max(count - 1, 0))
         self._reveal_field()
 
+    def _page_field(self, direction: int) -> None:
+        if self._schema_state == "failed":
+            self._schema_top = max(0, self._schema_top + direction * self._schema_height)
+            return
+        if self._schema_state != "ready":
+            return
+        count = len(self._schema_matches)
+        index = min(
+            max(self._schema_index + direction * self._schema_height, 0),
+            max(count - 1, 0),
+        )
+        moved = index - self._schema_index
+        self._schema_index = index
+        most = max(count - self._schema_height, 0)
+        self._schema_top = min(max(self._schema_top + moved, 0), most)
+        self._reveal_field()
+
     def _jump_field(self, last: bool) -> None:
         if self._schema_state == "failed":
             # The rows clamp the offset to what fits, so a large number is
@@ -1296,6 +1313,14 @@ class Tui:
         @bindings.add("end", filter=fields)
         def _fields_end(event):
             self._jump_field(True)
+
+        @bindings.add("pageup", filter=fields)
+        def _fields_page_up(event):
+            self._page_field(-1)
+
+        @bindings.add("pagedown", filter=fields)
+        def _fields_page_down(event):
+            self._page_field(1)
 
         @bindings.add(" ", filter=fields)
         def _fields_tick(event):

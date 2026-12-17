@@ -912,6 +912,8 @@ SCHEMA_ROWS = [
 ]
 
 SPACE = " "
+PAGE_UP = "\x1b[5~"
+PAGE_DOWN = "\x1b[6~"
 
 
 def schema_rows(count, first="Id"):
@@ -1300,6 +1302,93 @@ class FieldsViewTest(TuiTestCase):
 
         self.assertEqual(tui.fields_index, 0)
         self.assertEqual(tui.fields_top, 0)
+
+    async def test_page_down_moves_one_screen_and_keeps_the_bar_in_place(self):
+        tui = await self.open_fields(
+            runner_factory=self.schema_runner(lines=schema_rows(20))
+        )
+
+        tui._fields_rows(5, 80)
+        tui._move_field(1)
+        tui._move_field(1)  # the bar sits on the third row of the page
+        tui._page_field(1)
+        rows = tui._fields_rows(5, 80)
+
+        self.assertEqual(tui.fields_index, 7)
+        self.assertEqual(tui.fields_top, 5)
+        self.assertEqual(selected_row(rows), 2)
+
+    async def test_page_up_moves_back_one_screen(self):
+        tui = await self.open_fields(
+            runner_factory=self.schema_runner(lines=schema_rows(20))
+        )
+
+        tui._fields_rows(5, 80)
+        tui._move_field(1)
+        tui._move_field(1)
+        tui._page_field(1)
+        tui._page_field(-1)
+        rows = tui._fields_rows(5, 80)
+
+        self.assertEqual(tui.fields_index, 2)
+        self.assertEqual(tui.fields_top, 0)
+        self.assertEqual(selected_row(rows), 2)
+
+    async def test_paging_stops_at_both_ends(self):
+        tui = await self.open_fields(
+            runner_factory=self.schema_runner(lines=schema_rows(20))
+        )
+
+        tui._fields_rows(5, 80)
+        tui._page_field(-1)
+
+        self.assertEqual(tui.fields_index, 0)
+        self.assertEqual(tui.fields_top, 0)
+
+        for _ in range(10):
+            tui._page_field(1)
+        rows = tui._fields_rows(5, 80)
+
+        self.assertEqual(tui.fields_index, 19)
+        self.assertEqual(tui.fields_top, 15)
+        self.assertEqual(selected_row(rows), 4)
+
+    async def test_the_page_keys_move_one_screen(self):
+        # The keys go through the real application, so the page is whatever
+        # the pane was drawn at. The list is long enough that the window is
+        # never clamped short of a full page.
+        tui = await self.open_fields(
+            chunks=[PAGE_DOWN],
+            runner_factory=self.schema_runner(lines=schema_rows(400)),
+        )
+
+        self.assertEqual(tui.fields_index, tui.fields_height)
+        self.assertEqual(tui.fields_top, tui.fields_index)
+
+    async def test_paging_does_nothing_while_loading(self):
+        tui = await self.open_fields(
+            chunks=[PAGE_DOWN],
+            runner_factory=self.schema_runner(blocking=True),
+        )
+
+        self.assertEqual(tui.fields_state, "loading")
+        self.assertEqual(tui.fields_index, 0)
+        self.assertEqual(tui.fields_top, 0)
+
+    async def test_paging_scrolls_the_raw_output_when_the_tool_failed(self):
+        lines = [f"line {number}" for number in range(40)]
+        tui = await self.open_fields(
+            runner_factory=self.schema_runner(lines=lines, exit_code=1)
+        )
+
+        tui._fields_rows(5, 80)
+        tui._page_field(1)
+        rows = tui._fields_rows(5, 80)
+
+        self.assertEqual(tui.fields_state, "failed")
+        self.assertEqual(tui.fields_top, 5)
+        # The reason is the first line, so row five is the fifth printed line.
+        self.assertIn("line 4", row_text(rows[0]))
 
 
 class RealSchemaToolTest(TuiTestCase):
