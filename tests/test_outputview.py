@@ -627,3 +627,54 @@ class TableSelectionTest(unittest.TestCase):
         view.append_lines(["one", "two"])
 
         self.assertIsNone(view.selected_cell())
+
+
+class TableWidthTest(unittest.TestCase):
+    def view(self):
+        view = OutputView()
+        view.append_lines([JSON_RECORDS])
+        view.toggle_table()
+        view.rows(6, 40)
+        return view
+
+    def test_the_three_methods_change_the_column_under_the_bar(self):
+        view = self.view()
+        view.select_column(1)
+
+        view.grow_column()
+        self.assertIn("Name", view.grid.manual_widths())
+
+        view.reset_column()
+        self.assertNotIn("Name", view.grid.manual_widths())
+
+        view.shrink_column()
+        self.assertIn("Name", view.grid.manual_widths())
+
+    def test_the_manual_widths_carry_over_when_more_output_arrives(self):
+        view = self.view()
+        view.grow_column()
+
+        view.append_lines(
+            ['[{"Id": "006", "Name": "First"}, {"Id": "007", "Name": "Second"}]']
+        )
+
+        self.assertIn("Id", view.grid.manual_widths())
+        self.assertIs(view.widths, view.grid.manual_widths())
+
+    def test_the_widths_of_other_columns_are_kept(self):
+        view = self.view()
+        view.widths["Other"] = 9
+
+        view.grow_column()
+
+        self.assertIn("Other", view.widths)
+
+    def test_the_methods_do_nothing_in_the_text_view(self):
+        view = OutputView()
+        view.append_lines(["one", "two"])
+
+        view.grow_column()
+        view.shrink_column()
+        view.reset_column()
+
+        self.assertIsNone(view.grid)

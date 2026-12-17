@@ -76,6 +76,9 @@ class OutputView:
         self.height = 1
         self.width = 1
         self.error = ""
+        # The widths set by hand, by column name. Every grid built here is
+        # handed this mapping, so a rebuild keeps them.
+        self.widths: dict[str, int] = {}
         self.message = ""
 
     @property
@@ -107,6 +110,7 @@ class OutputView:
             self.apply_search(self.needle)
             return False
         grid = TableGrid(*data)
+        grid.set_widths(self.widths)
         if self.grid is not None:
             # More output arrived while the table was on, so the bar and the
             # search carry over to the new grid.
@@ -206,6 +210,21 @@ class OutputView:
         """Put the bar on the first or the last column; nothing in the text view."""
         if self.grid is not None:
             self.grid.jump_column(last)
+
+    def grow_column(self) -> None:
+        """Make the column under the bar one wider."""
+        if self.grid is not None:
+            self.grid.grow_column()
+
+    def shrink_column(self) -> None:
+        """Make the column under the bar one narrower."""
+        if self.grid is not None:
+            self.grid.shrink_column()
+
+    def reset_column(self) -> None:
+        """Put the column under the bar back to its automatic width."""
+        if self.grid is not None:
+            self.grid.reset_column()
 
     def selected_cell(self) -> tuple[str, str] | None:
         """The title and the whole value of the cell the bar is on, or None."""
