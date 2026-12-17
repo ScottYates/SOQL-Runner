@@ -261,3 +261,169 @@ class GridPositionTest(unittest.TestCase):
         self.assertEqual(
             (spot.first_column, spot.last_column, spot.columns), (0, 0, 0)
         )
+
+
+class SearchTest(unittest.TestCase):
+    def grid(self):
+        return TableGrid(
+            ["Id", "Name"],
+            [["006", "alpha"], ["007", "beta"], ["008", "alpha"]],
+        )
+
+    def test_a_match_hidden_past_the_cap_is_still_found(self):
+        grid = TableGrid(["Name"], [["x" * 29 + "needle"]])
+
+        grid.set_search("needle", False, False, False)
+
+        self.assertEqual(grid.match_count(), 1)
+        self.assertEqual((grid.row_index, grid.column_index), (0, 0))
+
+    def test_header_cells_are_not_searched(self):
+        grid = self.grid()
+
+        grid.set_search("Name", False, False, False)
+
+        self.assertEqual(grid.match_count(), 0)
+
+    def test_a_new_search_puts_the_bar_on_the_first_match(self):
+        grid = self.grid()
+
+        grid.set_search("beta", False, False, False)
+
+        self.assertEqual((grid.row_index, grid.column_index), (1, 1))
+
+    def test_a_search_that_matches_nothing_puts_the_bar_on_the_first_row(self):
+        grid = self.grid()
+
+        grid.set_search("nothing here", False, False, False)
+
+        self.assertEqual((grid.row_index, grid.column_index), (0, 0))
+
+    def test_next_match_moves_to_the_next_cell_and_wraps(self):
+        grid = self.grid()
+        grid.set_search("alpha", False, False, False)
+
+        grid.next_match()
+        self.assertEqual((grid.row_index, grid.column_index), (2, 1))
+
+        grid.next_match()
+        self.assertEqual((grid.row_index, grid.column_index), (0, 1))
+
+    def test_previous_match_moves_back_and_wraps(self):
+        grid = self.grid()
+        grid.set_search("alpha", False, False, False)
+
+        grid.previous_match()
+
+        self.assertEqual((grid.row_index, grid.column_index), (2, 1))
+
+    def test_stepping_with_no_search_does_nothing(self):
+        grid = self.grid()
+
+        grid.next_match()
+        grid.previous_match()
+
+        self.assertEqual((grid.row_index, grid.column_index), (0, 0))
+
+    def test_the_current_match_is_reversed(self):
+        grid = self.grid()
+        grid.set_search("alpha", False, False, False)
+
+        row = grid.rows(5, 40)[2]
+
+        marked = [text for style, text in row if "class:reverse" in style]
+        self.assertEqual("".join(marked), "alpha")
+
+    def test_hide_leaves_only_the_rows_with_a_match(self):
+        grid = self.grid()
+
+        grid.set_search("alpha", False, False, True)
+
+        self.assertEqual(grid.shown_rows(), [0, 2])
+
+    def test_an_invalid_pattern_changes_nothing(self):
+        grid = self.grid()
+        grid.set_search("alpha", False, False, False)
+
+        error = grid.set_search("[", False, True, False)
+
+        self.assertTrue(error)
+        self.assertEqual(grid.needle, "alpha")
+        self.assertEqual(grid.match_count(), 2)
+
+    def test_match_case_is_honoured(self):
+        grid = self.grid()
+
+        grid.set_search("ALPHA", True, False, False)
+
+        self.assertEqual(grid.match_count(), 0)
+
+
+class InheritTest(unittest.TestCase):
+    def test_a_rebuilt_grid_keeps_the_search_and_the_bar(self):
+        first = TableGrid(["Id", "Name"], [["006", "alpha"], ["007", "beta"]])
+        first.set_search("alpha", False, False, False)
+        first.rows(5, 40)
+
+        second = TableGrid(
+            ["Id", "Name"], [["006", "alpha"], ["007", "beta"], ["008", "alpha"]]
+        )
+        second.inherit(first)
+
+        self.assertEqual(second.match_count(), 2)
+        self.assertEqual((second.row_index, second.column_index), (0, 1))
+
+    def test_the_bar_is_clamped_when_rows_disappear(self):
+        first = TableGrid(["Id"], [["0"], ["1"], ["2"]])
+        first.move_row(2)
+
+        second = TableGrid(["Id"], [["0"]])
+        second.inherit(first)
+
+        self.assertEqual(second.row_index, 0)
+
+
+class CsvRowsTest(unittest.TestCase):
+    def test_the_csv_rows_hold_the_full_values(self):
+        grid = TableGrid(["Name"], [["x" * 100]])
+
+        self.assertEqual(grid.csv_rows(), [["x" * 100]])
+
+    def test_only_the_rows_shown_are_written(self):
+        grid = TableGrid(["Name"], [["alpha"], ["beta"]])
+        grid.set_search("alpha", False, False, True)
+
+        self.assertEqual(grid.csv_rows(), [["alpha"]])
+
+
+class DialogTextTest(unittest.TestCase):
+    def test_the_title_names_the_column_the_row_and_the_length(self):
+        grid = TableGrid(["Id", "Name"], [["006", "alpha"], ["007", "beta"]])
+        grid.move_column(1)
+        grid.move_row(1)
+
+        self.assertEqual(grid.selected_title(), "Name    row 2 of 2    4 characters")
+
+    def test_the_title_counts_the_rows_of_the_table_not_the_shown_rows(self):
+        grid = TableGrid(["Name"], [["alpha"], ["beta"], ["alpha"]])
+        grid.set_search("alpha", False, False, True)
+
+        self.assertEqual(grid.shown_rows(), [0, 2])
+        self.assertIn("row 1 of 3", grid.selected_title())
+
+    def test_an_empty_cell_reads_as_empty(self):
+        grid = TableGrid(["Name"], [[""]])
+
+        self.assertEqual(grid.selected_value(), "(empty)")
+
+    def test_the_value_is_the_whole_cell(self):
+        grid = TableGrid(["Name"], [["x" * 100]])
+
+        self.assertEqual(len(grid.selected_value()), 100)
+
+    def test_a_table_with_no_rows_has_no_title(self):
+        grid = TableGrid(["Name"], [])
+
+        self.assertEqual(grid.selected_title(), "")
+        self.assertEqual(grid.selected_value(), "(empty)")
+        self.assertFalse(grid.has_selection())

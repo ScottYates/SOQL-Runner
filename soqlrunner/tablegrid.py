@@ -7,9 +7,12 @@ cell, and draws at most 30 columns of it.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from prompt_toolkit.formatted_text import StyleAndTextTuples
+
+from .output import compile_needle
 
 # The widest a column is drawn, however long its name or its cells are.
 MAX_WIDTH = 30
@@ -165,13 +168,19 @@ class TableGrid:
         return fit(self.columns[column], self.display_width(column))
 
     def shown_rows(self) -> list[int]:
-        """The data rows the pane shows, in order.
+        """The data rows the pane shows: all of them, or the ones that match.
 
         The list is built once per change and handed out again, so treat it as
         read-only.
         """
         if self._shown is None:
-            self._shown = list(range(self.row_count))
+            if self.needle and self.hide_non_matching:
+                matched = {match.row for match in self._matches}
+                self._shown = [
+                    index for index in range(self.row_count) if index in matched
+                ]
+            else:
+                self._shown = list(range(self.row_count))
         return self._shown
 
     def has_selection(self) -> bool:
@@ -329,4 +338,112 @@ class TableGrid:
             first_column=first + 1 if self.columns else 0,
             last_column=last + 1 if self.columns else 0,
             columns=self.column_count,
+        )
+
+    def set_search(
+        self,
+        needle: str,
+        match_case: bool,
+        use_regex: bool,
+        hide_non_matching: bool,
+    ) -> str | None:
+        """Apply a search over the whole value of every cell.
+
+        Returns the pattern's error text and changes nothing when the pattern
+        cannot be used, and None when the search was applied. A new search
+        puts the bar on the first match, or on the first row shown when
+        nothing matches.
+        """
+        try:
+            pattern = compile_needle(needle, match_case, use_regex)
+        except re.error as exc:
+            return str(exc)
+        self.needle = needle
+        self.match_case = match_case
+        self.use_regex = use_regex
+        self.hide_non_matching = hide_non_matching
+        self._shown = None
+        self._matches = []
+        self._by_cell = {}
+        if pattern is not None:
+            for row in range(self.row_count):
+                for column in range(self.column_count):
+                    for found in pattern.finditer(self._rows[row][column]):
+                        match = CellMatch(row, column, found.start(), found.end())
+                        self._matches.append(match)
+                        self._by_cell.setdefault((row, column), []).append(match)
+        self._current = 0 if self._matches else -1
+        self.row_index = 0
+        self.column_index = 0
+        self.top = 0
+        self.left = 0
+        if self._matches:
+            self._land_on(self._matches[0])
+        return None
+
+    def match_count(self) -> int:
+        """How many matches the search has."""
+        return len(self._matches)
+
+    def _land_on(self, match: CellMatch) -> None:
+        """Put the bar on the cell a match sits in."""
+        shown = self.shown_rows()
+        self.column_index = match.column
+        self.row_index = shown.index(match.row) if match.row in shown else 0
+        self.reveal()
+
+    def next_match(self) -> None:
+        """Move to the next match, wrapping at the end."""
+        self._step_match(1)
+
+    def previous_match(self) -> None:
+        """Move to the previous match, wrapping at the start."""
+        self._step_match(-1)
+
+    def _step_match(self, step: int) -> None:
+        if not self._matches:
+            return
+        if self._current < 0:
+            self._current = 0 if step > 0 else len(self._matches) - 1
+        else:
+            self._current = (self._current + step) % len(self._matches)
+        self._land_on(self._matches[self._current])
+
+    def inherit(self, other: "TableGrid") -> None:
+        """Take over the search and the bar of a grid built from earlier output.
+
+        The rows and the columns can differ, so the bar is clamped to what
+        this grid holds.
+        """
+        self.set_search(
+            other.needle, other.match_case, other.use_regex, other.hide_non_matching
+        )
+        shown = self.shown_rows()
+        self.row_index = min(other.row_index, max(len(shown) - 1, 0))
+        self.column_index = min(other.column_index, max(self.column_count - 1, 0))
+        self.top = other.top
+        self.left = other.left
+        self.reveal()
+
+    def csv_rows(self) -> list[list[str]]:
+        """The full values of the rows the pane is showing."""
+        return [list(self._rows[row]) for row in self.shown_rows()]
+
+    def selected_value(self) -> str:
+        """The whole value of the cell the bar is on, or '(empty)'."""
+        if not self.has_selection():
+            return EMPTY_CELL
+        value = self._rows[self.shown_rows()[self.row_index]][self.column_index]
+        return value if value else EMPTY_CELL
+
+    def selected_title(self) -> str:
+        """'Name    row 3 of 40    128 characters' for the cell the bar is on."""
+        if not self.has_selection():
+            return ""
+        row = self.shown_rows()[self.row_index]
+        value = self._rows[row][self.column_index]
+        return (
+            f"{self.columns[self.column_index]}    "
+            f"row {row + 1} of {self.row_count}    "
+            f"{len(value)} characters"
         )
