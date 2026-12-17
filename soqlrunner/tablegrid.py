@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from prompt_toolkit.formatted_text import StyleAndTextTuples
+
 # The widest a column is drawn, however long its name or its cells are.
 MAX_WIDTH = 30
 # Drawn in the last place of a cell that does not fit, in place of its text.
@@ -73,6 +75,34 @@ def wrap_text(text: str, width: int) -> list[str]:
     return lines
 
 
+def _cell_fragments(
+    value: str,
+    matches: list[CellMatch],
+    current: CellMatch | None,
+    width: int,
+) -> StyleAndTextTuples:
+    """One cell of at most width, its matches marked and the current one reversed.
+
+    A match that starts past the drawn width is left out: the cell shows the
+    start of its value, and the whole value is in the dialog.
+    """
+    shown = fit(value, width)
+    fragments: StyleAndTextTuples = []
+    position = 0
+    for match in sorted(matches, key=lambda match: match.start):
+        if match.start >= width or match.start < position:
+            continue
+        end = min(match.end, width)
+        if match.start > position:
+            fragments.append(("", shown[position : match.start]))
+        style = "class:reverse" if match is current else "class:match"
+        fragments.append((style, shown[match.start : end]))
+        position = end
+    if position < len(shown):
+        fragments.append(("", shown[position:]))
+    return fragments
+
+
 class TableGrid:
     """The table: every cell in full, the bar, the scrolling and the search."""
 
@@ -80,6 +110,25 @@ class TableGrid:
         self.columns = list(columns)
         self._rows = [list(row) for row in rows]
         self._widths: list[int] | None = None
+        self.needle = ""
+        self.match_case = False
+        self.use_regex = False
+        self.hide_non_matching = False
+        self.error = ""
+        # The first row and the first column drawn. The pane's size is known
+        # only once it has been drawn.
+        self.top = 0
+        self.left = 0
+        self.height = 1
+        self.width = 1
+        # The bar: a position among the rows shown, and a column.
+        self.row_index = 0
+        self.column_index = 0
+        # Filled in by the search in Task 4.
+        self._matches: list[CellMatch] = []
+        self._by_cell: dict[tuple[int, int], list[CellMatch]] = {}
+        self._current = -1
+        self._shown: list[int] | None = None
 
     @property
     def row_count(self) -> int:
@@ -114,3 +163,170 @@ class TableGrid:
     def shown_header(self, column: int) -> str:
         """A column name as it is drawn, cut short the same way as a cell."""
         return fit(self.columns[column], self.display_width(column))
+
+    def shown_rows(self) -> list[int]:
+        """The data rows the pane shows, in order.
+
+        The list is built once per change and handed out again, so treat it as
+        read-only.
+        """
+        if self._shown is None:
+            self._shown = list(range(self.row_count))
+        return self._shown
+
+    def has_selection(self) -> bool:
+        """Whether there is a cell for the bar to sit on."""
+        return bool(self.shown_rows()) and bool(self.columns)
+
+    def _room(self) -> int:
+        """How many data rows the pane holds; the header and rule take two."""
+        return max(1, self.height - 2)
+
+    def _span_from(self, left: int) -> tuple[int, int]:
+        """The first and the last column drawn when the pane starts at left.
+
+        The first column is always drawn, even when it is wider than the pane,
+        so there is always something to look at.
+        """
+        if not self.columns:
+            return (0, -1)
+        room = max(1, self.width)
+        first = min(max(left, 0), self.column_count - 1)
+        used = self.display_width(first)
+        last = first
+        while last + 1 < self.column_count:
+            extra = len(SEPARATOR) + self.display_width(last + 1)
+            if used + extra > room:
+                break
+            used += extra
+            last += 1
+        return (first, last)
+
+    def _column_span(self) -> tuple[int, int]:
+        """The first and the last column drawn right now."""
+        return self._span_from(self.left)
+
+    def _clamp(self) -> None:
+        """Keep the bar and the scroll inside what the table holds."""
+        shown = self.shown_rows()
+        self.row_index = min(max(self.row_index, 0), max(len(shown) - 1, 0))
+        self.column_index = min(
+            max(self.column_index, 0), max(self.column_count - 1, 0)
+        )
+        self.top = min(max(self.top, 0), max(len(shown) - self._room(), 0))
+        self.left = min(max(self.left, 0), max(self.column_count - 1, 0))
+
+    def reveal(self) -> None:
+        """Scroll just far enough to show the whole selected cell."""
+        shown = self.shown_rows()
+        room = self._room()
+        most = max(len(shown) - room, 0)
+        self.top = min(max(self.top, 0), most)
+        if self.row_index < self.top:
+            self.top = self.row_index
+        elif self.row_index >= self.top + room:
+            self.top = self.row_index - room + 1
+        first, last = self._column_span()
+        if self.column_index < first:
+            self.left = self.column_index
+        elif self.column_index > last:
+            left = self.left
+            while left < self.column_index:
+                left += 1
+                if self._span_from(left)[1] >= self.column_index:
+                    break
+            self.left = left
+
+    def move_row(self, step: int) -> None:
+        """Move the bar down or up the rows shown; it stops at both ends."""
+        shown = self.shown_rows()
+        if not shown:
+            return
+        self.row_index = min(max(self.row_index + step, 0), len(shown) - 1)
+        self.reveal()
+
+    def move_column(self, step: int) -> None:
+        """Move the bar left or right; it stops at both ends."""
+        if not self.columns:
+            return
+        self.column_index = min(
+            max(self.column_index + step, 0), self.column_count - 1
+        )
+        self.reveal()
+
+    def page_row(self, direction: int) -> None:
+        """Move the bar a screen of rows down or up."""
+        self.move_row(direction * self._room())
+
+    def jump_column(self, last: bool) -> None:
+        """Put the bar on the first or the last column of the current row."""
+        if not self.columns:
+            return
+        self.column_index = self.column_count - 1 if last else 0
+        self.reveal()
+
+    def rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
+        """The rows to draw for a pane of this size: header, rule, then data.
+
+        The size is only known here, so it is kept for the keys that move by a
+        page and for the scrolling.
+        """
+        self.height = max(1, height)
+        self.width = max(1, width)
+        self._clamp()
+        first, last = self._column_span()
+        header: StyleAndTextTuples = []
+        rule: StyleAndTextTuples = []
+        for column in range(first, last + 1):
+            if header:
+                header.append(("", SEPARATOR))
+                rule.append(("", RULE))
+            style = "class:table.header"
+            if column == self.column_index:
+                style += " class:cell.selected"
+            header.append((style, self.shown_header(column)))
+            rule.append(("", "-" * self.display_width(column)))
+        out = [header, rule]
+        shown = self.shown_rows()
+        room = self._room()
+        for position in range(self.top, min(self.top + room, len(shown))):
+            out.append(self._row_fragments(shown[position], position, first, last))
+        return out
+
+    def _row_fragments(
+        self, row: int, position: int, first: int, last: int
+    ) -> StyleAndTextTuples:
+        """One data row: its cells, with the selected one reversed."""
+        fragments: StyleAndTextTuples = []
+        current = self._matches[self._current] if self._current >= 0 else None
+        for column in range(first, last + 1):
+            if fragments:
+                fragments.append(("", SEPARATOR))
+            cell = _cell_fragments(
+                self._rows[row][column],
+                self._by_cell.get((row, column), []),
+                current,
+                self.display_width(column),
+            )
+            if position == self.row_index and column == self.column_index:
+                cell = [
+                    (f"{style} class:cell.selected".strip(), text)
+                    for style, text in cell
+                ]
+            fragments.extend(cell)
+        return fragments
+
+    def position(self) -> GridPosition:
+        """The rows and the columns on screen, counted from one."""
+        shown = self.shown_rows()
+        room = self._room()
+        top = min(max(self.top, 0), max(len(shown) - room, 0))
+        first, last = self._column_span()
+        return GridPosition(
+            first_row=top + 1 if shown else 0,
+            last_row=min(top + room, len(shown)),
+            rows=len(shown),
+            first_column=first + 1 if self.columns else 0,
+            last_column=last + 1 if self.columns else 0,
+            columns=self.column_count,
+        )
