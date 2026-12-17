@@ -22,12 +22,15 @@ class SelectList:
 
     start is the index just after the SELECT keyword and end is the index of
     the FROM keyword, so query[start:end] is the field list with the
-    whitespace that surrounds it.
+    whitespace that surrounds it. table_start and table_end are the places of
+    the table name itself.
     """
 
     start: int
     end: int
     table: str
+    table_start: int = 0
+    table_end: int = 0
 
 
 def _words_outside(query: str) -> Iterator[tuple[int, int, str]]:
@@ -84,7 +87,14 @@ def find_select(query: str) -> SelectList | None:
         match = _IDENTIFIER.match(rest)
         if match is None:
             return None
-        return SelectList(select_end, start, match.group(0))
+        offset = len(query[end:]) - len(rest)
+        return SelectList(
+            select_end,
+            start,
+            match.group(0),
+            end + offset + match.start(),
+            end + offset + match.end(),
+        )
     return None
 
 
@@ -169,3 +179,30 @@ def add_fields(query: str, names: Iterable[str]) -> tuple[str, int] | None:
         new_core = f"{core}, {joined}"
     text = query[: found.start] + lead + new_core + trail + query[found.end :]
     return text, found.start + len(lead) + len(new_core)
+
+
+def set_table(query: str, name: str) -> tuple[str, int] | None:
+    """Name the table the query reads from. Returns the new query and the cursor spot.
+
+    The name replaces the table the query already has, and the cursor spot is
+    the end of the new name. A query with a SELECT and no FROM gets
+    ` FROM <name>` at its end. None comes back when the name cannot be placed:
+    no SELECT at all, or a FROM that names no table, such as a subquery.
+    """
+    found = find_select(query)
+    if found is not None:
+        text = query[: found.table_start] + name + query[found.table_end :]
+        return text, found.table_start + len(name)
+    select_end = None
+    for _start, end, word in _words_outside(query):
+        if select_end is None:
+            if word.lower() == "select":
+                select_end = end
+            continue
+        if word.lower() == "from":
+            # A FROM that names no table has nothing to replace.
+            return None
+    if select_end is None:
+        return None
+    text = query.rstrip() + f" FROM {name}"
+    return text, len(text)

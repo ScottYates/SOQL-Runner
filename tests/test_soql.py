@@ -2,7 +2,7 @@
 
 import unittest
 
-from soqlrunner.soql import add_fields, field_names, find_select, table_name
+from soqlrunner.soql import add_fields, field_names, find_select, set_table, table_name
 
 
 class TableNameTest(unittest.TestCase):
@@ -150,6 +150,51 @@ class AddFieldsTest(unittest.TestCase):
 
     def test_a_query_with_no_table_is_left_alone(self):
         self.assertIsNone(add_fields("SELECT Id", ["Name"]))
+
+
+class SetTableTest(unittest.TestCase):
+    def test_the_table_is_replaced(self):
+        text, cursor = set_table("SELECT Id FROM Account", "Contact")
+
+        self.assertEqual(text, "SELECT Id FROM Contact")
+        self.assertEqual(cursor, len("SELECT Id FROM Contact"))
+
+    def test_the_rest_of_the_query_is_kept(self):
+        text, _cursor = set_table(
+            "SELECT Id FROM Account WHERE Name = 'Bob'", "Contact"
+        )
+
+        self.assertEqual(text, "SELECT Id FROM Contact WHERE Name = 'Bob'")
+
+    def test_the_keywords_are_found_in_any_case(self):
+        text, _cursor = set_table("select Id from Account", "Contact")
+
+        self.assertEqual(text, "select Id from Contact")
+
+    def test_a_query_with_no_from_gets_one(self):
+        text, cursor = set_table("SELECT Id", "Contact")
+
+        self.assertEqual(text, "SELECT Id FROM Contact")
+        self.assertEqual(cursor, len("SELECT Id FROM Contact"))
+
+    def test_the_whitespace_at_the_end_is_dropped_before_the_from(self):
+        text, _cursor = set_table("SELECT Id\n", "Contact")
+
+        self.assertEqual(text, "SELECT Id FROM Contact")
+
+    def test_a_query_with_no_select_is_left_alone(self):
+        self.assertIsNone(set_table("FROM Account", "Contact"))
+
+    def test_an_empty_query_is_left_alone(self):
+        self.assertIsNone(set_table("", "Contact"))
+
+    def test_a_from_that_names_no_table_is_left_alone(self):
+        self.assertIsNone(
+            set_table("SELECT Id FROM (SELECT Name FROM Contact)", "Account")
+        )
+
+    def test_a_from_with_nothing_after_it_is_left_alone(self):
+        self.assertIsNone(set_table("SELECT Id FROM", "Contact"))
 
 
 if __name__ == "__main__":
