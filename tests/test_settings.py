@@ -253,7 +253,7 @@ class SchemaSectionTest(SettingsTestCase):
         )
 
     def test_a_relative_path_resolves_against_the_config_folder(self):
-        config = self.write_config("[schema]\npath = ..\\tools\\schema.py\n")
+        config = self.write_config("[schema]\npath = ../tools/schema.py\n")
 
         entry = settings.load_settings(config).schema
 
