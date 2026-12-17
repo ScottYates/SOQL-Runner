@@ -99,7 +99,9 @@ saved. The script still runs with the query as you typed it.
 ## Using it
 
 The screen has three boxed areas, each with its own colour; the focused one
-has a bold border. Focus starts in the login filter.
+has a bold border. Focus starts in the login filter. The login and history
+boxes sit side by side above the editor and take two thirds of the height
+between the title and the status line; the editor takes the rest.
 
 | Key | Where | What it does |
 | --- | --- | --- |

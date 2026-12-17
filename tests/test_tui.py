@@ -15,6 +15,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
+from prompt_toolkit.data_structures import Size
 from prompt_toolkit.input.defaults import create_pipe_input
 from prompt_toolkit.output.base import DummyOutput
 from prompt_toolkit.output.plain_text import PlainTextOutput
@@ -53,6 +54,16 @@ _EOF = object()
 def row_text(row):
     """The text of one rendered row, without its styles."""
     return "".join(text for _style, text in row)
+
+
+class ShortOutput(DummyOutput):
+    """A terminal that is only this many rows tall."""
+
+    def __init__(self, rows: int) -> None:
+        self.rows = rows
+
+    def get_size(self) -> Size:
+        return Size(rows=self.rows, columns=80)
 
 
 class FakeRunner:
@@ -855,6 +866,54 @@ class BoxesAndColourTest(TuiTestCase):
         )
 
         self.assertIn("┌─ Output - ABC-DEV-UAT ", buffer.getvalue())
+
+
+class MainLayoutTest(TuiTestCase):
+    async def test_the_login_and_history_boxes_share_a_row(self):
+        tui = await self.drive([])
+
+        self.assertEqual(tui.login_box.height, tui.history_box.height)
+        self.assertLess(tui.login_box.width, tui.history_box.width)
+        self.assertEqual(
+            tui.login_box.width + tui.history_box.width, tui.editor_box.width
+        )
+
+    async def test_the_row_of_boxes_takes_two_thirds_of_the_height(self):
+        tui = await self.drive([])
+
+        row = tui.login_box.height
+        editor = tui.editor_box.height
+
+        # The headless terminal is 40 rows. The title, the status line and the
+        # hint line take three, and the row and the editor share the rest.
+        self.assertEqual(row + editor, 40 - 3)
+        self.assertLessEqual(abs(row - 2 * editor), 2)
+
+    async def test_the_login_box_takes_a_third_of_the_width(self):
+        tui = await self.drive([])
+
+        login = tui.login_box.width
+        history = tui.history_box.width
+
+        self.assertLessEqual(abs(history - 2 * login), 2)
+
+    async def test_the_editor_keeps_its_three_lines_on_a_short_terminal(self):
+        tui = await self.drive([], output=ShortOutput(12))
+
+        self.assertEqual(tui.editor_box.height, 5)
+        self.assertEqual(tui.login_box.height, 4)
+
+    async def test_the_boxes_are_drawn_side_by_side_with_the_editor_below(self):
+        buffer = StringIO()
+
+        await self.drive([], output=PlainTextOutput(buffer))
+
+        lines = buffer.getvalue().split("\n")
+        top = next(index for index, line in enumerate(lines) if "┌─ Login " in line)
+        editor = next(index for index, line in enumerate(lines) if "┌─ SOQL " in line)
+
+        self.assertIn("┌─ History", lines[top])
+        self.assertGreater(editor, top)
 
 
 class EmptyHistoryTest(TuiTestCase):

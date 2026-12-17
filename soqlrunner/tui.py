@@ -34,8 +34,11 @@ from .scriptdef import build_argv, build_schema_argv, describe_command
 from .settings import SchemaEntry, ScriptEntry, Settings
 from .soql import add_fields, field_names, table_name
 
-LOGIN_ROWS = 8
-HISTORY_ROWS = 10
+# Rows the main view always spends outside the two lists: the title line, the
+# status line and the hint line.
+FIXED_ROWS = 3
+# The editor box needs its top and bottom lines and three lines of text.
+EDITOR_BOX_ROWS = 5
 # A lone Esc is a prefix of the Ctrl+Enter sequence, so it waits this long
 # before it is treated as Esc. The two keys of Ctrl+Enter arrive together.
 KEY_TIMEOUT = 0.05
@@ -86,6 +89,20 @@ class SlicedLines(UIControl):
         )
 
 
+class TwoThirdsRow(VSplit):
+    """The row of two boxes: two thirds of the height, never the editor's rows.
+
+    prompt_toolkit divides what is left after every child's minimum, so a
+    minimum on the editor box would bend the two thirds. Capping the row
+    instead keeps the ratio at any normal height, and on a short terminal the
+    editor keeps its three lines and the row takes what is left.
+    """
+
+    def preferred_height(self, width: int, max_available_height: int) -> Dimension:
+        room = max(max_available_height - FIXED_ROWS - EDITOR_BOX_ROWS, 0)
+        return Dimension(max=room, weight=2)
+
+
 class BoxedArea:
     """An area in a box: a top line carrying its name, two rails, a bottom line.
 
@@ -95,11 +112,16 @@ class BoxedArea:
     dropped when there is none.
     """
 
-    def __init__(self, body, name, area, focused=None, right=None) -> None:
+    def __init__(
+        self, body, name, area, focused=None, right=None, width=None, height=None
+    ) -> None:
         self._name = name
         self._area = area
         self._focused = focused if focused is not None else (lambda: False)
         self._right = right
+        # The size the box was last drawn at, known only when it is drawn.
+        self.width = 1
+        self.height = 1
         self.container = HSplit(
             [
                 Window(
@@ -117,7 +139,9 @@ class BoxedArea:
                     SlicedLines(lambda height, width: [self.bottom_line(width)]),
                     height=1,
                 ),
-            ]
+            ],
+            width=width,
+            height=height,
         )
 
     def __pt_container__(self):
@@ -130,6 +154,7 @@ class BoxedArea:
         return f"class:border.{self._area}" + (".focus" if self._focused() else "")
 
     def top_line(self, width: int) -> StyleAndTextTuples:
+        self.width = width
         border = self.border_class()
         label = f" {self.name()} "
         room = width - 3
@@ -152,6 +177,9 @@ class BoxedArea:
         return [(self.border_class(), "└" + "─" * max(0, width - 2) + "┘")]
 
     def _rail(self, height: int, width: int) -> list[StyleAndTextTuples]:
+        # The rails sit between the top and bottom lines, so the box is two
+        # rows taller than they are.
+        self.height = height + 2
         return [[(self.border_class(), "│")] for _ in range(height)]
 
 
@@ -254,13 +282,14 @@ class Tui:
                     self.login_filter,
                     Window(
                         SlicedLines(self._login_rows),
-                        height=Dimension(min=1, max=LOGIN_ROWS),
+                        height=Dimension(min=1),
                     ),
                 ]
             ),
             lambda: "Login",
             "login",
             lambda: self._has_focus(self.login_filter),
+            width=Dimension(weight=1),
         )
         self.history_box = BoxedArea(
             HSplit(
@@ -268,19 +297,21 @@ class Tui:
                     self.history_filter,
                     Window(
                         SlicedLines(self._history_rows),
-                        height=Dimension(min=1, max=HISTORY_ROWS),
+                        height=Dimension(min=1),
                     ),
                 ]
             ),
             self._history_name,
             "history",
             lambda: self._has_focus(self.history_filter),
+            width=Dimension(weight=2),
         )
         self.editor_box = BoxedArea(
             self.editor,
             lambda: "SOQL",
             "editor",
             lambda: self._has_focus(self.editor),
+            height=Dimension(weight=1),
         )
         self.output_box = BoxedArea(
             Window(SlicedLines(self._output_rows)),
@@ -298,8 +329,7 @@ class Tui:
         main = HSplit(
             [
                 Window(FormattedTextControl(self._title_text), height=1),
-                self.login_box,
-                self.history_box,
+                TwoThirdsRow([self.login_box, self.history_box]),
                 self.editor_box,
                 Window(FormattedTextControl(self._status_text), height=1),
                 Window(FormattedTextControl(self._hint_text), height=1),
