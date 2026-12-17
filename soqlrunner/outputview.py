@@ -13,15 +13,9 @@ from pathlib import Path
 
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 
-from .jsontable import pad_table, table_data
+from .jsontable import table_data
 from .output import Match, OutputBuffer
 from .tablegrid import TableGrid
-
-# In the table the first two lines, the column names and the rule under them,
-# are drawn at the top of the pane and never scroll. The grid draws them; this
-# is left for the CSV until Task 6 rewrites it.
-FROZEN_ROWS = 2
-
 
 @dataclass(frozen=True)
 class Position:
@@ -314,25 +308,16 @@ class OutputView:
             return
         self.message = f"saved {path}"
 
-    def _shown_table_rows(self, lines: list[str]) -> list[int]:
-        """The table lines the pane is showing, with the search flags in force."""
-        scratch = OutputBuffer()
-        scratch.append_lines(lines)
-        scratch.set_filter(
-            self.needle, self.match_case, self.use_regex, self.hide_non_matching
-        )
-        return [
-            index for index, _text in scratch.visible_rows() if index >= FROZEN_ROWS
-        ]
-
     def save_table_csv(self, folder: Path) -> None:
         """Write the table rows the pane is showing as CSV, and say what happened."""
         data = table_data("\n".join(self.buffer.lines()))
         if data is None:
             self.message = "not a JSON list of records"
             return
-        columns, rows = data
-        shown = self._shown_table_rows(pad_table(columns, rows))
+        grid = TableGrid(*data)
+        grid.set_search(
+            self.needle, self.match_case, self.use_regex, self.hide_non_matching
+        )
         path = self._new_output_path(folder, ".csv")
         if path is None:
             return
@@ -341,9 +326,9 @@ class OutputView:
             # and newline="" leaves the line endings to the csv writer.
             with path.open("w", encoding="utf-8-sig", newline="") as handle:
                 writer = csv.writer(handle)
-                writer.writerow(columns)
-                for index in shown:
-                    writer.writerow(rows[index - FROZEN_ROWS])
+                writer.writerow(grid.columns)
+                for row in grid.csv_rows():
+                    writer.writerow(row)
         except OSError as exc:
             self.message = f"could not save: {exc}"
             return

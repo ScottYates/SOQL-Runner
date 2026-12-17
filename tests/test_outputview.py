@@ -450,6 +450,30 @@ class TableCsvTest(unittest.TestCase):
 
         self.assertEqual(len(list(folder.glob("soql-output-*.csv"))), 1)
 
+    def test_a_capped_cell_is_written_in_full(self):
+        view = OutputView()
+        view.append_lines(['[{"Name": "%s"}]' % ("x" * 100)])
+        view.toggle_table()
+
+        view.save_table_csv(self.tmp)
+
+        self.assertEqual(
+            self.rows_of(self.saved(self.tmp)), [["Name"], ["x" * 100]]
+        )
+
+    def test_a_needle_that_only_spans_two_cells_hides_the_row(self):
+        # The pane searches the cells, so a needle that runs across the gap
+        # between two of them matches nothing and the row is not shown.
+        view = OutputView()
+        view.append_lines(['[{"A": "ab", "B": "cd"}]'])
+        view.toggle_hide()
+
+        view.apply_search("b | c")
+
+        view.save_table_csv(self.tmp)
+
+        self.assertEqual(self.rows_of(self.saved(self.tmp)), [["A", "B"]])
+
 
 class PositionTest(unittest.TestCase):
     """Where the pane is, as the border shows it."""
