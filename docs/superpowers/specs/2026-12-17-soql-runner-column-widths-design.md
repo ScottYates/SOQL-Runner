@@ -89,8 +89,9 @@ Three requests, in his words:
   column name, the value the width. A key that begins with `width.` is a
   width; every other key stays a query, exactly as today, so a query saved under
   a key that is not a number still loads.
-- The column name in the key is escaped the way a query is, and `=` and `:` as
-  well, because either would end the key when the file is read back.
+- The column name in the key is percent-encoded, so it can never hold a `=`, a
+  `:` or a line break, each of which would end the key when the file is read
+  back. An ordinary name is written as it is, so the file stays readable.
 - `quit()` saves the history file with the widths in it, so Ctrl+Q and Ctrl+C
   both save. A file that cannot be written is reported on the status line, as
   the history save after a run already is.
@@ -133,7 +134,7 @@ New cases in `tests/test_history.py`:
 - A key beginning with `width.` is read as a width, and every other key is
   still read as a query.
 - A login with widths and no queries is still written.
-- A column name that needs escaping round trips.
+- A column name holding `=`, `:`, a backslash or a line break round trips.
 - `clear` forgets the widths.
 - A file with no widths loads as no widths.
 
