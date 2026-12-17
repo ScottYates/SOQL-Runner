@@ -343,3 +343,92 @@ class LoadTidyTest(HistoryTestCase):
         reloaded.load()
 
         self.assertEqual(reloaded.queries("a@b.com"), ["SELECT Id"])
+
+
+class WidthTest(HistoryTestCase):
+    def test_the_widths_round_trip_through_save_and_load(self):
+        store = history.History(self.path, limit=10)
+        store.add("a@b.com", "SELECT 1")
+        store.set_widths("a@b.com", {"Name": 42, "Account.Name": 7})
+
+        store.save()
+        reloaded = history.History(self.path, limit=10)
+        reloaded.load()
+
+        self.assertEqual(reloaded.widths("a@b.com"), {"Name": 42, "Account.Name": 7})
+
+    def test_a_width_key_is_not_read_as_a_query(self):
+        store = history.History(self.path, limit=10)
+        store.add("a@b.com", "SELECT 1")
+        store.set_widths("a@b.com", {"Name": 42})
+
+        store.save()
+        reloaded = history.History(self.path, limit=10)
+        reloaded.load()
+
+        self.assertEqual(reloaded.queries("a@b.com"), ["SELECT 1"])
+
+    def test_a_query_under_a_key_that_is_not_a_number_still_loads(self):
+        self.path.write_text("[a@b.com]\nfirst = SELECT 1\n", encoding="utf-8")
+        store = history.History(self.path, limit=10)
+
+        store.load()
+
+        self.assertEqual(store.queries("a@b.com"), ["SELECT 1"])
+
+    def test_a_column_name_that_needs_escaping_round_trips(self):
+        store = history.History(self.path, limit=10)
+        store.set_widths("a@b.com", {"a=b": 5, "c:d": 6, "e\\f": 7, "g\nh": 8})
+
+        store.save()
+        reloaded = history.History(self.path, limit=10)
+        reloaded.load()
+
+        self.assertEqual(
+            reloaded.widths("a@b.com"), {"a=b": 5, "c:d": 6, "e\\f": 7, "g\nh": 8}
+        )
+
+    def test_a_login_with_widths_and_no_queries_is_written(self):
+        store = history.History(self.path, limit=10)
+        store.set_widths("a@b.com", {"Name": 42})
+
+        store.save()
+        reloaded = history.History(self.path, limit=10)
+        reloaded.load()
+
+        self.assertEqual(reloaded.widths("a@b.com"), {"Name": 42})
+
+    def test_clear_forgets_the_widths(self):
+        store = history.History(self.path, limit=10)
+        store.add("a@b.com", "SELECT 1")
+        store.set_widths("a@b.com", {"Name": 42})
+
+        store.clear("a@b.com")
+
+        self.assertEqual(store.widths("a@b.com"), {})
+
+    def test_a_login_whose_widths_are_gone_writes_no_width_keys(self):
+        store = history.History(self.path, limit=10)
+        store.add("a@b.com", "SELECT 1")
+        store.set_widths("a@b.com", {"Name": 42})
+        store.set_widths("a@b.com", {})
+
+        store.save()
+
+        self.assertNotIn("width.", self.path.read_text(encoding="utf-8"))
+
+    def test_a_file_with_no_widths_loads_as_no_widths(self):
+        self.path.write_text("[a@b.com]\n1 = SELECT 1\n", encoding="utf-8")
+        store = history.History(self.path, limit=10)
+
+        store.load()
+
+        self.assertEqual(store.widths("a@b.com"), {})
+
+    def test_a_width_that_is_not_a_number_is_ignored(self):
+        self.path.write_text("[a@b.com]\nwidth.Name = wide\n", encoding="utf-8")
+        store = history.History(self.path, limit=10)
+
+        store.load()
+
+        self.assertEqual(store.widths("a@b.com"), {})
