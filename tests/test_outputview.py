@@ -178,10 +178,11 @@ class TableViewTest(unittest.TestCase):
         view.toggle_table()
 
         self.assertTrue(view.table)
-        lines = view.active.lines()
-        self.assertEqual([name.strip() for name in lines[0].split("|")], ["Id", "Name"])
-        self.assertIn("006", lines[2])
-        self.assertIn("Second", lines[3])
+        self.assertIsNotNone(view.grid)
+        rows = view.rows(6, 40)
+        self.assertIn("Id", row_text(rows[0]))
+        self.assertIn("006", row_text(rows[2]))
+        self.assertIn("Second", row_text(rows[3]))
 
     def test_the_table_says_when_the_output_is_not_json(self):
         view = OutputView()
@@ -190,6 +191,7 @@ class TableViewTest(unittest.TestCase):
         view.toggle_table()
 
         self.assertFalse(view.table)
+        self.assertIsNone(view.grid)
         self.assertEqual(view.message, "not a JSON list of records")
 
     def test_toggling_twice_goes_back_to_the_text(self):
@@ -199,15 +201,17 @@ class TableViewTest(unittest.TestCase):
         view.toggle_table()
 
         self.assertFalse(view.table)
+        self.assertIsNone(view.grid)
         self.assertIs(view.active, view.buffer)
 
-    def test_searching_looks_at_the_table_lines(self):
+    def test_searching_looks_at_the_whole_cell_values(self):
         view = self.filled_json()
         view.toggle_table()
 
         view.apply_search("Second")
 
-        self.assertEqual([match.line_index for match in view.active.matches()], [3])
+        self.assertEqual(view.match_count(), 1)
+        self.assertEqual(view.error, "")
 
     def test_saving_still_writes_the_raw_output(self):
         view = self.filled_json()
@@ -224,51 +228,6 @@ WIDE_JSON = (
     '[{"Id": "0063k00000vxnbmBAD",'
     ' "Name": "ISI - 12/31/2003 - TESTING Center, Inc."}]'
 )
-
-
-class TableSideScrollTest(unittest.TestCase):
-    def wide_view(self, width=20):
-        view = OutputView()
-        view.append_lines([WIDE_JSON])
-        view.toggle_table()
-        view.rows(5, width)
-        return view
-
-    def test_the_table_scrolls_sideways(self):
-        view = self.wide_view()
-
-        view.scroll_side(8)
-
-        self.assertEqual(view.left, 8)
-        self.assertEqual(
-            row_text(view.rows(5, 20)[0]), view.active.lines()[0][8:28]
-        )
-
-    def test_side_scrolling_stops_at_both_edges(self):
-        view = self.wide_view()
-
-        view.scroll_side(-100)
-        self.assertEqual(view.left, 0)
-
-        view.scroll_side(1000)
-        self.assertEqual(view.left, view.active.widest_line() - 20)
-
-    def test_side_scrolling_does_nothing_in_text_mode(self):
-        view = OutputView()
-        view.append_lines([WIDE_JSON])
-        view.rows(5, 20)
-
-        view.scroll_side(8)
-
-        self.assertEqual(view.left, 0)
-
-    def test_leaving_the_table_puts_the_side_scroll_back(self):
-        view = self.wide_view()
-        view.scroll_side(8)
-
-        view.toggle_table()
-
-        self.assertEqual(view.left, 0)
 
 
 class HomeEndTest(unittest.TestCase):
@@ -325,73 +284,27 @@ class TableHeaderTest(unittest.TestCase):
     def texts(self, view):
         return [row_text(row) for row in view.rows(self.HEIGHT, self.WIDTH)]
 
-    def test_the_header_and_rule_are_the_first_two_rows_at_the_top(self):
+    def test_the_header_and_rule_are_the_first_two_rows(self):
         view = self.table_view()
-        view.scroll_home()
 
         rows = self.texts(view)
 
-        self.assertEqual(rows[0], view.active.line(0))
-        self.assertEqual(rows[1], view.active.line(1))
+        self.assertIn("Id", rows[0])
+        self.assertIn("Name", rows[0])
+        self.assertTrue(set(rows[1]) <= set("-+"))
         self.assertIn("000", rows[2])
 
-    def test_the_header_and_rule_stay_while_the_rows_are_scrolled(self):
+    def test_the_header_stays_while_the_bar_moves_down(self):
         view = self.table_view()
-        view.scroll_home()
-        view.scroll(5)
+
+        view.select_row(15)
 
         rows = self.texts(view)
-
-        self.assertEqual(rows[0], view.active.line(0))
-        self.assertEqual(rows[1], view.active.line(1))
-        self.assertIn("005", rows[2])
-
-    def test_the_header_and_rule_stay_at_the_bottom(self):
-        view = self.table_view()
-        view.scroll_end()
-
-        rows = self.texts(view)
-
-        self.assertEqual(rows[0], view.active.line(0))
-        self.assertEqual(rows[1], view.active.line(1))
-        self.assertIn("016", rows[2])
-        self.assertIn("019", rows[-1])
-
-    def test_a_page_scroll_moves_by_the_data_height(self):
-        view = self.table_view()
-        view.scroll_home()
-
-        view.scroll_page(1)
-
-        self.assertIn("004", self.texts(view)[2])
-
-    def test_the_header_moves_sideways_with_the_rows(self):
-        view = OutputView()
-        view.append_lines([WIDE_JSON])
-        view.toggle_table()
-        view.rows(5, 20)
-
-        view.scroll_side(8)
-
-        rows = [row_text(row) for row in view.rows(5, 20)]
-        self.assertEqual(rows[0], view.active.line(0)[8:28])
-        self.assertEqual(rows[1], view.active.line(1)[8:28])
-        self.assertEqual(rows[2], view.active.line(2)[8:28])
-
-    def test_the_header_stays_when_hide_leaves_it_out(self):
-        view = self.table_view()
-        view.toggle_hide()
-
-        view.apply_search("row 1")
-
-        rows = self.texts(view)
-        self.assertEqual(rows[0], view.active.line(0))
-        self.assertEqual(rows[1], view.active.line(1))
-        self.assertIn("row 1", rows[2])
+        self.assertIn("Id", rows[0])
+        self.assertIn("015", rows[-1])
 
     def test_the_header_row_is_bold_and_the_rows_are_not(self):
         view = self.table_view()
-        view.scroll_home()
 
         rows = view.rows(self.HEIGHT, self.WIDTH)
 
@@ -403,26 +316,22 @@ class TableHeaderTest(unittest.TestCase):
             all("class:table.header" not in style for style, _text in rows[2])
         )
 
-    def test_next_match_reveals_a_data_row_in_the_table(self):
+    def test_a_page_moves_the_bar_a_screen_of_rows(self):
         view = self.table_view()
-        view.apply_search("row 19")
-        view.rows(self.HEIGHT, self.WIDTH)
 
-        view.next_match()
+        view.select_page(1)
 
-        self.assertIsNotNone(view.active.current())
-        self.assertIn("019", self.texts(view)[-1])
+        self.assertEqual(view.grid.row_index, 4)
 
-    def test_a_match_in_the_locked_header_does_not_scroll(self):
+    def test_hide_leaves_only_the_rows_with_a_match(self):
         view = self.table_view()
-        view.apply_search("Name")
-        view.rows(self.HEIGHT, self.WIDTH)
-        view.scroll(3)
+        view.toggle_hide()
 
-        view.next_match()
+        view.apply_search("row 1")
 
-        self.assertEqual(view.active.current().line_index, 0)
-        self.assertEqual(view.top, 3)
+        rows = self.texts(view)
+        self.assertIn("Id", rows[0])
+        self.assertIn("row 1", rows[2])
 
 
 CSV_RECORDS = (
@@ -559,7 +468,7 @@ class PositionTest(unittest.TestCase):
         self.assertEqual((spot.first, spot.last, spot.total), (91, 100, 100))
         self.assertEqual(spot.percent, 100)
         self.assertEqual(spot.where, "following")
-        self.assertEqual(spot.left, 0)
+        self.assertEqual(spot.columns, 0)
 
     def test_the_top_reads_as_top(self):
         view = self.filled()
@@ -610,31 +519,24 @@ class PositionTest(unittest.TestCase):
         view.append_lines([MANY_RECORDS])
         view.toggle_table()
         view.rows(6, 40)
-        view.scroll_home()
 
         spot = view.position()
 
         self.assertEqual((spot.first, spot.last, spot.total), (1, 4, 20))
-        self.assertEqual(spot.where, "top")
+        self.assertEqual(
+            (spot.first_column, spot.last_column, spot.columns), (1, 2, 2)
+        )
 
-    def test_the_table_reports_the_sideways_offset(self):
+    def test_the_text_view_reports_no_columns(self):
         view = OutputView()
         view.append_lines([WIDE_JSON])
-        view.toggle_table()
         view.rows(5, 20)
-        view.scroll_side(8)
 
         spot = view.position()
 
-        self.assertEqual(spot.left, 8)
-        self.assertEqual(spot.total, 1)
-
-    def test_the_text_view_reports_no_sideways_offset(self):
-        view = OutputView()
-        view.append_lines([WIDE_JSON])
-        view.rows(5, 20)
-
-        self.assertEqual(view.position().left, 0)
+        self.assertEqual(
+            (spot.first_column, spot.last_column, spot.columns), (0, 0, 0)
+        )
 
     def test_an_empty_output_has_no_rows(self):
         view = OutputView()
@@ -644,3 +546,60 @@ class PositionTest(unittest.TestCase):
 
         self.assertEqual((spot.first, spot.last, spot.total), (0, 0, 0))
         self.assertEqual(spot.percent, 0)
+
+
+class TableSelectionTest(unittest.TestCase):
+    """The bar is moved through the view, and the grid is rebuilt as output arrives."""
+
+    def view(self):
+        view = OutputView()
+        view.append_lines([MANY_RECORDS])
+        view.toggle_table()
+        view.rows(6, 40)
+        return view
+
+    def test_the_bar_moves_through_the_view(self):
+        view = self.view()
+
+        view.select_row(1)
+        view.select_column(1)
+
+        self.assertEqual((view.grid.row_index, view.grid.column_index), (1, 1))
+
+    def test_selecting_does_nothing_in_the_text_view(self):
+        view = OutputView()
+        view.append_lines(["one", "two"])
+
+        view.select_row(1)
+        view.select_column(1)
+        view.select_page(1)
+        view.select_column_edge(True)
+
+        self.assertIsNone(view.grid)
+
+    def test_more_output_keeps_the_bar(self):
+        view = OutputView()
+        view.append_lines(['[{"Id": "1"}, {"Id": "2"}]'])
+        view.toggle_table()
+        view.select_row(1)
+
+        view.append_lines(['[{"Id": "1"}, {"Id": "2"}, {"Id": "3"}]'])
+
+        self.assertTrue(view.table)
+        self.assertEqual(view.grid.row_index, 1)
+
+    def test_more_output_that_is_not_json_leaves_the_table_on(self):
+        view = OutputView()
+        view.append_lines(['[{"Id": "1"}]'])
+        view.toggle_table()
+
+        view.append_lines(["[exit code 0]"])
+
+        self.assertTrue(view.table)
+        self.assertEqual(view.grid.row_count, 1)
+
+    def test_there_is_no_cell_to_open_in_the_text_view(self):
+        view = OutputView()
+        view.append_lines(["one", "two"])
+
+        self.assertIsNone(view.selected_cell())

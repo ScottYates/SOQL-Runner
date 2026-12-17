@@ -13,21 +13,24 @@ from pathlib import Path
 
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 
-from .jsontable import pad_table, table_data, table_lines
+from .jsontable import pad_table, table_data
 from .output import Match, OutputBuffer
+from .tablegrid import TableGrid
 
 # In the table the first two lines, the column names and the rule under them,
-# are drawn at the top of the pane and never scroll.
+# are drawn at the top of the pane and never scroll. The grid draws them; this
+# is left for the CSV until Task 6 rewrites it.
 FROZEN_ROWS = 2
 
 
 @dataclass(frozen=True)
 class Position:
-    """Where the pane is: the rows on screen and how far down they sit.
+    """Where the pane is: the rows on screen and, in the table, the columns.
 
-    first, last and total count the rows that scroll, so in the table the
-    locked header is not counted. percent is the last row over the total, the
-    way vim shows it. where is "top", "bottom", "following" or "".
+    first, last and total count the rows that scroll. percent is the last row
+    over the total, the way vim shows it, and where is "top", "bottom",
+    "following" or "". The columns are counted from one and are all zero in
+    the text view.
     """
 
     first: int
@@ -35,7 +38,9 @@ class Position:
     total: int
     percent: int
     where: str
-    left: int
+    first_column: int = 0
+    last_column: int = 0
+    columns: int = 0
 
 
 def _line_fragments(
@@ -61,43 +66,18 @@ def _line_fragments(
     return fragments
 
 
-def _slice_fragments(
-    fragments: StyleAndTextTuples, left: int, width: int
-) -> StyleAndTextTuples:
-    """The part of a styled row between left and left + width."""
-    if left <= 0 and sum(len(text) for _style, text in fragments) <= width:
-        return fragments
-    out: StyleAndTextTuples = []
-    position = 0
-    room = width
-    for style, text in fragments:
-        if room <= 0:
-            break
-        skip = left - position
-        position += len(text)
-        if skip >= len(text):
-            continue
-        piece = text[max(skip, 0) :]
-        if len(piece) > room:
-            piece = piece[:room]
-        out.append((style, piece))
-        room -= len(piece)
-    return out
-
-
 class OutputView:
     """The state of the full-screen output view."""
 
     def __init__(self, buffer: OutputBuffer | None = None) -> None:
         self.buffer = buffer if buffer is not None else OutputBuffer()
-        self.table_buffer: OutputBuffer | None = None
+        self.grid: TableGrid | None = None
         self.table = False
         self.needle = ""
         self.match_case = False
         self.use_regex = False
         self.hide_non_matching = False
         self.top = 0
-        self.left = 0
         self.follow = True
         self.height = 1
         self.width = 1
@@ -106,9 +86,7 @@ class OutputView:
 
     @property
     def active(self) -> OutputBuffer:
-        """The buffer the pane is showing: the table when it is on."""
-        if self.table and self.table_buffer is not None:
-            return self.table_buffer
+        """The captured text; while the table is on the grid draws instead."""
         return self.buffer
 
     def append_lines(self, lines: list[str]) -> None:
@@ -120,8 +98,7 @@ class OutputView:
         """Switch between the captured text and a table built from it."""
         if self.table:
             self.table = False
-            self.table_buffer = None
-            self.left = 0
+            self.grid = None
             self.apply_search(self.needle)
             return
         if not self._rebuild_table():
@@ -129,90 +106,118 @@ class OutputView:
 
     def _rebuild_table(self) -> bool:
         """Rebuild the table from the captured text; False when there is none."""
-        lines = table_lines("\n".join(self.buffer.lines()))
-        self.left = 0
-        if lines is None:
+        data = table_data("\n".join(self.buffer.lines()))
+        if data is None:
             self.table = False
-            self.table_buffer = None
+            self.grid = None
             self.apply_search(self.needle)
             return False
-        self.table_buffer = OutputBuffer()
-        self.table_buffer.append_lines(lines)
+        grid = TableGrid(*data)
+        if self.grid is not None:
+            # More output arrived while the table was on, so the bar and the
+            # search carry over to the new grid.
+            grid.inherit(self.grid)
+        else:
+            grid.set_search(
+                self.needle, self.match_case, self.use_regex, self.hide_non_matching
+            )
+        self.grid = grid
         self.table = True
-        self.apply_search(self.needle)
         return True
 
-    def scroll_side(self, columns: int) -> None:
-        """Move the table sideways; the text view does not scroll sideways."""
-        if not self.table:
-            return
-        most = max(0, self.active.widest_line() - max(1, self.width))
-        self.left = min(max(self.left + columns, 0), most)
-
-    def _scroll_rows(self) -> list[tuple[int, str]]:
-        """The rows that scroll; in the table the locked header sits above them."""
-        visible = self.active.visible_rows()
-        if self.table:
-            return [row for row in visible if row[0] >= FROZEN_ROWS]
-        return visible
-
     def _room(self) -> int:
-        """How many scrolling rows the pane holds."""
-        return max(1, self.height - (FROZEN_ROWS if self.table else 0))
+        """How many rows the pane holds."""
+        return max(1, self.height)
 
     def rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
         """The rows to draw for a pane of this size.
 
         The height is only known here, so the pane's own height is recorded
-        for the scrolling methods, and following the tail is applied here. In
-        the table the locked header is drawn first and the data rows follow.
+        for the scrolling methods, and following the tail is applied here.
+        While the table is on, the grid draws the rows instead.
         """
         self.height = height
         self.width = width
-        active = self.active
-        scrolling = self._scroll_rows()
+        if self.table and self.grid is not None:
+            return self.grid.rows(height, width)
+        scrolling = self.buffer.visible_rows()
         room = self._room()
         most = max(0, len(scrolling) - room)
         if self.follow:
             self.top = most
         self.top = min(max(self.top, 0), most)
-        if self.table:
-            self.left = min(self.left, max(0, active.widest_line() - max(1, width)))
-        by_line = active.matches_by_line()
-        current = active.current()
+        by_line = self.buffer.matches_by_line()
+        current = self.buffer.current()
         rows: list[StyleAndTextTuples] = []
-        if self.table:
-            for index in range(min(FROZEN_ROWS, active.line_count())):
-                fragments = _line_fragments(
-                    active.line(index), by_line.get(index, []), current
-                )
-                fragments = _slice_fragments(fragments, self.left, width)
-                if index == 0:
-                    fragments = [
-                        (f"{style} class:table.header".strip(), text)
-                        for style, text in fragments
-                    ]
-                rows.append(fragments)
         for row in range(self.top, min(self.top + room, len(scrolling))):
             line_index, text = scrolling[row]
-            fragments = _line_fragments(text, by_line.get(line_index, []), current)
-            if self.table:
-                fragments = _slice_fragments(fragments, self.left, width)
-            rows.append(fragments)
+            rows.append(_line_fragments(text, by_line.get(line_index, []), current))
         return rows
 
     def apply_search(self, needle: str) -> None:
         """Run the search for this needle with the current flags."""
         self.needle = needle
-        error = self.active.set_filter(
+        self.message = ""
+        if self.table and self.grid is not None:
+            error = self.grid.set_search(
+                needle, self.match_case, self.use_regex, self.hide_non_matching
+            )
+            self.error = error or ""
+            return
+        error = self.buffer.set_filter(
             needle, self.match_case, self.use_regex, self.hide_non_matching
         )
         self.error = error or ""
-        self.message = ""
         self.top = 0
         # An empty search shows the tail again; a search holds the pane at the
         # first match.
         self.follow = not needle
+
+    def match_count(self) -> int:
+        """How many matches the search has, in the table or in the text."""
+        if self.table and self.grid is not None:
+            return self.grid.match_count()
+        return self.buffer.match_count()
+
+    def next_match(self) -> None:
+        if self.table and self.grid is not None:
+            self.grid.next_match()
+            return
+        self.buffer.next_match()
+        self._reveal_current()
+
+    def previous_match(self) -> None:
+        if self.table and self.grid is not None:
+            self.grid.previous_match()
+            return
+        self.buffer.previous_match()
+        self._reveal_current()
+
+    def select_row(self, step: int) -> None:
+        """Move the bar down or up the rows shown; nothing in the text view."""
+        if self.grid is not None:
+            self.grid.move_row(step)
+
+    def select_column(self, step: int) -> None:
+        """Move the bar left or right; nothing in the text view."""
+        if self.grid is not None:
+            self.grid.move_column(step)
+
+    def select_page(self, direction: int) -> None:
+        """Move the bar a screen of rows; nothing in the text view."""
+        if self.grid is not None:
+            self.grid.page_row(direction)
+
+    def select_column_edge(self, last: bool) -> None:
+        """Put the bar on the first or the last column; nothing in the text view."""
+        if self.grid is not None:
+            self.grid.jump_column(last)
+
+    def selected_cell(self) -> tuple[str, str] | None:
+        """The title and the whole value of the cell the bar is on, or None."""
+        if self.grid is None or not self.grid.has_selection():
+            return None
+        return self.grid.selected_title(), self.grid.selected_value()
 
     def toggle_match_case(self) -> None:
         self.match_case = not self.match_case
@@ -226,17 +231,9 @@ class OutputView:
         self.hide_non_matching = not self.hide_non_matching
         self.apply_search(self.needle)
 
-    def next_match(self) -> None:
-        self.active.next_match()
-        self._reveal_current()
-
-    def previous_match(self) -> None:
-        self.active.previous_match()
-        self._reveal_current()
-
     def scroll(self, lines: int) -> None:
         """Scroll by a number of lines. At the bottom the pane follows again."""
-        most = max(0, len(self._scroll_rows()) - self._room())
+        most = max(0, len(self.buffer.visible_rows()) - self._room())
         self.top = min(max(self.top + lines, 0), most)
         self.follow = self.top >= most
 
@@ -248,13 +245,30 @@ class OutputView:
         self.follow = False
         self.top = 0
 
+    def scroll_end(self) -> None:
+        """Go to the last page and follow the tail again."""
+        self.follow = True
+        self.top = max(0, len(self.buffer.visible_rows()) - self._room())
+
     def position(self) -> Position:
         """Where the pane is right now, without waiting for the next draw.
 
         The border is drawn before the pane, so this works the position out
         from the current scroll state and the height the last draw recorded.
         """
-        scrolling = self._scroll_rows()
+        if self.table and self.grid is not None:
+            spot = self.grid.position()
+            return Position(
+                spot.first_row,
+                spot.last_row,
+                spot.rows,
+                0,
+                "",
+                spot.first_column,
+                spot.last_column,
+                spot.columns,
+            )
+        scrolling = self.buffer.visible_rows()
         total = len(scrolling)
         room = self._room()
         most = max(0, total - room)
@@ -270,14 +284,7 @@ class OutputView:
             where = "bottom"
         else:
             where = ""
-        return Position(
-            first, last, total, percent, where, self.left if self.table else 0
-        )
-
-    def scroll_end(self) -> None:
-        """Go to the last page and follow the tail again."""
-        self.follow = True
-        self.top = max(0, len(self._scroll_rows()) - self._room())
+        return Position(first, last, total, percent, where)
 
     def _new_output_path(self, folder: Path, suffix: str) -> Path | None:
         """A fresh soql-output file in folder, or None when the folder fails."""
@@ -343,24 +350,12 @@ class OutputView:
         self.message = f"saved {path}"
 
     def _reveal_current(self) -> None:
-        active = self.active
-        current = active.current()
+        current = self.buffer.current()
         if current is None:
             return
-        if self.table and current.line_index < FROZEN_ROWS:
-            # The locked header is always on screen, so nothing has to move.
-            return
-        row = active.visible_row(current.line_index)
+        row = self.buffer.visible_row(current.line_index)
         if row is None:
             return
-        if self.table:
-            # The visible row counts the locked lines that are still visible;
-            # the data rows start after them.
-            row -= sum(
-                1
-                for index in range(FROZEN_ROWS)
-                if active.visible_row(index) is not None
-            )
         self.follow = False
         room = self._room()
         if row < self.top:

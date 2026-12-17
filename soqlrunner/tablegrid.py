@@ -288,7 +288,9 @@ class TableGrid:
         rule: StyleAndTextTuples = []
         for column in range(first, last + 1):
             if header:
-                header.append(("", SEPARATOR))
+                # The whole header row is bold, the gap between two names
+                # included.
+                header.append(("class:table.header", SEPARATOR))
                 rule.append(("", RULE))
             style = "class:table.header"
             if column == self.column_index:
