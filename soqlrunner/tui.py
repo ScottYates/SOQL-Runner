@@ -27,12 +27,13 @@ from .console_input import create_key_input
 from .desktop import open_folder
 from .fuzzy import FuzzyMatch, fuzzy_filter
 from .history import History
+from .objects import Object, parse_objects
 from .outputview import OutputView
 from .tablegrid import wrap_text
 from .runner import ScriptRunner
 from .schema import Field, parse_schema
-from .scriptdef import build_argv, build_schema_argv, describe_command
-from .settings import SchemaEntry, ScriptEntry, Settings
+from .scriptdef import build_argv, build_objects_argv, build_schema_argv, describe_command
+from .settings import ObjectsEntry, SchemaEntry, ScriptEntry, Settings
 from .soql import add_fields, field_names, table_name
 
 # Rows the main view always spends outside the two lists: the title line, the
@@ -62,6 +63,8 @@ STYLE = Style.from_dict(
         "border.output.focus": "ansiyellow bold",
         "border.fields": "ansiblue",
         "border.fields.focus": "ansiblue bold",
+        "border.objects": "ansiwhite",
+        "border.objects.focus": "ansiwhite bold",
         "border.error": "ansiyellow",
         "match.login": "ansicyan bold",
         "match.history": "ansimagenta bold",
@@ -272,6 +275,24 @@ class Tui:
         self._schema_height = 1
         self._schema_message = ""
 
+        # The objects tool and the objects picker. The state is one of idle,
+        # loading, ready or failed; a failed request is never cached, so F8
+        # tries again.
+        self._objects_runner: ScriptRunner | None = None
+        self._objects_stop_thread: threading.Thread | None = None
+        self._objects_lines: list[str] = []
+        self._objects_items: tuple[Object, ...] = ()
+        self._objects_by_name: dict[str, Object] = {}
+        self._objects_state = "idle"
+        self._objects_note = ""
+        self._objects_login: str | None = None
+        self._objects_cache: dict[str, tuple[Object, ...]] = {}
+        self._objects_matches: list[FuzzyMatch] = []
+        self._objects_index = 0
+        self._objects_top = 0
+        self._objects_height = 1
+        self._objects_message = ""
+
         self.login_filter = TextArea(
             multiline=False, prompt=[("class:label", " filter ")]
         )
@@ -287,12 +308,16 @@ class Tui:
         self.fields_filter = TextArea(
             multiline=False, prompt=[("class:label", " filter ")]
         )
+        self.objects_filter = TextArea(
+            multiline=False, prompt=[("class:label", " filter ")]
+        )
 
         self.login_filter.buffer.on_text_changed += self._on_login_filter_changed
         self.history_filter.buffer.on_text_changed += self._on_history_filter_changed
         self.editor.buffer.on_text_changed += self._on_editor_changed
         self.search_field.buffer.on_text_changed += self._on_search_changed
         self.fields_filter.buffer.on_text_changed += self._on_fields_filter_changed
+        self.objects_filter.buffer.on_text_changed += self._on_objects_filter_changed
 
         self.login_box = BoxedArea(
             HSplit(
@@ -348,6 +373,12 @@ class Tui:
             self._cell_name,
             "output",
         )
+        self.objects_box = BoxedArea(
+            Window(SlicedLines(self._objects_rows)),
+            self._objects_name,
+            "objects",
+            lambda: self._has_focus(self.objects_filter),
+        )
 
         main = HSplit(
             [
@@ -380,6 +411,14 @@ class Tui:
                 Window(FormattedTextControl(self._cell_hint_text), height=1),
             ]
         )
+        objects_view = HSplit(
+            [
+                self.objects_box,
+                self.objects_filter,
+                Window(FormattedTextControl(self._objects_status_text), height=1),
+                Window(FormattedTextControl(self._objects_hint_text), height=1),
+            ]
+        )
         root = HSplit(
             [
                 ConditionalContainer(main, filter=Condition(lambda: self._view == "main")),
@@ -391,6 +430,9 @@ class Tui:
                 ),
                 ConditionalContainer(
                     cell_view, filter=Condition(lambda: self._view == "cell")
+                ),
+                ConditionalContainer(
+                    objects_view, filter=Condition(lambda: self._view == "objects")
                 ),
             ]
         )
@@ -496,6 +538,31 @@ class Tui:
     def fields_height(self) -> int:
         return self._schema_height
 
+    @property
+    def objects_state(self) -> str:
+        """idle, loading, ready or failed."""
+        return self._objects_state
+
+    @property
+    def objects_message(self) -> str:
+        return self._objects_message
+
+    @property
+    def objects_index(self) -> int:
+        return self._objects_index
+
+    @property
+    def objects_top(self) -> int:
+        return self._objects_top
+
+    @property
+    def objects_height(self) -> int:
+        return self._objects_height
+
+    @property
+    def objects_matches(self) -> list[FuzzyMatch]:
+        return self._objects_matches
+
     # -- what the widgets show ---------------------------------------------
 
     def _title_text(self) -> StyleAndTextTuples:
@@ -525,6 +592,7 @@ class Tui:
             "Ctrl+Enter run",
             "F5 run",
             "F7 fields",
+            "F8 objects",
         ]
         if len(self.settings.scripts) > 1:
             hints.append("F2 next script")
@@ -768,6 +836,110 @@ class Tui:
             (row_class, full[len(head) + len(name) :] + pad),
         ]
 
+    def _objects_name(self) -> str:
+        if self._objects_state == "ready":
+            return (
+                f"Objects - {self._objects_login} "
+                f"({len(self._objects_matches)} of {len(self._objects_items)})"
+            )
+        if self._objects_state == "loading":
+            return f"Objects - {self._objects_login} (loading)"
+        if self._objects_state == "failed":
+            return f"Objects - {self._objects_login} (no list)"
+        return "Objects"
+
+    def _objects_status_text(self) -> StyleAndTextTuples:
+        parts = []
+        if self._objects_state == "ready":
+            parts.append(f"{len(self._objects_items)} objects")
+        if self._objects_message:
+            parts.append(self._objects_message)
+        return [("", " " + "   ".join(parts))]
+
+    def _objects_hint_text(self) -> StyleAndTextTuples:
+        return [
+            (
+                "class:hint",
+                " Enter use table   Esc cancel   Up/Down move   PgUp/PgDn page   "
+                "Home/End jump   Ctrl+Q quit",
+            )
+        ]
+
+    def _objects_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
+        # The pane's own height is only known here, so it is kept for the keys
+        # that move by a page.
+        self._objects_height = max(1, height)
+        if self._objects_state == "loading":
+            return [[("", f"   loading the objects of {self._objects_login} ...")]]
+        if self._objects_state == "failed":
+            # The reason first, then whatever the tool printed, so a tool that
+            # failed can be seen without leaving the view.
+            lines = [self._objects_note, *self._objects_lines]
+            start = max(0, min(self._objects_top, max(0, len(lines) - height)))
+            return [
+                [("", _clip("   " + line, max(1, width - 2)))]
+                for line in lines[start : start + height]
+            ]
+        return self._object_rows(height, width)
+
+    def _object_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
+        matches = self._objects_matches
+        if not matches:
+            return [[("", "   (no match)")]]
+        top = self._objects_top
+        name_width = min(max(len(item.api_name) for item in self._objects_items), 40)
+        label_width = min(max(len(item.label) for item in self._objects_items), 40)
+        rows = []
+        for offset, match in enumerate(matches[top : top + height]):
+            item = self._objects_by_name[match.text]
+            rows.append(
+                self._object_row(
+                    item,
+                    top + offset == self._objects_index,
+                    width,
+                    name_width,
+                    label_width,
+                )
+            )
+        return rows
+
+    def _object_row(
+        self,
+        item: Object,
+        selected: bool,
+        width: int,
+        name_width: int,
+        label_width: int,
+    ) -> StyleAndTextTuples:
+        row_class = "class:row.selected" if selected else ""
+        flags = "  ".join(
+            "True" if flag else "False"
+            for flag in (
+                item.custom,
+                item.queryable,
+                item.createable,
+                item.updateable,
+                item.deletable,
+            )
+        )
+        head = " "
+        name = f"{item.api_name:<{name_width}}"
+        label = f"  {item.label:<{label_width}}"
+        rest = f"  {flags}"
+        limit = max(1, width - 2)
+        full = _clip(head + name + label + rest, limit)
+        # The highlight runs the width of the pane, not just the text.
+        pad = " " * max(0, limit - len(full)) if selected else ""
+        return [
+            (row_class, full[: len(head)]),
+            (row_class, full[len(head) : len(head) + len(name)]),
+            (
+                row_class,
+                full[len(head) + len(name) : len(head) + len(name) + len(label)],
+            ),
+            (row_class, full[len(head) + len(name) + len(label) :] + pad),
+        ]
+
     def _login_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
         self._login_height = max(1, height)
         return self._match_rows(
@@ -858,6 +1030,9 @@ class Tui:
 
     def _on_fields_filter_changed(self, _buffer) -> None:
         self._refresh_fields_matches()
+
+    def _on_objects_filter_changed(self, _buffer) -> None:
+        self._refresh_objects_matches()
 
     # -- actions -----------------------------------------------------------
 
@@ -998,7 +1173,12 @@ class Tui:
         """Stop any run, wait for it to end, and leave the application."""
         self.stop_run()
         self.stop_schema()
-        for thread in (self._stop_thread, self._schema_stop_thread):
+        self.stop_objects()
+        for thread in (
+            self._stop_thread,
+            self._schema_stop_thread,
+            self._objects_stop_thread,
+        ):
             if thread is not None:
                 thread.join(timeout=STOP_WAIT_SECONDS)
         self._save_widths()
@@ -1235,6 +1415,65 @@ class Tui:
             self._schema_index = 0
             self._schema_top = 0
 
+    def _refresh_objects_matches(self) -> None:
+        self._objects_matches = fuzzy_filter(
+            self.objects_filter.text, [item.api_name for item in self._objects_items]
+        )
+        self._objects_index = 0
+        self._objects_top = 0
+
+    def _reveal_object(self) -> None:
+        """Move the window only as far as it takes to show the bar."""
+        self._objects_top = _reveal(
+            len(self._objects_matches),
+            self._objects_index,
+            self._objects_top,
+            self._objects_height,
+        )
+
+    def _move_object(self, step: int) -> None:
+        if self._objects_state == "failed":
+            self._objects_top = max(0, self._objects_top + step)
+            return
+        if self._objects_state != "ready":
+            return
+        count = len(self._objects_matches)
+        self._objects_index = min(max(self._objects_index + step, 0), max(count - 1, 0))
+        self._reveal_object()
+
+    def _page_object(self, direction: int) -> None:
+        if self._objects_state == "failed":
+            self._objects_top = max(0, self._objects_top + direction * self._objects_height)
+            return
+        if self._objects_state != "ready":
+            return
+        count = len(self._objects_matches)
+        index = min(
+            max(self._objects_index + direction * self._objects_height, 0),
+            max(count - 1, 0),
+        )
+        moved = index - self._objects_index
+        self._objects_index = index
+        most = max(count - self._objects_height, 0)
+        self._objects_top = min(max(self._objects_top + moved, 0), most)
+        self._reveal_object()
+
+    def _jump_object(self, last: bool) -> None:
+        if self._objects_state == "failed":
+            # The rows clamp the offset to what fits, so a large number is
+            # the bottom of the output.
+            self._objects_top = 10**6 if last else 0
+            return
+        if self._objects_state != "ready":
+            return
+        count = len(self._objects_matches)
+        if last:
+            self._objects_index = max(count - 1, 0)
+            self._objects_top = max(count - self._objects_height, 0)
+        else:
+            self._objects_index = 0
+            self._objects_top = 0
+
     def _toggle_field(self) -> None:
         if self._schema_state != "ready" or not self._schema_matches:
             return
@@ -1299,6 +1538,140 @@ class Tui:
             return
         self._schema_stop_thread = threading.Thread(target=runner.stop, daemon=True)
         self._schema_stop_thread.start()
+
+    # -- the objects tool and the objects picker ---------------------------
+
+    @staticmethod
+    def _objects_problem(entry: ObjectsEntry) -> str | None:
+        """A message when the objects tool cannot be run, or None when it can."""
+        if not entry.resolved_path.is_file():
+            return f"[error] file not found: {entry.resolved_path}"
+        if entry.resolved_path.suffix.lower() != ".py":
+            return f"[warning] not a python script: {entry.resolved_path}"
+        return None
+
+    def open_objects(self) -> None:
+        """F8: ask the objects tool for the list of objects and open the picker.
+
+        The tool runs in the background and the picker opens at once, so the
+        interface stays live while the list is fetched.
+        """
+        entry = self.settings.objects
+        if entry is None:
+            self._message = "No objects tool is configured."
+            return
+        if self._login is None:
+            self._message = "Select a login first."
+            return
+        key = self._login
+        running = self._objects_runner is not None and self._objects_runner.is_running
+        if running and self._objects_login != key:
+            self._message = "An objects request is already running."
+            return
+        problem = self._objects_problem(entry)
+        if problem is not None:
+            self._message = problem
+            return
+
+        self._objects_login = key
+        self._objects_lines = []
+        self._objects_note = ""
+        self._objects_message = ""
+        self._objects_top = 0
+        self._objects_index = 0
+        self._objects_items = ()
+        self._objects_by_name = {}
+        self._objects_matches = []
+        # Clearing the filter rebuilds the matches from the items above, so it
+        # comes after them.
+        self.objects_filter.text = ""
+        self._message = ""
+        self._view = "objects"
+        self.app.layout.focus(self.objects_filter)
+
+        cached = self._objects_cache.get(key)
+        if cached is not None:
+            self._show_objects(cached)
+            return
+        if running:
+            # The same request is still in flight; its drain fills the view in.
+            self._objects_state = "loading"
+            return
+
+        runner = self._runner_factory()
+        try:
+            runner.start(
+                build_objects_argv(entry, self._login),
+                cwd=entry.resolved_path.parent,
+            )
+        except (OSError, RuntimeError) as exc:
+            self._view = "main"
+            self.app.layout.focus(self.editor)
+            self._message = f"[error] the objects tool could not be started: {exc}"
+            return
+        self._objects_runner = runner
+        self._objects_state = "loading"
+        self.app.create_background_task(self._drain_objects())
+
+    async def _drain_objects(self) -> None:
+        """Collect the objects tool's output and turn it into objects."""
+        runner = self._objects_runner
+        key = self._objects_login
+        if runner is None or key is None:
+            return
+        lines: list[str] = []
+        while True:
+            lines.extend(runner.read_lines())
+            if runner.finished:
+                break
+            await asyncio.sleep(POLL_SECONDS)
+        result = runner.result
+        objects = parse_objects(lines)
+        if result is not None and result.exit_code != 0:
+            note = f"The objects tool ended with exit code {result.exit_code}."
+        elif not objects:
+            note = "No objects table was found in the tool output."
+        else:
+            note = ""
+        if not note:
+            self._objects_cache[key] = tuple(objects)
+        if self._objects_login != key:
+            # The picker has moved on to another login, so this result only
+            # stays in the cache.
+            return
+        self._objects_lines = lines
+        if note:
+            self._objects_state = "failed"
+            self._objects_note = note
+            self._objects_items = ()
+            self._objects_by_name = {}
+            self._objects_matches = []
+        else:
+            self._show_objects(tuple(objects))
+        self.app.invalidate()
+
+    def _show_objects(self, objects: tuple[Object, ...]) -> None:
+        self._objects_items = tuple(objects)
+        self._objects_by_name = {item.api_name: item for item in objects}
+        self._objects_state = "ready"
+        self._objects_note = ""
+        self._objects_index = 0
+        self._refresh_objects_matches()
+
+    def _leave_objects(self) -> None:
+        # The tool is left to finish, so its result is cached for the next F8.
+        self._view = "main"
+        self._objects_message = ""
+        self.app.layout.focus(self.editor)
+        self._refresh_status()
+
+    def stop_objects(self) -> None:
+        """End the objects tool without blocking the interface."""
+        runner = self._objects_runner
+        if runner is None or not runner.is_running:
+            return
+        self._objects_stop_thread = threading.Thread(target=runner.stop, daemon=True)
+        self._objects_stop_thread.start()
 
     async def _drain(self) -> None:
         """Hand the child's output to the view until the run has ended."""
@@ -1407,6 +1780,10 @@ class Tui:
         @bindings.add("f7", filter=main)
         def _f7(event):
             self.open_fields()
+
+        @bindings.add("f8", filter=main)
+        def _f8(event):
+            self.open_objects()
 
         @bindings.add("f2", filter=main & many_scripts)
         def _next_script(event):
@@ -1579,6 +1956,38 @@ class Tui:
         @bindings.add("escape", filter=fields)
         def _fields_cancel(event):
             self._leave_fields()
+
+        # The objects picker. The application-level keys win over the filter
+        # line's own, so the keys below move the bar instead of being typed.
+        objects = Condition(lambda: self._view == "objects")
+
+        @bindings.add("up", filter=objects)
+        def _objects_up(event):
+            self._move_object(-1)
+
+        @bindings.add("down", filter=objects)
+        def _objects_down(event):
+            self._move_object(1)
+
+        @bindings.add("home", filter=objects)
+        def _objects_home(event):
+            self._jump_object(False)
+
+        @bindings.add("end", filter=objects)
+        def _objects_end(event):
+            self._jump_object(True)
+
+        @bindings.add("pageup", filter=objects)
+        def _objects_page_up(event):
+            self._page_object(-1)
+
+        @bindings.add("pagedown", filter=objects)
+        def _objects_page_down(event):
+            self._page_object(1)
+
+        @bindings.add("escape", filter=objects)
+        def _objects_cancel(event):
+            self._leave_objects()
 
         # The cell dialog. The catch-all keeps every other key out of the
         # Find line while the dialog is open; the named keys below still win.

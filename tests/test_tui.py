@@ -22,7 +22,7 @@ from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from soqlrunner.history import History
 from soqlrunner.runner import RunResult, ScriptRunner
-from soqlrunner.settings import SchemaEntry, ScriptEntry, Settings
+from soqlrunner.settings import ObjectsEntry, SchemaEntry, ScriptEntry, Settings
 from soqlrunner.tui import Tui, ask_config_action
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -41,6 +41,7 @@ F4 = "\x1bOS"
 F5 = "\x1b[15~"
 F6 = "\x1b[17~"
 F7 = "\x1b[18~"
+F8 = "\x1b[19~"
 F3 = "\x1bOR"
 # Shift+F3 arrives as Escape then F3; see soqlrunner/console_input.py.
 SHIFT_F3 = "\x1b" + F3
@@ -136,6 +137,7 @@ def make_settings(
     folder,
     logins=("ABC-DEV-UAT", "ABC-DEV-PROD", "DEF-PROD-UAT"),
     schema=False,
+    objects=False,
 ):
     script_path = folder / "export.py"
     script_path.write_text("print('hello')\n", encoding="utf-8")
@@ -157,6 +159,16 @@ def make_settings(
             python=None,
             resolved_path=schema_path,
         )
+    objects_entry = None
+    if objects:
+        objects_path = folder / "objects.py"
+        objects_path.write_text("print('objects')\n", encoding="utf-8")
+        objects_entry = ObjectsEntry(
+            path="objects.py",
+            params="--login {login}",
+            python=None,
+            resolved_path=objects_path,
+        )
     return Settings(
         config_path=folder / "soql-runner.ini",
         history_path=folder / "query-history.ini",
@@ -164,6 +176,7 @@ def make_settings(
         scripts=(script,),
         history_limit=100,
         schema=schema_entry,
+        objects=objects_entry,
     )
 
 
@@ -1706,6 +1719,213 @@ class FieldsViewTest(TuiTestCase):
 
         self.assertEqual(tui.fields_state, "loading")
         self.assertEqual(tui.fields_ticks, set())
+
+
+# What the example objects tool prints: a header, a rule, then one row per
+# object.
+OBJECTS_ROWS = [
+    "API Name                Label                     Custom  Queryable  Createable  Updateable  Deletable",
+    "----------------------------------------------------------------------------------------------------",
+    "Account                 Account                   False   True       True        True        True",
+    "AccountHistory          Account History           False   True       False       False       False",
+    "Custom_Object__c        Custom Object             True    True       True        True        True",
+]
+
+
+class ObjectsViewTest(TuiTestCase):
+    def objects_settings(self):
+        return make_settings(self.tmp, objects=True)
+
+    def objects_runner(self, lines=None, exit_code=0, blocking=False):
+        rows = OBJECTS_ROWS if lines is None else lines
+        return self.factory(
+            lambda: FakeRunner(lines=rows, exit_code=exit_code, blocking=blocking)
+        )
+
+    async def open_objects(self, chunks=(), runner_factory=None, settings=None):
+        settings = settings if settings is not None else self.objects_settings()
+        factory = runner_factory if runner_factory is not None else self.objects_runner()
+        return await self.drive(
+            [ENTER, F8, *chunks], settings=settings, runner_factory=factory
+        )
+
+    async def test_the_hint_line_offers_f8(self):
+        tui = await self.drive([])
+
+        self.assertIn("F8 objects", row_text(tui._hint_text()))
+
+    async def test_f8_without_a_login_says_so(self):
+        tui = await self.drive([F8], settings=self.objects_settings())
+
+        self.assertEqual(tui.message, "Select a login first.")
+        self.assertEqual(tui.view, "main")
+        self.assertEqual(self.runners, [])
+
+    async def test_f8_without_an_objects_section_says_so(self):
+        tui = await self.drive([ENTER, F8])
+
+        self.assertEqual(tui.message, "No objects tool is configured.")
+        self.assertEqual(tui.view, "main")
+        self.assertEqual(self.runners, [])
+
+    async def test_f8_with_a_missing_tool_file_says_so(self):
+        settings = replace(
+            self.objects_settings(),
+            objects=ObjectsEntry(
+                path="gone.py",
+                params="--login {login}",
+                python=None,
+                resolved_path=self.tmp / "gone.py",
+            ),
+        )
+
+        tui = await self.drive([ENTER, F8], settings=settings)
+
+        self.assertIn("file not found", tui.message)
+        self.assertEqual(self.runners, [])
+
+    async def test_f8_starts_the_tool_with_the_login(self):
+        settings = self.objects_settings()
+
+        tui = await self.open_objects(settings=settings)
+
+        self.assertEqual(len(self.runners), 1)
+        argv, cwd = self.runners[0].calls[0]
+        self.assertEqual(argv[0], sys.executable)
+        self.assertEqual(argv[1], str(settings.objects.resolved_path))
+        self.assertEqual(argv[2:], ["--login", "ABC-DEV-UAT"])
+        self.assertEqual(cwd, settings.objects.resolved_path.parent)
+        self.assertEqual(tui.view, "objects")
+
+    async def test_the_list_appears_when_the_tool_ends(self):
+        tui = await self.open_objects()
+
+        self.assertEqual(tui.objects_state, "ready")
+        rows = [row_text(row) for row in tui._objects_rows(10, 80)]
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(rows[0].startswith(" Account"))
+        self.assertIn("True", rows[0])
+        self.assertIn("Custom_Object__c", rows[2])
+
+    async def test_the_box_names_the_login_and_the_count(self):
+        tui = await self.open_objects()
+
+        self.assertIn("ABC-DEV-UAT", tui.objects_box.name())
+        self.assertIn("3", tui.objects_box.name())
+
+    async def test_the_view_shows_the_loading_line_while_the_tool_runs(self):
+        tui = await self.open_objects(runner_factory=self.objects_runner(blocking=True))
+
+        self.assertEqual(tui.objects_state, "loading")
+        self.assertIn("loading", row_text(tui._objects_rows(5, 60)[0]))
+
+    async def test_a_second_f8_on_the_same_login_starts_no_second_tool(self):
+        tui = await self.open_objects(chunks=[ESCAPE, F8])
+
+        self.assertEqual(len(self.runners), 1)
+        self.assertEqual(tui.view, "objects")
+        self.assertEqual(tui.objects_state, "ready")
+
+    async def test_a_failed_request_is_tried_again(self):
+        await self.drive(
+            [ENTER, F8, ESCAPE, F8],
+            settings=self.objects_settings(),
+            runner_factory=self.objects_runner(lines=["nothing here"]),
+        )
+
+        self.assertEqual(len(self.runners), 2)
+
+    async def test_a_tool_that_fails_shows_the_reason_and_its_output(self):
+        tui = await self.open_objects(
+            runner_factory=self.objects_runner(
+                lines=["login: ABC-DEV-UAT", "no objects"], exit_code=1
+            )
+        )
+
+        self.assertEqual(tui.objects_state, "failed")
+        rows = [row_text(row) for row in tui._objects_rows(10, 80)]
+        self.assertIn("exit code 1", rows[0])
+        self.assertIn("no objects", "".join(rows))
+
+    async def test_output_with_no_table_is_a_failure(self):
+        tui = await self.open_objects(
+            runner_factory=self.objects_runner(lines=["nothing here"])
+        )
+
+        self.assertEqual(tui.objects_state, "failed")
+        rows = [row_text(row) for row in tui._objects_rows(10, 80)]
+        self.assertIn("No objects table", rows[0])
+
+    async def test_the_filter_narrows_the_list(self):
+        tui = await self.open_objects(chunks=["hist"])
+
+        rows = [row_text(row) for row in tui._objects_rows(10, 80)]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("AccountHistory", rows[0])
+
+    async def test_down_moves_the_bar_inside_the_page(self):
+        tui = await self.open_objects()
+
+        tui._objects_rows(2, 80)  # the pane is two rows tall
+        tui._move_object(1)
+        rows = tui._objects_rows(2, 80)
+
+        self.assertEqual(tui.objects_index, 1)
+        self.assertEqual(tui.objects_top, 0)
+        self.assertEqual(selected_row(rows), 1)
+
+    async def test_the_window_scrolls_only_when_the_bar_reaches_the_bottom(self):
+        tui = await self.open_objects()
+
+        tui._objects_rows(2, 80)
+        tui._move_object(1)
+        self.assertEqual(tui.objects_top, 0)
+
+        tui._move_object(1)
+        rows = tui._objects_rows(2, 80)
+
+        self.assertEqual(tui.objects_index, 2)
+        self.assertEqual(tui.objects_top, 1)
+        self.assertEqual(selected_row(rows), 1)
+
+    async def test_home_and_end_take_the_window_to_the_top_and_bottom(self):
+        tui = await self.open_objects()
+
+        tui._objects_rows(2, 80)
+        tui._jump_object(True)
+        self.assertEqual(tui.objects_index, 2)
+        self.assertEqual(tui.objects_top, 1)
+
+        tui._jump_object(False)
+        self.assertEqual(tui.objects_index, 0)
+        self.assertEqual(tui.objects_top, 0)
+
+    async def test_page_down_moves_one_screen(self):
+        tui = await self.open_objects()
+
+        tui._objects_rows(2, 80)
+        tui._page_object(1)
+
+        self.assertEqual(tui.objects_index, 2)
+        self.assertEqual(tui.objects_top, 1)
+
+    async def test_esc_cancels_and_leaves_the_query_alone(self):
+        tui = await self.open_objects(chunks=[ESCAPE])
+
+        self.assertEqual(tui.view, "main")
+        self.assertEqual(tui.editor.text, "")
+        self.assertTrue(tui.app.layout.has_focus(tui.editor))
+
+    async def test_quitting_stops_the_tool(self):
+        settings = self.objects_settings()
+
+        await self.drive(
+            [ENTER, F8, CTRL_Q],
+            settings=settings,
+            runner_factory=self.objects_runner(blocking=True),
+        )
+
+        self.assertEqual(self.runners[0].stop_calls, 1)
 
 
 class RealSchemaToolTest(TuiTestCase):
