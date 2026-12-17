@@ -474,3 +474,86 @@ class AutomaticWidthTest(unittest.TestCase):
         grid.rows(5, 50)
 
         self.assertEqual(grid.display_width(0), 30)
+
+
+class ManualWidthTest(unittest.TestCase):
+    def grid(self, width=200):
+        grid = TableGrid(["A", "B"], [["x" * 40, "y" * 35]])
+        grid.rows(5, width)
+        return grid
+
+    def test_a_manual_width_wins_over_the_automatic_one(self):
+        grid = self.grid()
+        grid.set_widths({"A": 12})
+
+        self.assertEqual(grid.display_width(0), 12)
+        self.assertEqual(grid.display_width(1), 35)
+
+    def test_growing_and_shrinking_move_by_one(self):
+        grid = self.grid()
+        grid.set_widths({"A": 12})
+
+        grid.grow_column()
+        self.assertEqual(grid.display_width(0), 13)
+
+        grid.shrink_column()
+        grid.shrink_column()
+        self.assertEqual(grid.display_width(0), 11)
+
+    def test_a_column_never_gets_narrower_than_one(self):
+        grid = self.grid()
+        grid.set_widths({"A": 3})
+
+        for _ in range(10):
+            grid.shrink_column()
+
+        self.assertEqual(grid.display_width(0), 1)
+
+    def test_a_column_never_gets_wider_than_the_pane(self):
+        grid = self.grid(width=50)
+
+        for _ in range(100):
+            grid.grow_column()
+
+        self.assertEqual(grid.display_width(0), 50)
+
+    def test_reset_puts_the_column_back_to_automatic(self):
+        grid = self.grid()
+        grid.set_widths({"A": 12})
+
+        grid.reset_column()
+
+        self.assertEqual(grid.manual_widths(), {})
+        self.assertEqual(grid.display_width(0), 40)
+
+    def test_a_manual_width_wider_than_the_pane_is_drawn_at_the_pane_width(self):
+        grid = self.grid(width=50)
+        grid.set_widths({"A": 500})
+
+        self.assertEqual(grid.display_width(0), 50)
+
+    def test_the_keys_change_the_column_under_the_bar(self):
+        grid = self.grid()
+        grid.move_column(1)
+
+        grid.grow_column()
+
+        self.assertEqual(grid.manual_widths(), {"B": 36})
+
+    def test_a_manual_width_survives_a_grid_built_from_the_same_columns(self):
+        widths = {"A": 12}
+        first = TableGrid(["A", "B"], [["x", "y"]])
+        first.set_widths(widths)
+
+        second = TableGrid(["A", "B"], [["x", "y"]])
+        second.set_widths(widths)
+        second.rows(5, 40)
+
+        self.assertEqual(second.display_width(0), 12)
+
+    def test_the_keys_do_nothing_before_the_table_is_drawn(self):
+        grid = TableGrid(["A", "B"], [["x", "y"]])
+
+        grid.grow_column()
+
+        self.assertEqual(grid.manual_widths(), {})

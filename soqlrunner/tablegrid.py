@@ -16,6 +16,8 @@ from .output import compile_needle
 
 # The widest a column is drawn, however long its name or its cells are.
 MAX_WIDTH = 30
+# The narrowest a column can be made by hand.
+MIN_WIDTH = 1
 # Drawn in the last place of a cell that does not fit, in place of its text.
 CUT_MARK = ">"
 # What the dialog shows for a cell with nothing in it.
@@ -116,6 +118,10 @@ class TableGrid:
         self._widths_for: tuple[int, bool] = (-1, False)
         # The pane's width is only known once the table has been drawn.
         self._drawn = False
+        # The widths set by hand, by column name. The mapping is the one the
+        # owner handed in, so every change made here is seen by the owner too,
+        # and a width for a column this grid does not hold is left alone.
+        self._manual: dict[str, int] = {}
         self.needle = ""
         self.match_case = False
         self.use_regex = False
@@ -160,27 +166,41 @@ class TableGrid:
     def _widths_now(self) -> list[int]:
         """The width every column is drawn at.
 
-        A column starts at its natural width capped at MAX_WIDTH. Then, from
-        the left, a column whose natural width is larger is widened to it for
-        as long as the whole table, the gaps included, still fits the pane. A
-        column that would push the total past the pane keeps the cap, and the
-        pass carries on with the columns after it.
+        A column starts at its natural width capped at MAX_WIDTH, and a column
+        with a width set by hand is drawn at that instead. Then, from the left,
+        a column whose natural width is larger is widened to it for as long as
+        the whole table, the gaps included, still fits the pane. A column that
+        would push the total past the pane keeps the cap, and the pass carries
+        on with the columns after it.
         """
         key = (self.width, self._drawn)
         if self._widths is None or self._widths_for != key:
             natural = [
                 self.natural_width(index) for index in range(self.column_count)
             ]
-            widths = [min(width, MAX_WIDTH) for width in natural]
+            widths = [
+                self._drawn_width(self._manual[name])
+                if name in self._manual
+                else min(natural[index], MAX_WIDTH)
+                for index, name in enumerate(self.columns)
+            ]
             total = sum(widths) + len(SEPARATOR) * max(self.column_count - 1, 0)
-            for index, width in enumerate(widths):
-                extra = natural[index] - width
+            for index, name in enumerate(self.columns):
+                if name in self._manual:
+                    continue
+                extra = natural[index] - widths[index]
                 if extra > 0 and total + extra <= self.width:
                     widths[index] = natural[index]
                     total += extra
             self._widths = widths
             self._widths_for = key
         return self._widths
+
+    def _drawn_width(self, manual: int) -> int:
+        """A width set by hand, as it is drawn: never wider than the pane."""
+        if not self._drawn:
+            return manual
+        return min(max(manual, MIN_WIDTH), max(self.width, MIN_WIDTH))
 
     def display_width(self, column: int) -> int:
         """How wide a column is drawn."""
@@ -299,6 +319,45 @@ class TableGrid:
         if not self.columns:
             return
         self.column_index = self.column_count - 1 if last else 0
+        self.reveal()
+
+    def set_widths(self, widths: dict[str, int]) -> None:
+        """Take the widths set by hand, by column name.
+
+        The mapping itself is kept rather than copied, so whoever owns it sees
+        every change made here.
+        """
+        self._manual = widths
+        self._widths = None
+
+    def manual_widths(self) -> dict[str, int]:
+        """The widths set by hand, by column name."""
+        return self._manual
+
+    def grow_column(self) -> None:
+        """Make the column under the bar one wider, up to the width of the pane."""
+        if not self.columns or not self._drawn:
+            return
+        widest = max(self.width, MIN_WIDTH)
+        self._set_manual(min(self.display_width(self.column_index) + 1, widest))
+
+    def shrink_column(self) -> None:
+        """Make the column under the bar one narrower, down to one."""
+        if not self.columns or not self._drawn:
+            return
+        self._set_manual(max(self.display_width(self.column_index) - 1, MIN_WIDTH))
+
+    def reset_column(self) -> None:
+        """Put the column under the bar back to its automatic width."""
+        if not self.columns:
+            return
+        self._manual.pop(self.columns[self.column_index], None)
+        self._widths = None
+        self.reveal()
+
+    def _set_manual(self, width: int) -> None:
+        self._manual[self.columns[self.column_index]] = width
+        self._widths = None
         self.reveal()
 
     def rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
