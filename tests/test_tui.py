@@ -914,6 +914,7 @@ SCHEMA_ROWS = [
 SPACE = " "
 PAGE_UP = "\x1b[5~"
 PAGE_DOWN = "\x1b[6~"
+CTRL_A = "\x01"
 
 
 def schema_rows(count, first="Id"):
@@ -1389,6 +1390,52 @@ class FieldsViewTest(TuiTestCase):
         self.assertEqual(tui.fields_top, 5)
         # The reason is the first line, so row five is the fifth printed line.
         self.assertIn("line 4", row_text(rows[0]))
+
+    async def test_ctrl_a_ticks_every_field_shown(self):
+        tui = await self.open_fields(chunks=[CTRL_A])
+
+        # Id is already in the query, so it is never ticked.
+        self.assertEqual(tui.fields_ticks, {"Name", "Amount__c", "Region__c"})
+        self.assertEqual(tui.fields_message, "")
+
+    async def test_ctrl_a_unticks_when_everything_shown_is_ticked(self):
+        tui = await self.open_fields(chunks=[CTRL_A, CTRL_A])
+
+        self.assertEqual(tui.fields_ticks, set())
+
+    async def test_ctrl_a_ticks_only_the_rows_a_filter_shows(self):
+        tui = await self.open_fields(chunks=["reg", CTRL_A])
+
+        self.assertEqual(tui.fields_ticks, {"Region__c"})
+
+    async def test_ctrl_a_leaves_ticks_the_filter_hides_alone(self):
+        tui = await self.open_fields(chunks=[DOWN, SPACE, "reg", CTRL_A])
+
+        # Name was ticked before the filter and is hidden by it, so Ctrl+A adds
+        # Region__c and leaves Name alone.
+        self.assertEqual(tui.fields_ticks, {"Name", "Region__c"})
+
+        tui = await self.open_fields(chunks=[DOWN, SPACE, "reg", CTRL_A, CTRL_A])
+
+        # The second Ctrl+A unticks only the row on screen.
+        self.assertEqual(tui.fields_ticks, {"Name"})
+
+    async def test_ctrl_a_with_nothing_to_tick_does_nothing(self):
+        tui = await self.open_fields(
+            query="SELECT Id, Name, Amount__c, Region__c FROM Account",
+            chunks=[CTRL_A],
+        )
+
+        self.assertEqual(tui.fields_ticks, set())
+
+    async def test_ctrl_a_does_nothing_while_loading(self):
+        tui = await self.open_fields(
+            chunks=[CTRL_A],
+            runner_factory=self.schema_runner(blocking=True),
+        )
+
+        self.assertEqual(tui.fields_state, "loading")
+        self.assertEqual(tui.fields_ticks, set())
 
 
 class RealSchemaToolTest(TuiTestCase):

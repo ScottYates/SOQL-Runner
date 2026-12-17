@@ -201,6 +201,7 @@ tool prints before or after the table is ignored.
 | Home / End | jumps to the first or last row, and takes the list to the top or the bottom |
 | PageUp / PageDown | moves the highlight one screen of rows, up or down |
 | Space | ticks or unticks the highlighted field |
+| Ctrl+A | ticks every field shown, or unticks them when they are all ticked; with a filter it covers the matching rows only, and a field already in the query is never ticked |
 | Enter | adds every ticked field to the query and returns to the editor |
 | Esc | cancels and returns to the editor, leaving the query alone |
 

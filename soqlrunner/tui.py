@@ -555,8 +555,8 @@ class Tui:
         return [
             (
                 "class:hint",
-                " Space tick   Enter insert   Esc cancel   Up/Down move   "
-                "PgUp/PgDn page   Home/End jump   Ctrl+Q quit",
+                " Space tick   Ctrl+A all   Enter insert   Esc cancel   "
+                "Up/Down move   PgUp/PgDn page   Home/End jump   Ctrl+Q quit",
             )
         ]
 
@@ -1070,6 +1070,23 @@ class Tui:
             self._schema_ticks.add(name)
         self._schema_message = ""
 
+    def _toggle_all_fields(self) -> None:
+        if self._schema_state != "ready" or not self._schema_matches:
+            return
+        tickable = [
+            match.text
+            for match in self._schema_matches
+            if match.text.lower() not in self._schema_present
+        ]
+        if not tickable:
+            return
+        if all(name in self._schema_ticks for name in tickable):
+            for name in tickable:
+                self._schema_ticks.discard(name)
+        else:
+            self._schema_ticks.update(tickable)
+        self._schema_message = ""
+
     def _insert_fields(self) -> None:
         if self._schema_state != "ready":
             return
@@ -1321,6 +1338,10 @@ class Tui:
         @bindings.add("pagedown", filter=fields)
         def _fields_page_down(event):
             self._page_field(1)
+
+        @bindings.add("c-a", filter=fields)
+        def _fields_toggle_all(event):
+            self._toggle_all_fields()
 
         @bindings.add(" ", filter=fields)
         def _fields_tick(event):
