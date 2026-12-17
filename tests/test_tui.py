@@ -1734,3 +1734,72 @@ class RealSchemaToolTest(TuiTestCase):
         rows = [row_text(row) for row in tui._fields_rows(20, 100)]
         self.assertTrue(rows[0].startswith(" [-] Id"))
         self.assertIn("External_Id__c", "".join(rows))
+
+
+class CellDialogTest(TuiTestCase):
+    RECORDS = '[{"Id": "006", "Name": "First"}, {"Id": "007", "Name": "Second"}]'
+
+    async def table_tui(self, chunks=(), records=None):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        lines = [records if records is not None else self.RECORDS]
+        return await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F6, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=lines)),
+        )
+
+    async def test_enter_on_a_cell_opens_the_dialog(self):
+        tui = await self.table_tui([ENTER])
+
+        self.assertEqual(tui.view, "cell")
+        self.assertIn("Id", tui._cell_name())
+        self.assertIn("row 1 of 2", tui._cell_name())
+        self.assertEqual(tui._cell_value, "006")
+
+    async def test_esc_closes_the_dialog_and_keeps_the_bar(self):
+        tui = await self.table_tui([DOWN, ENTER, ESCAPE])
+
+        self.assertEqual(tui.view, "output")
+        self.assertEqual(tui.output_view.grid.row_index, 1)
+
+    async def test_enter_closes_the_dialog_too(self):
+        tui = await self.table_tui([ENTER, ENTER])
+
+        self.assertEqual(tui.view, "output")
+
+    async def test_a_key_in_the_dialog_is_not_typed_into_the_find_line(self):
+        tui = await self.table_tui([ENTER, "x"])
+
+        self.assertEqual(tui.view, "cell")
+        self.assertEqual(tui.search_field.text, "")
+
+    async def test_the_arrows_scroll_the_dialog(self):
+        # Long enough to overflow the pane, so the offset is not clamped back.
+        long_value = "word " * 4000
+        records = '[{"Name": "%s"}]' % long_value
+
+        tui = await self.table_tui([ENTER, DOWN, DOWN], records=records)
+
+        self.assertEqual(tui._cell_top, 2)
+
+    async def test_an_empty_cell_says_so(self):
+        records = '[{"Id": "006", "Name": ""}]'
+
+        tui = await self.table_tui([RIGHT, ENTER], records=records)
+
+        self.assertEqual(tui._cell_value, "(empty)")
+
+    async def test_enter_without_a_table_does_nothing(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        tui = await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, ENTER],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=["one", "two"])),
+        )
+
+        self.assertEqual(tui.view, "output")
+        self.assertFalse(tui.output_view.table)

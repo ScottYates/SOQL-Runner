@@ -28,6 +28,7 @@ from .desktop import open_folder
 from .fuzzy import FuzzyMatch, fuzzy_filter
 from .history import History
 from .outputview import OutputView
+from .tablegrid import wrap_text
 from .runner import ScriptRunner
 from .schema import Field, parse_schema
 from .scriptdef import build_argv, build_schema_argv, describe_command
@@ -238,6 +239,11 @@ class Tui:
         self._output_view = OutputView()
         # True while Ctrl+S is waiting for R, T or Esc.
         self._save_offer = False
+        # The cell dialog: the whole value of the cell under the bar.
+        self._cell_title = ""
+        self._cell_value = ""
+        self._cell_top = 0
+        self._cell_height = 1
 
         # The schema tool and the field picker. The state is one of idle,
         # loading, ready or failed; a failed request is never cached, so F7
@@ -332,6 +338,11 @@ class Tui:
             "fields",
             lambda: self._has_focus(self.fields_filter),
         )
+        self.cell_box = BoxedArea(
+            Window(SlicedLines(self._cell_rows)),
+            self._cell_name,
+            "output",
+        )
 
         main = HSplit(
             [
@@ -358,6 +369,12 @@ class Tui:
                 Window(FormattedTextControl(self._fields_hint_text), height=1),
             ]
         )
+        cell_view = HSplit(
+            [
+                self.cell_box,
+                Window(FormattedTextControl(self._cell_hint_text), height=1),
+            ]
+        )
         root = HSplit(
             [
                 ConditionalContainer(main, filter=Condition(lambda: self._view == "main")),
@@ -366,6 +383,9 @@ class Tui:
                 ),
                 ConditionalContainer(
                     fields_view, filter=Condition(lambda: self._view == "fields")
+                ),
+                ConditionalContainer(
+                    cell_view, filter=Condition(lambda: self._view == "cell")
                 ),
             ]
         )
@@ -600,6 +620,49 @@ class Tui:
                 "Ctrl+X stop   Esc back",
             )
         ]
+
+    def _cell_name(self) -> str:
+        return self._cell_title
+
+    def _cell_hint_text(self) -> StyleAndTextTuples:
+        return [
+            (
+                "class:hint",
+                " Up/Down scroll   PgUp/PgDn page   Enter or Esc close",
+            )
+        ]
+
+    def _cell_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
+        # The pane's own size is only known here, so it is kept for the page
+        # keys, and the top is clamped to what the wrapped value holds.
+        self._cell_height = max(1, height)
+        lines = wrap_text(self._cell_value, max(1, width))
+        most = max(len(lines) - self._cell_height, 0)
+        self._cell_top = min(max(self._cell_top, 0), most)
+        return [
+            [("", line)]
+            for line in lines[self._cell_top : self._cell_top + self._cell_height]
+        ]
+
+    def open_cell(self) -> None:
+        """Enter on a cell of the table: show its whole value."""
+        cell = self._output_view.selected_cell()
+        if cell is None:
+            return
+        self._cell_title, self._cell_value = cell
+        self._cell_top = 0
+        self._view = "cell"
+
+    def close_cell(self) -> None:
+        """Leave the dialog; the bar stays where it was."""
+        self._view = "output"
+        self.app.layout.focus(self.search_field)
+
+    def _move_cell(self, step: int) -> None:
+        self._cell_top = max(0, self._cell_top + step)
+
+    def _page_cell(self, direction: int) -> None:
+        self._cell_top = max(0, self._cell_top + direction * self._cell_height)
 
     def _fields_name(self) -> str:
         if self._schema_state == "ready":
@@ -1340,6 +1403,10 @@ class Tui:
         def _next_match(event):
             self._output_view.next_match()
 
+        @bindings.add("enter", filter=output & table)
+        def _open_cell(event):
+            self.open_cell()
+
         @bindings.add("f3", filter=output)
         def _find_next(event):
             self._output_view.next_match()
@@ -1479,6 +1546,35 @@ class Tui:
         @bindings.add("escape", filter=fields)
         def _fields_cancel(event):
             self._leave_fields()
+
+        # The cell dialog. The catch-all keeps every other key out of the
+        # Find line while the dialog is open; the named keys below still win.
+        cell = Condition(lambda: self._view == "cell")
+
+        @bindings.add("up", filter=cell)
+        def _cell_up(event):
+            self._move_cell(-1)
+
+        @bindings.add("down", filter=cell)
+        def _cell_down(event):
+            self._move_cell(1)
+
+        @bindings.add("pageup", filter=cell)
+        def _cell_page_up(event):
+            self._page_cell(-1)
+
+        @bindings.add("pagedown", filter=cell)
+        def _cell_page_down(event):
+            self._page_cell(1)
+
+        @bindings.add("enter", filter=cell)
+        @bindings.add("escape", filter=cell)
+        def _cell_close(event):
+            self.close_cell()
+
+        @bindings.add("<any>", filter=cell)
+        def _cell_ignore(event):
+            pass
 
         # The save offer. These come last on purpose: of two bindings for the
         # same key the later one wins, so while the offer is open Esc cancels
