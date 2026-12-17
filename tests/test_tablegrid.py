@@ -427,3 +427,50 @@ class DialogTextTest(unittest.TestCase):
         self.assertEqual(grid.selected_title(), "")
         self.assertEqual(grid.selected_value(), "(empty)")
         self.assertFalse(grid.has_selection())
+
+
+class AutomaticWidthTest(unittest.TestCase):
+    def grid(self):
+        return TableGrid(["A", "B"], [["x" * 40, "y" * 35]])
+
+    def drawn(self, width):
+        grid = self.grid()
+        grid.rows(5, width)
+        return grid
+
+    def test_the_natural_width_is_not_capped(self):
+        grid = self.grid()
+
+        self.assertEqual(grid.natural_width(0), 40)
+        self.assertEqual(grid.natural_width(1), 35)
+
+    def test_a_column_is_widened_when_the_whole_table_fits(self):
+        grid = self.drawn(200)
+
+        self.assertEqual(grid.display_width(0), 40)
+        self.assertEqual(grid.display_width(1), 35)
+
+    def test_a_column_that_does_not_fit_keeps_the_cap(self):
+        grid = self.drawn(70)
+
+        self.assertEqual(grid.display_width(0), 30)
+        self.assertEqual(grid.display_width(1), 35)
+
+    def test_nothing_is_widened_when_the_table_does_not_fit(self):
+        grid = self.drawn(50)
+
+        self.assertEqual(grid.display_width(0), 30)
+        self.assertEqual(grid.display_width(1), 30)
+
+    def test_the_total_never_passes_the_pane(self):
+        grid = self.drawn(70)
+
+        total = grid.display_width(0) + grid.display_width(1) + 3
+        self.assertLessEqual(total, 70)
+
+    def test_the_widths_are_worked_out_again_for_a_narrower_pane(self):
+        grid = self.drawn(200)
+
+        grid.rows(5, 50)
+
+        self.assertEqual(grid.display_width(0), 30)

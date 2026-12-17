@@ -113,6 +113,9 @@ class TableGrid:
         self.columns = list(columns)
         self._rows = [list(row) for row in rows]
         self._widths: list[int] | None = None
+        self._widths_for: tuple[int, bool] = (-1, False)
+        # The pane's width is only known once the table has been drawn.
+        self._drawn = False
         self.needle = ""
         self.match_case = False
         self.use_regex = False
@@ -147,17 +150,41 @@ class TableGrid:
         """The whole value of a cell, however long it is."""
         return self._rows[row][column]
 
-    def display_width(self, column: int) -> int:
-        """How wide a column is drawn: its widest cell, capped at 30."""
-        if self._widths is None:
-            widths = []
-            for index, name in enumerate(self.columns):
-                widest = len(name)
-                for row in self._rows:
-                    widest = max(widest, len(row[index]))
-                widths.append(min(widest, MAX_WIDTH))
+    def natural_width(self, column: int) -> int:
+        """How wide a column would be if nothing were capped."""
+        widest = len(self.columns[column])
+        for row in self._rows:
+            widest = max(widest, len(row[column]))
+        return widest
+
+    def _widths_now(self) -> list[int]:
+        """The width every column is drawn at.
+
+        A column starts at its natural width capped at MAX_WIDTH. Then, from
+        the left, a column whose natural width is larger is widened to it for
+        as long as the whole table, the gaps included, still fits the pane. A
+        column that would push the total past the pane keeps the cap, and the
+        pass carries on with the columns after it.
+        """
+        key = (self.width, self._drawn)
+        if self._widths is None or self._widths_for != key:
+            natural = [
+                self.natural_width(index) for index in range(self.column_count)
+            ]
+            widths = [min(width, MAX_WIDTH) for width in natural]
+            total = sum(widths) + len(SEPARATOR) * max(self.column_count - 1, 0)
+            for index, width in enumerate(widths):
+                extra = natural[index] - width
+                if extra > 0 and total + extra <= self.width:
+                    widths[index] = natural[index]
+                    total += extra
             self._widths = widths
-        return self._widths[column]
+            self._widths_for = key
+        return self._widths
+
+    def display_width(self, column: int) -> int:
+        """How wide a column is drawn."""
+        return self._widths_now()[column]
 
     def shown_cell(self, row: int, column: int) -> str:
         """A cell as it is drawn: padded to its column, or cut short with a mark."""
@@ -282,6 +309,7 @@ class TableGrid:
         """
         self.height = max(1, height)
         self.width = max(1, width)
+        self._drawn = True
         self._clamp()
         first, last = self._column_span()
         header: StyleAndTextTuples = []
