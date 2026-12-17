@@ -133,34 +133,56 @@ The output view is full screen while the script runs.
 | Key | What it does |
 | --- | --- |
 | typing in the search line | searches the output as you type |
-| Enter / Shift+Tab | next / previous match |
-| F2 / F3 / F4 | match case, regex, hide non-matching lines |
+| Enter | next match in the text view; opens the cell under the bar in the table |
+| F3 / Shift+F3 | next / previous match; Shift+Tab also goes back |
+| F2 / Ctrl+R / F4 | match case, regex, hide non-matching lines |
 | F6 | turns a JSON list of records into a table, and back |
 | Ctrl+S | offers to save: R the raw output as .txt, T the table as .csv, Esc cancels |
 | Ctrl+X | stops the script |
 | Esc | back to the three boxes, stopping a running script |
-| Up / Down / PageUp / PageDown | scrolls |
-| Home / End | top or bottom of the output; Home stops following the tail |
-| Left / Right | scrolls the table sideways, 8 columns a press, while the table is on |
+| Up / Down / PageUp / PageDown | scrolls the text; moves the bar between rows in the table |
+| Home / End | top or bottom of the text; first or last column in the table |
+| Left / Right | moves the bar between columns while the table is on |
 
 The table shows one column per top-level field that is not an object or a
-list, so a Salesforce record's `attributes` block is left out. The search and
-the scrolling work on the table while it is on.
+list, so a Salesforce record's `attributes` block is left out. A column is
+drawn at most 30 wide, and a cell that does not fit shows its first 29
+characters then `>`. The whole value is kept: the search looks at all of it,
+the dialog shows all of it, and the CSV writes all of it.
+
+A selection bar sits on one cell. The arrow keys move it, PageUp and PageDown
+move it a screen of rows, and Home and End jump to the first or last column of
+the row. The pane scrolls just far enough to keep the whole cell on screen,
+down and sideways. The selected cell is drawn reversed and the head of its
+column is marked the same way.
+
+Enter on a cell opens a full-screen box titled with the column name, `row N of
+M` and how many characters the value holds, where M counts the data rows of
+the table. The value is wrapped to the box and scrolls with Up, Down, PageUp
+and PageDown. Enter or Esc closes it and leaves the bar where it was. An empty
+cell shows `(empty)`.
+
+F3 moves to the next match and Shift+F3 to the previous one, and the bar lands
+on the cell holding it; a match hidden past column 30 is still found. The
+column names are not searched. With no search running F3 and Shift+F3 do
+nothing. Shift+Tab goes back as well, because not every terminal reports Shift
+with a function key.
 
 The table is built from the first JSON in the output that is a list of
 objects, or an object holding a `records` list, so anything the script printed
-before or after the JSON is ignored. While the table is on, Left and Right
-move the table instead of the cursor in the search line; press F6 to get the
+before or after the JSON is ignored. While the table is on, the arrow keys
+move the bar instead of the cursor in the search line; press F6 to get the
 cursor back.
 
 The column names and the rule under them stay at the top of the pane while the
 rows scroll, and they move sideways with the columns. The header row is bold.
 
 The right of the output box's top border shows where you are: `lines 7-35 of
-102   34%   bottom` in the text view and `rows 7-35 of 40` in the table, which
-counts data rows only. The word is `top`, `bottom` or `following`, the percent
-is the last row on screen over the total, and `col +16` appears when the table
-is scrolled sideways. The total counts the rows being shown.
+102   34%   bottom` in the text view and `rows 7-35 of 40   cols 3-6 of 12` in
+the table, which counts data rows only. The word is `top`, `bottom` or
+`following`, and the percent is the last row on screen over the total. The
+total counts the rows being shown. A narrow border drops the columns before
+the rows.
 
 Ctrl+S saves into the output folder (`output_dir`). R writes the raw output as
 `soql-output-<stamp>.txt`. T writes the table as `soql-output-<stamp>.csv`: one
