@@ -44,8 +44,6 @@ EDITOR_BOX_ROWS = 5
 KEY_TIMEOUT = 0.05
 POLL_SECONDS = 0.05
 STOP_WAIT_SECONDS = 5
-# How far the table moves sideways on one arrow key press.
-SIDE_STEP = 8
 
 STYLE = Style.from_dict(
     {
@@ -67,6 +65,7 @@ STYLE = Style.from_dict(
         "match.login": "ansicyan bold",
         "match.history": "ansimagenta bold",
         "row.selected": "reverse",
+        "cell.selected": "reverse",
         "table.header": "bold",
         "field.required": "bold",
         "field.present": "dim",
@@ -520,12 +519,30 @@ class Tui:
 
         room is the columns the label may use. The parts that matter least are
         dropped when they do not fit, so a short border never shows half a
-        word: the position word goes first, then the sideways offset, then the
-        percent, and the range of lines or rows is always kept.
+        word: in the table the columns on screen go first, and the range of
+        rows is always kept.
         """
         view = self._output_view
         spot = view.position()
-        noun = "rows" if view.table else "lines"
+        if view.table:
+            if spot.total == 0:
+                return _clip("0 rows", max(0, room))
+            if spot.first == spot.last:
+                span = f"rows {spot.first} of {spot.total}"
+            else:
+                span = f"rows {spot.first}-{spot.last} of {spot.total}"
+            if spot.columns:
+                if spot.first_column == spot.last_column:
+                    columns = f"cols {spot.first_column} of {spot.columns}"
+                else:
+                    columns = (
+                        f"cols {spot.first_column}-{spot.last_column} "
+                        f"of {spot.columns}"
+                    )
+                if get_cwidth(f"{span}   {columns}") <= room:
+                    return f"{span}   {columns}"
+            return _clip(span, max(0, room))
+        noun = "lines"
         if spot.total == 0:
             return _clip(f"0 {noun}", max(0, room))
         if spot.first == spot.last:
@@ -533,8 +550,6 @@ class Tui:
         else:
             span = f"{noun} {spot.first}-{spot.last} of {spot.total}"
         extra = [f"{spot.percent}%"]
-        if spot.left:
-            extra.append(f"col +{spot.left}")
         if spot.where:
             extra.append(spot.where)
         while extra:
@@ -552,9 +567,9 @@ class Tui:
             f"[{'x' if view.hide_non_matching else ' '}] hide",
             f"[{'x' if view.table else ' '}] table",
         ]
-        parts = "   ".join(flags) + f"   {view.active.match_count()} matches"
+        parts = "   ".join(flags) + f"   {view.match_count()} matches"
         if view.table:
-            parts += "   left/right scroll sideways"
+            parts += "   arrows move the bar"
         note = view.error or view.message
         if note:
             parts += f"   {note}"
@@ -568,11 +583,21 @@ class Tui:
                     " Save: R raw output (.txt)   T table (.csv)   Esc cancel",
                 )
             ]
+        if self._output_view.table:
+            return [
+                (
+                    "class:hint",
+                    " Enter cell   F3 next   Shift+F3 previous   F2 case   "
+                    "Ctrl+R regex   F4 hide   F6 table   Ctrl+S save   "
+                    "Ctrl+X stop   Esc back",
+                )
+            ]
         return [
             (
                 "class:hint",
-                " Enter next   Shift+Tab previous   F2 case   F3 regex   "
-                "F4 hide   F6 table   Ctrl+S save   Ctrl+X stop   Esc back",
+                " Enter next   F3 next   Shift+F3 previous   F2 case   "
+                "Ctrl+R regex   F4 hide   F6 table   Ctrl+S save   "
+                "Ctrl+X stop   Esc back",
             )
         ]
 
@@ -1309,21 +1334,28 @@ class Tui:
         def _quit(event):
             self.quit()
 
-        @bindings.add("enter", filter=output)
+        table = Condition(lambda: self._output_view.table)
+
+        @bindings.add("enter", filter=output & ~table)
         def _next_match(event):
             self._output_view.next_match()
 
+        @bindings.add("f3", filter=output)
+        def _find_next(event):
+            self._output_view.next_match()
+
         @bindings.add("s-tab", filter=output)
-        def _previous_match(event):
+        @bindings.add("escape", "f3", filter=output)
+        def _find_previous(event):
             self._output_view.previous_match()
+
+        @bindings.add("c-r", filter=output)
+        def _regex(event):
+            self._output_view.toggle_regex()
 
         @bindings.add("f2", filter=output)
         def _match_case(event):
             self._output_view.toggle_match_case()
-
-        @bindings.add("f3", filter=output)
-        def _regex(event):
-            self._output_view.toggle_regex()
 
         @bindings.add("f4", filter=output)
         def _hide(event):
@@ -1333,15 +1365,39 @@ class Tui:
         def _table(event):
             self._output_view.toggle_table()
 
-        # While the table is on the arrows move the table, so they no longer
-        # move the cursor in the Find line.
-        @bindings.add("left", filter=output & Condition(lambda: self._output_view.table))
-        def _table_left(event):
-            self._output_view.scroll_side(-SIDE_STEP)
+        # While the table is on the arrows move the bar between the cells, so
+        # they no longer scroll the text or move the cursor in the Find line.
+        @bindings.add("up", filter=output & table)
+        def _bar_up(event):
+            self._output_view.select_row(-1)
 
-        @bindings.add("right", filter=output & Condition(lambda: self._output_view.table))
-        def _table_right(event):
-            self._output_view.scroll_side(SIDE_STEP)
+        @bindings.add("down", filter=output & table)
+        def _bar_down(event):
+            self._output_view.select_row(1)
+
+        @bindings.add("left", filter=output & table)
+        def _bar_left(event):
+            self._output_view.select_column(-1)
+
+        @bindings.add("right", filter=output & table)
+        def _bar_right(event):
+            self._output_view.select_column(1)
+
+        @bindings.add("pageup", filter=output & table)
+        def _bar_page_up(event):
+            self._output_view.select_page(-1)
+
+        @bindings.add("pagedown", filter=output & table)
+        def _bar_page_down(event):
+            self._output_view.select_page(1)
+
+        @bindings.add("home", filter=output & table)
+        def _bar_first_column(event):
+            self._output_view.select_column_edge(False)
+
+        @bindings.add("end", filter=output & table)
+        def _bar_last_column(event):
+            self._output_view.select_column_edge(True)
 
         @bindings.add("c-s", filter=output)
         def _save(event):
@@ -1355,28 +1411,28 @@ class Tui:
         def _back(event):
             self._leave_output()
 
-        @bindings.add("up", filter=output)
+        @bindings.add("up", filter=output & ~table)
         def _scroll_up(event):
             self._output_view.scroll(-1)
 
-        @bindings.add("down", filter=output)
+        @bindings.add("down", filter=output & ~table)
         def _scroll_down(event):
             self._output_view.scroll(1)
 
-        @bindings.add("pageup", filter=output)
+        @bindings.add("pageup", filter=output & ~table)
         def _page_up(event):
             self._output_view.scroll_page(-1)
 
-        @bindings.add("pagedown", filter=output)
+        @bindings.add("pagedown", filter=output & ~table)
         def _page_down(event):
             self._output_view.scroll_page(1)
 
         # Home and End move the output rather than the cursor in the Find line.
-        @bindings.add("home", filter=output)
+        @bindings.add("home", filter=output & ~table)
         def _output_home(event):
             self._output_view.scroll_home()
 
-        @bindings.add("end", filter=output)
+        @bindings.add("end", filter=output & ~table)
         def _output_end(event):
             self._output_view.scroll_end()
 

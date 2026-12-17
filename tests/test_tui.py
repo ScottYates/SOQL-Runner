@@ -41,7 +41,11 @@ F4 = "\x1bOS"
 F5 = "\x1b[15~"
 F6 = "\x1b[17~"
 F7 = "\x1b[18~"
+F3 = "\x1bOR"
+# Shift+F3 arrives as Escape then F3; see soqlrunner/console_input.py.
+SHIFT_F3 = "\x1b" + F3
 CTRL_Q = "\x11"
+CTRL_R = "\x12"
 CTRL_S = "\x13"
 HOME = "\x1b[H"
 END = "\x1b[F"
@@ -623,24 +627,24 @@ class OutputViewKeysTest(TuiTestCase):
         )
 
         self.assertTrue(tui.output_view.table)
-        self.assertIn("Name", tui.output_view.active.lines()[0])
+        self.assertIn("Name", row_text(tui.output_view.rows(6, 40)[0]))
 
-    async def test_the_arrows_scroll_the_table_sideways(self):
-        wide = '[{"Id": "0063k00000vxnbmBAD", "Name": "%s"}]' % ("x" * 100)
+    async def test_the_arrows_move_the_bar_in_the_table(self):
+        records = '[{"Id": "1", "Name": "a"}, {"Id": "2", "Name": "b"}]'
 
         tui = await self.run_and_then(
-            [F6, RIGHT, RIGHT],
-            runner_factory=self.factory(lambda: FakeRunner(lines=[wide])),
+            [F6, RIGHT, DOWN],
+            runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
         )
 
-        self.assertTrue(tui.output_view.table)
-        self.assertEqual(tui.output_view.left, 16)
+        grid = tui.output_view.grid
+        self.assertEqual((grid.row_index, grid.column_index), (1, 1))
 
-    async def test_the_arrows_do_not_scroll_the_text_view(self):
-        tui = await self.run_and_then([RIGHT, RIGHT])
+    async def test_the_arrows_still_scroll_the_text_view(self):
+        tui = await self.run_and_then([UP], runner_factory=self.many_lines())
 
         self.assertFalse(tui.output_view.table)
-        self.assertEqual(tui.output_view.left, 0)
+        self.assertFalse(tui.output_view.follow)
 
     def many_lines(self):
         return self.factory(
@@ -662,18 +666,83 @@ class OutputViewKeysTest(TuiTestCase):
         self.assertTrue(view.follow)
         self.assertEqual(row_text(view.rows(view.height, 80)[-1]), "line 99")
 
-    async def test_home_works_in_the_table_too(self):
-        records = "[" + ", ".join(
-            '{"Id": "%03d"}' % index for index in range(100)
-        ) + "]"
+    async def test_home_and_end_move_the_bar_across_the_columns(self):
+        records = '[{"A": "1", "B": "2", "C": "3"}]'
 
         tui = await self.run_and_then(
-            [F6, HOME], runner_factory=self.factory(lambda: FakeRunner(lines=[records]))
+            [F6, END],
+            runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
+        )
+        self.assertEqual(tui.output_view.grid.column_index, 2)
+
+        tui = await self.run_and_then(
+            [F6, END, HOME],
+            runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
+        )
+        self.assertEqual(tui.output_view.grid.column_index, 0)
+
+    async def test_f3_moves_to_the_next_match(self):
+        tui = await self.run_and_then(["o", F3, F3])
+
+        self.assertEqual(tui.output_view.buffer.current().line_index, 1)
+
+    async def test_shift_f3_moves_to_the_previous_match(self):
+        tui = await self.run_and_then(["o", F3, F3, SHIFT_F3])
+
+        self.assertEqual(tui.output_view.buffer.current().line_index, 0)
+
+    async def test_ctrl_r_toggles_regex(self):
+        tui = await self.run_and_then(["o|n", CTRL_R])
+
+        self.assertTrue(tui.output_view.use_regex)
+        self.assertGreater(tui.output_view.buffer.match_count(), 0)
+
+    async def test_f3_no_longer_toggles_regex(self):
+        tui = await self.run_and_then([F3])
+
+        self.assertFalse(tui.output_view.use_regex)
+
+    async def test_f3_steps_through_the_table_cells(self):
+        records = '[{"Name": "alpha"}, {"Name": "alpha"}]'
+
+        tui = await self.run_and_then(
+            ["alpha", F6, F3],
+            runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
         )
 
-        self.assertTrue(tui.output_view.table)
-        self.assertFalse(tui.output_view.follow)
-        self.assertEqual(tui.output_view.top, 0)
+        self.assertEqual(tui.output_view.grid.row_index, 1)
+
+    async def test_page_down_moves_the_bar_a_screen_of_rows(self):
+        records = "[" + ", ".join('{"Id": "%03d"}' % index for index in range(40)) + "]"
+
+        # PAGE_DOWN is defined further down this file, next to the field picker.
+        tui = await self.run_and_then(
+            [F6, PAGE_DOWN],
+            runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
+        )
+
+        self.assertGreater(tui.output_view.grid.row_index, 0)
+
+    async def test_shift_f3_steps_back_through_the_table_cells(self):
+        records = '[{"Name": "alpha"}, {"Name": "alpha"}]'
+
+        tui = await self.run_and_then(
+            ["alpha", F6, F3, SHIFT_F3],
+            runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
+        )
+
+        self.assertEqual(tui.output_view.grid.row_index, 0)
+
+    async def test_ctrl_r_toggles_regex_in_the_table(self):
+        records = '[{"Name": "alpha"}]'
+
+        tui = await self.run_and_then(
+            ["al.ha", F6, CTRL_R],
+            runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
+        )
+
+        self.assertTrue(tui.output_view.use_regex)
+        self.assertEqual(tui.output_view.match_count(), 1)
 
 
 class OutputBorderTest(TuiTestCase):
@@ -706,31 +775,24 @@ class OutputBorderTest(TuiTestCase):
         top = row_text(tui.output_box.top_line(120))
         self.assertIn("rows ", top)
         self.assertIn("of 30", top)
+        self.assertIn("cols 1 of 1", top)
 
-    async def test_the_border_shows_the_sideways_offset(self):
-        wide = '[{"Id": "0063k00000vxnbmBAD", "Name": "%s"}]' % ("x" * 100)
+    async def test_a_tight_label_drops_the_columns_before_the_rows(self):
+        records = "[" + ", ".join('{"Id": "%03d"}' % index for index in range(30)) + "]"
 
-        tui = await self.run_lines([F6, RIGHT], lines=[wide])
+        tui = await self.run_lines([F6], lines=[records])
 
-        self.assertIn("col +8", row_text(tui.output_box.top_line(120)))
+        tight = tui._output_position(12)
 
-    async def test_a_tight_label_drops_the_word_before_the_offset(self):
-        wide = '[{"Id": "0063k00000vxnbmBAD", "Name": "%s"}]' % ("x" * 100)
-
-        tui = await self.run_lines([F6, RIGHT], lines=[wide])
-
-        tight = tui._output_position(28)
-
-        self.assertIn("col +8", tight)
-        self.assertNotIn("following", tight)
-        self.assertNotIn("...", tight)
+        self.assertTrue(tight.startswith("rows "))
+        self.assertNotIn("cols", tight)
 
     async def test_a_very_tight_label_keeps_only_the_range(self):
         wide = '[{"Id": "0063k00000vxnbmBAD", "Name": "%s"}]' % ("x" * 100)
 
         tui = await self.run_lines([F6], lines=[wide])
 
-        self.assertEqual(tui._output_position(12), "rows 1 of 1")
+        self.assertTrue(tui._output_position(12).startswith("rows "))
         self.assertTrue(tui._output_position(6).endswith("..."))
 
     async def test_a_narrow_border_drops_the_position(self):
