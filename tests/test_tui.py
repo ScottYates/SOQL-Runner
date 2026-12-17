@@ -916,6 +916,152 @@ class MainLayoutTest(TuiTestCase):
         self.assertGreater(editor, top)
 
 
+class ListWindowTest(TuiTestCase):
+    def many_logins(self):
+        return make_settings(self.tmp, logins=tuple(f"LOGIN-{n:02d}" for n in range(20)))
+
+    def many_queries(self, settings):
+        queries = [
+            f"SELECT Id FROM Account WHERE Name = 'query {n:02d}'" for n in range(20)
+        ]
+        return self.history_with(settings, "ABC-DEV-UAT", *queries)
+
+    async def test_down_moves_the_login_bar_inside_the_page(self):
+        tui = await self.drive([], settings=self.many_logins())
+
+        tui._login_rows(5, 40)  # the list is five rows tall
+        tui._move_highlight(1)
+        tui._move_highlight(1)
+
+        self.assertEqual(tui.login_index, 2)
+        self.assertEqual(tui.login_top, 0)
+
+    async def test_the_login_window_scrolls_only_at_the_bottom_edge(self):
+        tui = await self.drive([], settings=self.many_logins())
+
+        tui._login_rows(5, 40)
+        for _ in range(4):
+            tui._move_highlight(1)
+
+        self.assertEqual(tui.login_index, 4)
+        self.assertEqual(tui.login_top, 0)
+
+        tui._move_highlight(1)
+
+        self.assertEqual(tui.login_index, 5)
+        self.assertEqual(tui.login_top, 1)
+
+    async def test_up_scrolls_the_login_window_back_at_the_top_edge(self):
+        tui = await self.drive([], settings=self.many_logins())
+
+        tui._login_rows(5, 40)
+        for _ in range(6):
+            tui._move_highlight(1)
+        self.assertEqual(tui.login_top, 2)
+
+        for _ in range(4):
+            tui._move_highlight(-1)
+
+        self.assertEqual(tui.login_index, 2)
+        self.assertEqual(tui.login_top, 2)
+
+        tui._move_highlight(-1)
+
+        self.assertEqual(tui.login_index, 1)
+        self.assertEqual(tui.login_top, 1)
+
+    async def test_home_and_end_take_the_login_window_to_the_top_and_bottom(self):
+        tui = await self.drive([], settings=self.many_logins())
+
+        tui._login_rows(5, 40)
+        tui._jump_highlight(True)
+
+        self.assertEqual(tui.login_index, 19)
+        self.assertEqual(tui.login_top, 15)
+
+        tui._jump_highlight(False)
+
+        self.assertEqual(tui.login_index, 0)
+        self.assertEqual(tui.login_top, 0)
+
+    async def test_a_login_filter_puts_the_window_back_at_the_top(self):
+        tui = await self.drive([], settings=self.many_logins())
+
+        tui._login_rows(5, 40)
+        for _ in range(8):
+            tui._move_highlight(1)
+        self.assertEqual(tui.login_top, 4)
+
+        tui.login_filter.text = "LOGIN-1"
+
+        self.assertEqual(tui.login_index, 0)
+        self.assertEqual(tui.login_top, 0)
+
+    async def test_down_moves_the_history_bar_inside_the_page(self):
+        settings = make_settings(self.tmp)
+        tui = await self.drive(
+            [ENTER], settings=settings, history=self.many_queries(settings)
+        )
+
+        tui._history_rows(5, 60)
+        tui._move_highlight(1)
+        tui._move_highlight(1)
+
+        self.assertEqual(tui.history_index, 2)
+        self.assertEqual(tui.history_top, 0)
+
+    async def test_the_history_window_scrolls_only_at_the_bottom_edge(self):
+        settings = make_settings(self.tmp)
+        tui = await self.drive(
+            [ENTER], settings=settings, history=self.many_queries(settings)
+        )
+
+        tui._history_rows(5, 60)
+        for _ in range(4):
+            tui._move_highlight(1)
+
+        self.assertEqual(tui.history_index, 4)
+        self.assertEqual(tui.history_top, 0)
+
+        tui._move_highlight(1)
+
+        self.assertEqual(tui.history_index, 5)
+        self.assertEqual(tui.history_top, 1)
+
+    async def test_home_and_end_take_the_history_window_to_the_top_and_bottom(self):
+        settings = make_settings(self.tmp)
+        tui = await self.drive(
+            [ENTER], settings=settings, history=self.many_queries(settings)
+        )
+
+        tui._history_rows(5, 60)
+        tui._jump_highlight(True)
+
+        self.assertEqual(tui.history_index, 19)
+        self.assertEqual(tui.history_top, 15)
+
+        tui._jump_highlight(False)
+
+        self.assertEqual(tui.history_index, 0)
+        self.assertEqual(tui.history_top, 0)
+
+    async def test_a_history_filter_puts_the_window_back_at_the_top(self):
+        settings = make_settings(self.tmp)
+        tui = await self.drive(
+            [ENTER], settings=settings, history=self.many_queries(settings)
+        )
+
+        tui._history_rows(5, 60)
+        for _ in range(8):
+            tui._move_highlight(1)
+        self.assertEqual(tui.history_top, 4)
+
+        tui.history_filter.text = "query 1"
+
+        self.assertEqual(tui.history_index, 0)
+        self.assertEqual(tui.history_top, 0)
+
+
 class EmptyHistoryTest(TuiTestCase):
     async def test_enter_on_a_login_with_no_queries_goes_to_the_editor(self):
         settings = make_settings(self.tmp)

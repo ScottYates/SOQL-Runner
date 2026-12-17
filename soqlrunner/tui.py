@@ -190,11 +190,15 @@ def _clip(text: str, width: int) -> str:
     return text[: width - 3] + "..."
 
 
-def _slice_start(count: int, index: int, height: int) -> int:
-    """The first row to draw so the highlighted row is inside the slice."""
-    if count <= height:
-        return 0
-    return max(0, min(index - height + 1, count - height))
+def _reveal(count: int, index: int, top: int, height: int) -> int:
+    """The first row to draw so the bar is visible, moving the window only at the edges."""
+    most = max(count - height, 0)
+    top = min(max(top, 0), most)
+    if index < top:
+        top = index
+    elif index >= top + height:
+        top = index - height + 1
+    return min(max(top, 0), most)
 
 
 class Tui:
@@ -225,6 +229,10 @@ class Tui:
         self._history_items: list[str] = []
         self._history_matches: list[FuzzyMatch] = []
         self._history_index = 0
+        self._login_top = 0
+        self._login_height = 1
+        self._history_top = 0
+        self._history_height = 1
         self._message = startup_message
         self._status = ""
         self._last_result = ""
@@ -414,6 +422,14 @@ class Tui:
     @property
     def history_index(self) -> int:
         return self._history_index
+
+    @property
+    def login_top(self) -> int:
+        return self._login_top
+
+    @property
+    def history_top(self) -> int:
+        return self._history_top
 
     @property
     def view(self) -> str:
@@ -659,17 +675,29 @@ class Tui:
         ]
 
     def _login_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
+        self._login_height = max(1, height)
         return self._match_rows(
-            self._login_matches, self._login_index, height, width, "login"
+            self._login_matches,
+            self._login_index,
+            self._login_top,
+            height,
+            width,
+            "login",
         )
 
     def _history_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
+        self._history_height = max(1, height)
         if self._login is None:
             return [[("", "   (pick a login)")]]
         if not self._history_items:
             return [[("", "   (no queries yet)")]]
         return self._match_rows(
-            self._history_matches, self._history_index, height, width, "history"
+            self._history_matches,
+            self._history_index,
+            self._history_top,
+            height,
+            width,
+            "history",
         )
 
     def _output_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
@@ -679,18 +707,16 @@ class Tui:
         self,
         matches: list[FuzzyMatch],
         index: int,
+        top: int,
         height: int,
         width: int,
         area: str,
     ) -> list[StyleAndTextTuples]:
         if not matches:
             return [[("", "   (no match)")]]
-        start = _slice_start(len(matches), index, height)
         rows = []
-        for offset, match in enumerate(matches[start : start + height]):
-            rows.append(
-                self._match_row(match, start + offset == index, width, area)
-            )
+        for offset, match in enumerate(matches[top : top + height]):
+            rows.append(self._match_row(match, top + offset == index, width, area))
         return rows
 
     def _match_row(
@@ -719,6 +745,7 @@ class Tui:
     def _on_login_filter_changed(self, _buffer) -> None:
         self._login_matches = fuzzy_filter(self.login_filter.text, self.settings.logins)
         self._login_index = 0
+        self._login_top = 0
         self._message = ""
 
     def _on_history_filter_changed(self, _buffer) -> None:
@@ -726,6 +753,7 @@ class Tui:
             self.history_filter.text, self._history_items
         )
         self._history_index = 0
+        self._history_top = 0
         self._message = ""
 
     def _on_editor_changed(self, _buffer) -> None:
@@ -741,18 +769,30 @@ class Tui:
 
     def _move_highlight(self, step: int) -> None:
         if self.app.layout.has_focus(self.login_filter):
-            matches, index = self._login_matches, self._login_index
-            self._login_index = min(max(index + step, 0), max(len(matches) - 1, 0))
+            count = len(self._login_matches)
+            self._login_index = min(max(self._login_index + step, 0), max(count - 1, 0))
+            self._login_top = _reveal(
+                count, self._login_index, self._login_top, self._login_height
+            )
         else:
-            matches, index = self._history_matches, self._history_index
-            self._history_index = min(max(index + step, 0), max(len(matches) - 1, 0))
+            count = len(self._history_matches)
+            self._history_index = min(
+                max(self._history_index + step, 0), max(count - 1, 0)
+            )
+            self._history_top = _reveal(
+                count, self._history_index, self._history_top, self._history_height
+            )
 
     def _jump_highlight(self, last: bool) -> None:
         """Put the highlight on the first or the last match of the focused list."""
         if self.app.layout.has_focus(self.login_filter):
-            self._login_index = max(len(self._login_matches) - 1, 0) if last else 0
+            count = len(self._login_matches)
+            self._login_index = max(count - 1, 0) if last else 0
+            self._login_top = max(count - self._login_height, 0) if last else 0
         else:
-            self._history_index = max(len(self._history_matches) - 1, 0) if last else 0
+            count = len(self._history_matches)
+            self._history_index = max(count - 1, 0) if last else 0
+            self._history_top = max(count - self._history_height, 0) if last else 0
 
     def _select_login(self) -> None:
         if not self._login_matches:
@@ -779,6 +819,7 @@ class Tui:
             self.history_filter.text, self._history_items
         )
         self._history_index = 0
+        self._history_top = 0
 
     def _select_history(self) -> None:
         if self._login is None:
@@ -1035,14 +1076,12 @@ class Tui:
 
     def _reveal_field(self) -> None:
         """Move the window only as far as it takes to show the bar."""
-        height = self._schema_height
-        most = max(len(self._schema_matches) - height, 0)
-        top = min(max(self._schema_top, 0), most)
-        if self._schema_index < top:
-            top = self._schema_index
-        elif self._schema_index >= top + height:
-            top = self._schema_index - height + 1
-        self._schema_top = min(max(top, 0), most)
+        self._schema_top = _reveal(
+            len(self._schema_matches),
+            self._schema_index,
+            self._schema_top,
+            self._schema_height,
+        )
 
     def _move_field(self, step: int) -> None:
         if self._schema_state == "failed":
