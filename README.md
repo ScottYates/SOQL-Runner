@@ -214,6 +214,9 @@ cursor after the last name added. A field list that is empty or that is only
 `*` is replaced. If the tool failed or printed no table, the box shows why and
 then the tool's own output, which Up and Down scroll.
 
+While the picker is open Ctrl+A ticks fields instead of moving to the start of
+the filter line.
+
 ## Your own script
 
 Point `path` at your script and set `params` to whatever arguments it
