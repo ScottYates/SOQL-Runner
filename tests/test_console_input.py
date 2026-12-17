@@ -10,6 +10,7 @@ from soqlrunner.console_input import (
     CTRL_PRESSED,
     SHIFT_PRESSED,
     VK_F3,
+    ctrl_digit_presses,
     shift_f3_presses,
 )
 
@@ -188,3 +189,29 @@ class ShiftF3Test(unittest.TestCase):
 
     def test_alt_shift_f3_is_left_alone(self):
         self.assertIsNone(shift_f3_presses(VK_F3, SHIFT_PRESSED | ALT_PRESSED))
+
+
+class CtrlDigitTest(unittest.TestCase):
+    """Ctrl with a digit has to be turned into a press before it can be bound."""
+
+    def test_ctrl_0_is_control_0(self):
+        presses = ctrl_digit_presses(0x30, CTRL_PRESSED)
+
+        self.assertEqual([press.key for press in presses], [Keys.Control0])
+
+    def test_ctrl_9_is_control_9(self):
+        presses = ctrl_digit_presses(0x39, CTRL_PRESSED)
+
+        self.assertEqual([press.key for press in presses], [Keys.Control9])
+
+    def test_a_digit_without_ctrl_is_left_alone(self):
+        self.assertIsNone(ctrl_digit_presses(0x30, 0))
+
+    def test_another_key_with_ctrl_is_left_alone(self):
+        self.assertIsNone(ctrl_digit_presses(0x41, CTRL_PRESSED))
+
+    def test_ctrl_shift_0_is_left_alone(self):
+        self.assertIsNone(ctrl_digit_presses(0x30, CTRL_PRESSED | SHIFT_PRESSED))
+
+    def test_ctrl_alt_0_is_left_alone(self):
+        self.assertIsNone(ctrl_digit_presses(0x30, CTRL_PRESSED | ALT_PRESSED))

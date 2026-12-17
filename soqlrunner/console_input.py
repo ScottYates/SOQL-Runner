@@ -30,6 +30,42 @@ SHIFT_PRESSED = 0x0010
 CTRL_PRESSED = 0x0008 | 0x0004
 ALT_PRESSED = 0x0002 | 0x0001
 
+# The console reports Ctrl with a digit as an empty character, and
+# prompt_toolkit's record reader drops a key with no character unless its
+# virtual key code is in its own table, which digits are not.
+CTRL_DIGIT_KEYS = {
+    0x30: Keys.Control0,
+    0x31: Keys.Control1,
+    0x32: Keys.Control2,
+    0x33: Keys.Control3,
+    0x34: Keys.Control4,
+    0x35: Keys.Control5,
+    0x36: Keys.Control6,
+    0x37: Keys.Control7,
+    0x38: Keys.Control8,
+    0x39: Keys.Control9,
+}
+
+
+def ctrl_digit_presses(
+    virtual_key_code: int, control_key_state: int
+) -> list[KeyPress] | None:
+    """The key press for Ctrl with a digit, or None for any other key.
+
+    Without this Ctrl+0 never reaches the interface: the console sends no
+    character for it and the reader drops a key with no character. Ctrl and a
+    digit with Shift or Alt as well is left alone, so nothing the console
+    already handles is taken over.
+    """
+    key = CTRL_DIGIT_KEYS.get(virtual_key_code)
+    if key is None:
+        return None
+    if not control_key_state & CTRL_PRESSED:
+        return None
+    if control_key_state & (SHIFT_PRESSED | ALT_PRESSED):
+        return None
+    return [KeyPress(key, "")]
+
 
 def shift_f3_presses(
     virtual_key_code: int, control_key_state: int
@@ -69,6 +105,9 @@ if sys.platform == "win32":
         def _event_to_key_presses(self, ev):
             if ev.KeyDown:
                 presses = shift_f3_presses(ev.VirtualKeyCode, ev.ControlKeyState)
+                if presses is not None:
+                    return presses
+                presses = ctrl_digit_presses(ev.VirtualKeyCode, ev.ControlKeyState)
                 if presses is not None:
                     return presses
             if (
