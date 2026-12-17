@@ -17,8 +17,8 @@ Three requests, in his words:
 - The row of login and history takes one third of the height between the title
   line and the status line, measured the same way the two thirds was; the
   editor takes the other two thirds.
-- On a short terminal the editor keeps its three lines and the row takes what
-  is left.
+- On a short terminal the row keeps four rows whenever there is room for
+  them, and the editor keeps its three lines.
 - The history preview never overwrites text he typed or picked with Enter: it
   shows a query only while the editor is empty or already holds a preview.
 - Fields already in the query open ticked in the field picker, and Space can
@@ -113,6 +113,9 @@ Three requests, in his words:
   which is the end of the field list. None comes back when the query has no
   table or when nothing was removed, so the caller can tell that nothing
   changed.
+- `add_fields` gives an empty field list one space on each side of the names
+  it adds. The whitespace of an empty list is both the lead and the trail, so
+  adding to `SELECT  FROM Account` used to wrap the names in it twice.
 
 ## Testing
 
@@ -138,6 +141,8 @@ New cases in `tests/test_tui.py`:
 
 New cases in `tests/test_soql.py`:
 
+- `add_fields` puts one space on each side of the names when the list is
+  empty and holds two spaces.
 - `remove_fields` takes a name out of the field list and leaves the rest.
 - It matches whatever the case.
 - It takes several names at once and keeps the order of what is left.
