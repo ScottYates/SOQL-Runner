@@ -197,7 +197,8 @@ tool prints before or after the table is ignored.
 | Key | What it does |
 | --- | --- |
 | typing in the filter line | narrows the list by fuzzy match on the API name |
-| Up / Down, Home / End | moves the highlight, jumps to the first or last row |
+| Up / Down | moves the highlight one row; the list scrolls only when the highlight reaches the top or bottom edge |
+| Home / End | jumps to the first or last row, and takes the list to the top or the bottom |
 | Space | ticks or unticks the highlighted field |
 | Enter | adds every ticked field to the query and returns to the editor |
 | Esc | cancels and returns to the editor, leaving the query alone |

@@ -222,6 +222,8 @@ class Tui:
         self._schema_matches: list[FuzzyMatch] = []
         self._schema_index = 0
         self._schema_top = 0
+        # How many rows the pane holds, known only once it has been drawn.
+        self._schema_height = 1
         self._schema_message = ""
 
         self.login_filter = TextArea(
@@ -416,6 +418,14 @@ class Tui:
     def fields_ticks(self) -> set[str]:
         return set(self._schema_ticks)
 
+    @property
+    def fields_top(self) -> int:
+        return self._schema_top
+
+    @property
+    def fields_height(self) -> int:
+        return self._schema_height
+
     # -- what the widgets show ---------------------------------------------
 
     def _title_text(self) -> StyleAndTextTuples:
@@ -551,6 +561,9 @@ class Tui:
         ]
 
     def _fields_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
+        # The pane's own height is only known here, so it is kept for the keys
+        # that move by a page.
+        self._schema_height = max(1, height)
         if self._schema_state == "loading":
             return [[("", f"   loading the schema of {self._schema_table} ...")]]
         if self._schema_state == "failed":
@@ -568,16 +581,16 @@ class Tui:
         matches = self._schema_matches
         if not matches:
             return [[("", "   (no match)")]]
-        start = _slice_start(len(matches), self._schema_index, height)
+        top = self._schema_top
         name_width = min(max(len(field.api_name) for field in self._schema_fields), 40)
         type_width = min(max(len(field.type) for field in self._schema_fields), 16)
         rows = []
-        for offset, match in enumerate(matches[start : start + height]):
+        for offset, match in enumerate(matches[top : top + height]):
             field = self._schema_by_name[match.text]
             rows.append(
                 self._field_row(
                     field,
-                    start + offset == self._schema_index,
+                    top + offset == self._schema_index,
                     width,
                     name_width,
                     type_width,
@@ -988,6 +1001,18 @@ class Tui:
             self.fields_filter.text, [field.api_name for field in self._schema_fields]
         )
         self._schema_index = 0
+        self._schema_top = 0
+
+    def _reveal_field(self) -> None:
+        """Move the window only as far as it takes to show the bar."""
+        height = self._schema_height
+        most = max(len(self._schema_matches) - height, 0)
+        top = min(max(self._schema_top, 0), most)
+        if self._schema_index < top:
+            top = self._schema_index
+        elif self._schema_index >= top + height:
+            top = self._schema_index - height + 1
+        self._schema_top = min(max(top, 0), most)
 
     def _move_field(self, step: int) -> None:
         if self._schema_state == "failed":
@@ -997,6 +1022,7 @@ class Tui:
             return
         count = len(self._schema_matches)
         self._schema_index = min(max(self._schema_index + step, 0), max(count - 1, 0))
+        self._reveal_field()
 
     def _jump_field(self, last: bool) -> None:
         if self._schema_state == "failed":
@@ -1007,7 +1033,12 @@ class Tui:
         if self._schema_state != "ready":
             return
         count = len(self._schema_matches)
-        self._schema_index = max(count - 1, 0) if last else 0
+        if last:
+            self._schema_index = max(count - 1, 0)
+            self._schema_top = max(count - self._schema_height, 0)
+        else:
+            self._schema_index = 0
+            self._schema_top = 0
 
     def _toggle_field(self) -> None:
         if self._schema_state != "ready" or not self._schema_matches:
