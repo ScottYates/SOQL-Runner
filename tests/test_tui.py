@@ -1916,6 +1916,52 @@ class ObjectsViewTest(TuiTestCase):
         self.assertEqual(tui.editor.text, "")
         self.assertTrue(tui.app.layout.has_focus(tui.editor))
 
+    async def test_enter_swaps_the_table_in_the_query(self):
+        tui = await self.open_objects()
+        tui.editor.text = "SELECT Id FROM Contact"
+
+        tui._choose_object()
+
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account")
+        self.assertEqual(tui.view, "main")
+        self.assertTrue(tui.app.layout.has_focus(tui.editor))
+        self.assertEqual(
+            tui.editor.buffer.cursor_position, len("SELECT Id FROM Account")
+        )
+
+    async def test_enter_adds_a_from_when_the_query_has_none(self):
+        tui = await self.open_objects()
+        tui.editor.text = "SELECT Id"
+
+        tui._choose_object()
+
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account")
+
+    async def test_enter_fills_an_empty_editor(self):
+        tui = await self.open_objects()
+
+        tui._choose_object()
+
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account")
+
+    async def test_enter_leaves_a_query_with_no_select_alone(self):
+        tui = await self.open_objects()
+        tui.editor.text = "FROM Contact"
+
+        tui._choose_object()
+
+        self.assertEqual(tui.editor.text, "FROM Contact")
+        self.assertEqual(tui.view, "objects")
+        self.assertEqual(
+            tui.objects_message, "The query has no SELECT to put a table in."
+        )
+
+    async def test_enter_through_the_keyboard_uses_the_row_under_the_bar(self):
+        tui = await self.open_objects(chunks=[DOWN, ENTER])
+
+        self.assertEqual(tui.editor.text, "SELECT Id FROM AccountHistory")
+        self.assertEqual(tui.view, "main")
+
     async def test_quitting_stops_the_tool(self):
         settings = self.objects_settings()
 

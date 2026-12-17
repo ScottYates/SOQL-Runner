@@ -34,7 +34,7 @@ from .runner import ScriptRunner
 from .schema import Field, parse_schema
 from .scriptdef import build_argv, build_objects_argv, build_schema_argv, describe_command
 from .settings import ObjectsEntry, SchemaEntry, ScriptEntry, Settings
-from .soql import add_fields, field_names, table_name
+from .soql import add_fields, field_names, set_table, table_name
 
 # Rows the main view always spends outside the two lists: the title line, the
 # status line and the hint line.
@@ -1474,6 +1474,26 @@ class Tui:
             self._objects_index = 0
             self._objects_top = 0
 
+    def _choose_object(self) -> None:
+        """Enter: put the object under the bar in the query as its table."""
+        if self._objects_state != "ready" or not self._objects_matches:
+            return
+        name = self._objects_matches[self._objects_index].text
+        query = self.editor.text
+        if not query.strip():
+            # Nothing to put the table into, so a query is started from it.
+            query = f"SELECT Id FROM {name}"
+            cursor = len(query)
+        else:
+            result = set_table(query, name)
+            if result is None:
+                self._objects_message = "The query has no SELECT to put a table in."
+                return
+            query, cursor = result
+        self.editor.text = query
+        self.editor.buffer.cursor_position = cursor
+        self._leave_objects()
+
     def _toggle_field(self) -> None:
         if self._schema_state != "ready" or not self._schema_matches:
             return
@@ -1984,6 +2004,10 @@ class Tui:
         @bindings.add("pagedown", filter=objects)
         def _objects_page_down(event):
             self._page_object(1)
+
+        @bindings.add("enter", filter=objects)
+        def _objects_choose(event):
+            self._choose_object()
 
         @bindings.add("escape", filter=objects)
         def _objects_cancel(event):
