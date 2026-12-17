@@ -3,10 +3,19 @@
 import sys
 import unittest
 
+from prompt_toolkit.keys import Keys
+
+from soqlrunner.console_input import (
+    ALT_PRESSED,
+    CTRL_PRESSED,
+    SHIFT_PRESSED,
+    VK_F3,
+    shift_f3_presses,
+)
+
 if sys.platform == "win32":
     from prompt_toolkit.input import win32 as win32_input
     from prompt_toolkit.input.win32 import ConsoleInputReader
-    from prompt_toolkit.keys import Keys
     from prompt_toolkit.win32_types import KEY_EVENT_RECORD
 
     from soqlrunner.console_input import CtrlEnterReader, KeyRecordRawMode
@@ -75,6 +84,15 @@ class CtrlEnterReaderTest(unittest.TestCase):
         )
 
         self.assertEqual([key.key for key in keys], ["a"])
+
+    def test_shift_f3_in_the_reader_becomes_escape_then_f3(self):
+        keys = self.keys_for(
+            virtual_key=VK_F3,
+            char="\x00",
+            control_state=ConsoleInputReader.SHIFT_PRESSED,
+        )
+
+        self.assertEqual([key.key for key in keys], [Keys.Escape, Keys.F3])
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows console input only")
@@ -149,3 +167,24 @@ class KeyRecordRawModeTest(unittest.TestCase):
             0,
         )
         self.assertEqual(self.mode, original)
+
+
+class ShiftF3Test(unittest.TestCase):
+    """Shift+F3 has to be told from F3 before the interface can bind both."""
+
+    def test_shift_f3_is_escape_then_f3(self):
+        presses = shift_f3_presses(VK_F3, SHIFT_PRESSED)
+
+        self.assertEqual([press.key for press in presses], [Keys.Escape, Keys.F3])
+
+    def test_f3_on_its_own_is_left_alone(self):
+        self.assertIsNone(shift_f3_presses(VK_F3, 0))
+
+    def test_another_key_with_shift_is_left_alone(self):
+        self.assertIsNone(shift_f3_presses(0x41, SHIFT_PRESSED))
+
+    def test_ctrl_shift_f3_is_left_alone(self):
+        self.assertIsNone(shift_f3_presses(VK_F3, SHIFT_PRESSED | CTRL_PRESSED))
+
+    def test_alt_shift_f3_is_left_alone(self):
+        self.assertIsNone(shift_f3_presses(VK_F3, SHIFT_PRESSED | ALT_PRESSED))

@@ -20,6 +20,36 @@ from __future__ import annotations
 import sys
 
 from prompt_toolkit.input import Input
+from prompt_toolkit.key_binding.key_processor import KeyPress
+from prompt_toolkit.keys import Keys
+
+# The console reports Shift+F3 as a plain F3, and prompt_toolkit has no key
+# name for it, so the pair Escape then F3 stands for it.
+VK_F3 = 0x72
+SHIFT_PRESSED = 0x0010
+CTRL_PRESSED = 0x0008 | 0x0004
+ALT_PRESSED = 0x0002 | 0x0001
+
+
+def shift_f3_presses(
+    virtual_key_code: int, control_key_state: int
+) -> list[KeyPress] | None:
+    """The key presses for Shift+F3 on its own, or None for any other key.
+
+    Without this F3 and Shift+F3 cannot be told apart, because the console
+    reports both as F3 and prompt_toolkit has no Shift+F3. Escape followed by
+    F3 is a pair prompt_toolkit already understands, and the interface binds
+    it to find-previous. Ctrl and Alt are left alone, so Ctrl+Shift+F3 still
+    reaches whatever the terminal does with it.
+    """
+    if virtual_key_code != VK_F3:
+        return None
+    if not control_key_state & SHIFT_PRESSED:
+        return None
+    if control_key_state & (CTRL_PRESSED | ALT_PRESSED):
+        return None
+    return [KeyPress(Keys.Escape, ""), KeyPress(Keys.F3, "")]
+
 
 if sys.platform == "win32":
     from ctypes import pointer, windll, wintypes
@@ -29,8 +59,6 @@ if sys.platform == "win32":
         Win32Input,
         raw_mode,
     )
-    from prompt_toolkit.key_binding.key_processor import KeyPress
-    from prompt_toolkit.keys import Keys
 
     VK_RETURN = 0x0D
     ENABLE_VIRTUAL_TERMINAL_INPUT = 0x0200
@@ -39,6 +67,10 @@ if sys.platform == "win32":
         """The key record reader, with Ctrl+Enter reported as meta-enter."""
 
         def _event_to_key_presses(self, ev):
+            if ev.KeyDown:
+                presses = shift_f3_presses(ev.VirtualKeyCode, ev.ControlKeyState)
+                if presses is not None:
+                    return presses
             if (
                 ev.KeyDown
                 and ev.VirtualKeyCode == VK_RETURN
