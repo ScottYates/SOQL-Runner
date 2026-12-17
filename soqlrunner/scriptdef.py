@@ -11,7 +11,7 @@ import re
 import subprocess
 import sys
 
-from .settings import SchemaEntry, ScriptEntry
+from .settings import ObjectsEntry, SchemaEntry, ScriptEntry
 
 LOGIN_TOKEN = "{login}"
 SOQL_TOKEN = "{soql}"
@@ -111,6 +111,13 @@ def build_schema_argv(entry: SchemaEntry, login: str, table: str) -> list[str]:
     arguments = _substitute(
         tokenize_params(entry.params), {LOGIN_TOKEN: login, TABLE_TOKEN: table}
     )
+    return [interpreter, str(entry.resolved_path), *arguments]
+
+
+def build_objects_argv(entry: ObjectsEntry, login: str) -> list[str]:
+    """The command line for an objects run: interpreter, tool, then the parameters."""
+    interpreter = entry.python or sys.executable
+    arguments = _substitute(tokenize_params(entry.params), {LOGIN_TOKEN: login})
     return [interpreter, str(entry.resolved_path), *arguments]
 
 

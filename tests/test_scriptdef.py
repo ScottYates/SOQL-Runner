@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from soqlrunner import scriptdef
-from soqlrunner.settings import SchemaEntry, ScriptEntry
+from soqlrunner.settings import ObjectsEntry, SchemaEntry, ScriptEntry
 
 
 def make_entry(params: str, python: str | None = None) -> ScriptEntry:
@@ -193,3 +193,31 @@ class BuildSchemaArgvTest(unittest.TestCase):
         argv = scriptdef.build_schema_argv(entry, "a@b.com", "Account")
 
         self.assertEqual(argv[2:], ["--table", "Account", "--soql", "{soql}"])
+
+
+class BuildObjectsArgvTest(unittest.TestCase):
+    def make_entry(self, params: str, python: str | None = None) -> ObjectsEntry:
+        return ObjectsEntry(
+            path="scripts/example_objects.py",
+            params=params,
+            python=python,
+            resolved_path=Path("C:/work/scripts/example_objects.py"),
+        )
+
+    def test_the_login_is_passed(self):
+        argv = scriptdef.build_objects_argv(
+            self.make_entry("--login {login}"), "a@b.com"
+        )
+
+        self.assertEqual(argv[0], sys.executable)
+        self.assertEqual(
+            argv[1:], ["C:/work/scripts/example_objects.py", "--login", "a@b.com"]
+        )
+
+    def test_the_interpreter_can_be_overridden(self):
+        argv = scriptdef.build_objects_argv(
+            self.make_entry("--login {login}", python="C:/Python312/python.exe"),
+            "a@b.com",
+        )
+
+        self.assertEqual(argv[0], "C:/Python312/python.exe")

@@ -49,6 +49,16 @@ class SchemaEntry:
 
 
 @dataclass(frozen=True)
+class ObjectsEntry:
+    """The tool that prints the list of objects."""
+
+    path: str
+    params: str
+    python: str | None
+    resolved_path: Path
+
+
+@dataclass(frozen=True)
 class Settings:
     """Everything the tool needs to start."""
 
@@ -59,6 +69,7 @@ class Settings:
     history_limit: int
     output_dir: Path | None = None
     schema: SchemaEntry | None = None
+    objects: ObjectsEntry | None = None
 
     @property
     def output_folder(self) -> Path:
@@ -170,6 +181,36 @@ def _read_schema(parser: configparser.ConfigParser, config_path: Path) -> Schema
     )
 
 
+def _read_objects(parser: configparser.ConfigParser, config_path: Path) -> ObjectsEntry | None:
+    """The objects tool, or None when the config does not name one.
+
+    The section is read the way the schema section is: a missing path or a
+    parameter template that cannot be tokenised is a configuration error, so
+    the problem shows up at startup rather than when F8 is pressed.
+    """
+    if not parser.has_section("objects"):
+        return None
+    from .scriptdef import tokenize_params
+
+    raw_path = (parser.get("objects", "path", fallback="") or "").strip()
+    if not raw_path:
+        raise ConfigError(config_path, "section [objects] has no 'path'")
+    python = (parser.get("objects", "python", fallback="") or "").strip()
+    params = parser.get("objects", "params", fallback="")
+    try:
+        tokenize_params(params)
+    except ValueError as exc:
+        raise ConfigError(
+            config_path, f"section [objects] has an unusable params template: {exc}"
+        ) from exc
+    return ObjectsEntry(
+        path=raw_path,
+        params=params,
+        python=python or None,
+        resolved_path=resolve_script_path(config_path, raw_path),
+    )
+
+
 def _read_history_limit(parser: configparser.ConfigParser, config_path: Path) -> int:
     if not parser.has_section("settings"):
         return DEFAULT_HISTORY_LIMIT
@@ -227,4 +268,5 @@ def load_settings(config_path: Path, history_path: Path | None = None) -> Settin
         history_limit=_read_history_limit(parser, config_path),
         output_dir=_read_output_dir(parser, config_path),
         schema=_read_schema(parser, config_path),
+        objects=_read_objects(parser, config_path),
     )

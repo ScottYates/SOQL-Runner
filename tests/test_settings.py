@@ -307,3 +307,50 @@ class SchemaSectionTest(SettingsTestCase):
         config = self.write_config("[schema]\npath = schema.py\n")
 
         self.assertEqual(settings.load_settings(config).scripts, ())
+
+
+class ObjectsSectionTest(SettingsTestCase):
+    def test_the_objects_section_is_read(self):
+        config = self.write_config(
+            "[objects]\npath = scripts/example_objects.py\nparams = --login {login}\n"
+        )
+
+        result = settings.load_settings(config)
+
+        self.assertIsNotNone(result.objects)
+        self.assertEqual(result.objects.path, "scripts/example_objects.py")
+        self.assertEqual(result.objects.params, "--login {login}")
+        self.assertIsNone(result.objects.python)
+        self.assertEqual(
+            result.objects.resolved_path,
+            (config.parent / "scripts" / "example_objects.py").resolve(),
+        )
+
+    def test_no_objects_section_gives_none(self):
+        config = self.write_config(CONFIG)
+
+        self.assertIsNone(settings.load_settings(config).objects)
+
+    def test_an_objects_section_with_no_path_is_an_error(self):
+        config = self.write_config("[objects]\nparams = --login {login}\n")
+
+        with self.assertRaises(settings.ConfigError) as caught:
+            settings.load_settings(config)
+
+        self.assertIn("has no 'path'", str(caught.exception))
+
+    def test_an_unusable_params_template_is_an_error(self):
+        config = self.write_config('[objects]\npath = o.py\nparams = --login "{login}\n')
+
+        with self.assertRaises(settings.ConfigError):
+            settings.load_settings(config)
+
+    def test_the_interpreter_can_be_overridden(self):
+        config = self.write_config(
+            "[objects]\npath = o.py\nparams = --login {login}\n"
+            "python = C:/Python312/python.exe\n"
+        )
+
+        result = settings.load_settings(config)
+
+        self.assertEqual(result.objects.python, "C:/Python312/python.exe")
