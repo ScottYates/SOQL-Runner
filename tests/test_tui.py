@@ -51,6 +51,9 @@ HOME = "\x1b[H"
 END = "\x1b[F"
 CTRL_HOME = "\x1b[1;5H"
 CTRL_END = "\x1b[1;5F"
+CTRL_LEFT = "\x1b[1;5D"
+CTRL_RIGHT = "\x1b[1;5C"
+CTRL_0 = "\x1b[1;5p"
 
 _EOF = object()
 
@@ -1803,3 +1806,50 @@ class CellDialogTest(TuiTestCase):
 
         self.assertEqual(tui.view, "output")
         self.assertFalse(tui.output_view.table)
+
+
+class ColumnWidthKeysTest(TuiTestCase):
+    RECORDS = '[{"Id": "1", "Name": "a"}]'
+
+    async def table(self, chunks):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        return await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F6, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+        )
+
+    async def test_ctrl_right_grows_the_column_under_the_bar(self):
+        tui = await self.table([CTRL_RIGHT])
+
+        self.assertIn("Id", tui.output_view.grid.manual_widths())
+
+    async def test_ctrl_left_narrows_the_column_under_the_bar(self):
+        tui = await self.table([CTRL_LEFT])
+
+        self.assertIn("Id", tui.output_view.grid.manual_widths())
+
+    async def test_ctrl_0_puts_the_column_back_to_automatic(self):
+        tui = await self.table([CTRL_RIGHT, CTRL_0])
+
+        self.assertEqual(tui.output_view.grid.manual_widths(), {})
+
+    async def test_the_width_survives_leaving_the_view_and_running_again(self):
+        tui = await self.table([CTRL_RIGHT, ESCAPE, CTRL_ENTER, F6])
+
+        self.assertIn("Id", tui.output_view.grid.manual_widths())
+
+    async def test_quitting_writes_the_widths_into_the_history_file(self):
+        tui = await self.table([CTRL_RIGHT, CTRL_Q])
+
+        reloaded = History(tui.settings.history_path, tui.settings.history_limit)
+        reloaded.load()
+
+        self.assertIn("Id", reloaded.widths("ABC-DEV-UAT"))
+
+    async def test_the_hint_line_names_the_width_keys(self):
+        tui = await self.table([])
+
+        self.assertIn("Ctrl+0", row_text(tui._output_hint_text()))

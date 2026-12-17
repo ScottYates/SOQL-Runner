@@ -237,6 +237,11 @@ class Tui:
         self._status = ""
         self._last_result = ""
         self._output_view = OutputView()
+        # The column widths set by hand for the current login, by column name.
+        # The output view is handed the mapping itself, so a width changed in
+        # the table is already here when the application quits.
+        self._column_widths: dict[str, int] = {}
+        self._output_view.widths = self._column_widths
         # True while Ctrl+S is waiting for R, T or Esc.
         self._save_offer = False
         # The cell dialog: the whole value of the cell under the bar.
@@ -609,7 +614,8 @@ class Tui:
                     "class:hint",
                     " Enter cell   F3 next   Shift+F3 previous   F2 case   "
                     "Ctrl+R regex   F4 hide   F6 table   Ctrl+S save   "
-                    "Ctrl+X stop   Esc back",
+                    "Ctrl+X stop   Ctrl+Left/Right width   Ctrl+0 auto   "
+                    "Esc back",
                 )
             ]
         return [
@@ -888,6 +894,8 @@ class Tui:
             return
         self._login = self._login_matches[self._login_index].text
         self._message = ""
+        self._column_widths.clear()
+        self._column_widths.update(self.history.widths(self._login))
         self._reload_history()
         self.history_filter.text = ""
         # With nothing saved there is no row to pick, so the editor is next.
@@ -993,7 +1001,19 @@ class Tui:
         for thread in (self._stop_thread, self._schema_stop_thread):
             if thread is not None:
                 thread.join(timeout=STOP_WAIT_SECONDS)
+        self._save_widths()
         self.app.exit()
+
+    def _save_widths(self) -> None:
+        """Write the history file with this login's column widths in it."""
+        if self._login is None or self.history.limit <= 0:
+            return
+        self.history.set_widths(self._login, self._column_widths)
+        try:
+            self.history.save()
+        except OSError as exc:
+            self._message = f"Could not save the history file: {exc}"
+            self._refresh_status()
 
     def run(self) -> None:
         """Run the application until the user quits."""
@@ -1017,6 +1037,7 @@ class Tui:
 
     def _open_output_view(self) -> None:
         self._output_view = OutputView()
+        self._output_view.widths = self._column_widths
         self.search_field.text = ""
         self._save_offer = False
         self._view = "output"
@@ -1449,6 +1470,18 @@ class Tui:
         @bindings.add("right", filter=output & table)
         def _bar_right(event):
             self._output_view.select_column(1)
+
+        @bindings.add("c-right", filter=output & table)
+        def _grow_column(event):
+            self._output_view.grow_column()
+
+        @bindings.add("c-left", filter=output & table)
+        def _shrink_column(event):
+            self._output_view.shrink_column()
+
+        @bindings.add("c-0", filter=output & table)
+        def _reset_column(event):
+            self._output_view.reset_column()
 
         @bindings.add("pageup", filter=output & table)
         def _bar_page_up(event):
