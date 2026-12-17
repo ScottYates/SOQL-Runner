@@ -143,18 +143,31 @@ The output view is full screen while the script runs.
 | Up / Down / PageUp / PageDown | scrolls the text; moves the bar between rows in the table |
 | Home / End | top or bottom of the text; first or last column in the table |
 | Left / Right | moves the bar between columns while the table is on |
+| Ctrl+Left / Ctrl+Right | narrows / widens the column under the bar while the table is on |
+| Ctrl+0 | puts the column under the bar back to its automatic width |
 
 The table shows one column per top-level field that is not an object or a
-list, so a Salesforce record's `attributes` block is left out. A column is
-drawn at most 30 wide, and a cell that does not fit shows its first 29
-characters then `>`. The whole value is kept: the search looks at all of it,
-the dialog shows all of it, and the CSV writes all of it.
+list, so a Salesforce record's `attributes` block is left out. A column starts
+at the width of its widest cell, capped at 30, and a cell that does not fit
+shows its first characters then `>`. Where there is room, a column whose
+values are longer than that is widened to its full width, from the left, for
+as long as every column still fits on one screen; a column that would push the
+table past the pane keeps the cap. The whole value is always kept: the search
+looks at all of it, the dialog shows all of it, and the CSV writes all of it.
 
 A selection bar sits on one cell. The arrow keys move it, PageUp and PageDown
 move it a screen of rows, and Home and End jump to the first or last column of
 the row. The pane scrolls just far enough to keep the whole cell on screen,
 down and sideways. The selected cell is drawn reversed and the head of its
 column is marked the same way.
+
+Ctrl+Right and Ctrl+Left make the column under the bar one wider or one
+narrower, down to a single character and up to the width of the pane. Ctrl+0
+puts it back to its automatic width. A width you set belongs to the login and
+the column name, so it comes back for any query on that login that returns
+that column, and it is saved in the history file when the tool exits. On
+Windows Ctrl+0 is read from the console's key records; a terminal that does
+not send the key leaves the column as it is.
 
 Enter on a cell opens a full-screen box titled with the column name, `row N of
 M` and how many characters the value holds, where M counts the data rows of
