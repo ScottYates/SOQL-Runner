@@ -71,6 +71,14 @@ params      = --login {login} --table {table}
   - `python` is optional and overrides the interpreter.
   - A section with no `path` is a configuration error. Leaving the section out
     is not: F7 then says no schema tool is configured.
+- `[objects]` names the tool that prints the list of objects, for the objects
+  picker on F8.
+  - `path` is the tool, relative to the folder holding the config file.
+  - `params` is the command line template. `{login}` is the selected login.
+    The rules are the same as for a script's `params`.
+  - `python` is optional and overrides the interpreter.
+  - A section with no `path` is a configuration error. Leaving the section out
+    is not: F8 then says no objects tool is configured.
 - A login named `DEFAULT` is an ordinary login in the history file. The
   parser's own default section is moved out of the way so the name is free.
 
@@ -116,6 +124,7 @@ between the title and the status line; the editor takes the rest.
 | Ctrl+Enter | editor | runs |
 | F5 | three boxes | runs |
 | F7 | three boxes | opens the field picker for the table in the query |
+| F8 | three boxes | opens the objects picker for the selected login |
 | F2 | three boxes | next script, when more than one is configured |
 | Esc | history or editor | moves up one box; with no saved queries the editor goes straight back to the login box; at the top it clears the filter |
 | Ctrl+Q or Ctrl+C | anywhere | quits |
@@ -253,6 +262,43 @@ then the tool's own output, which Up and Down scroll.
 
 While the picker is open Ctrl+A ticks fields instead of moving to the start of
 the filter line.
+
+## The objects picker
+
+F8 runs the tool named in `[objects]` with the selected login and opens a list
+of the objects it prints. The tool runs in the background and the picker opens
+at once, showing `loading the objects of ABC-DEV-UAT ...` until the tool ends.
+The result is kept for the login, so pressing F8 again opens instantly. A
+failed request is not kept, so F8 tries again.
+
+The tool's output is searched for a table like this one:
+
+```
+API Name                                           Label                                         Custom   Queryable  Createable Updateable Deletable
+------------------------------------------------------------------------------------------------------------------------------------------------------
+Account                                            Account                                       False    True       True       True       True
+```
+
+The header may be in any case and must be followed by a line of dashes. Each
+row needs an API name, a label and `True` or `False` for the five flags; the
+label may hold spaces, so the first word is the name and the last five words
+are the flags. The rows end at the first line that does not fit, so anything
+the tool prints before or after the table is ignored.
+
+| Key | What it does |
+| --- | --- |
+| typing in the filter line | narrows the list by fuzzy match on the API name |
+| Up / Down | moves the highlight one row; the list scrolls only when the highlight reaches the top or bottom edge |
+| Home / End | jumps to the first or last row, and takes the list to the top or the bottom |
+| PageUp / PageDown | moves the highlight one screen of rows, up or down |
+| Enter | puts the highlighted object in the query as its table |
+| Esc | cancels and returns to the editor, leaving the query alone |
+
+Enter replaces the name after `FROM` and leaves the cursor after the new one. A
+query with a `SELECT` and no `FROM` gets ` FROM <name>` at its end, and an empty
+editor gets `SELECT Id FROM <name>`. A query with no `SELECT` at all, or a
+`FROM` that names no table such as a subquery, is left alone and the picker
+says `The query has no SELECT to put a table in.`
 
 ## Your own script
 
