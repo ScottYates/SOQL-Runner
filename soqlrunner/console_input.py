@@ -17,6 +17,7 @@ stops.
 
 from __future__ import annotations
 
+import os
 import sys
 
 from prompt_toolkit.input import Input
@@ -62,6 +63,20 @@ NUMPAD_DIGIT_KEYS = {
     0x68: Keys.Control8,
     0x69: Keys.Control9,
 }
+
+
+def key_log(message: str) -> None:
+    """Append one line to the file named by SOQL_RUNNER_KEYLOG, when it is set.
+
+    This is a temporary aid for finding out what a console sends for a key and
+    what the interface then does with it. With the variable unset it does
+    nothing at all.
+    """
+    path = os.environ.get("SOQL_RUNNER_KEYLOG")
+    if not path:
+        return
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(message + "\n")
 
 
 def ctrl_digit_presses(
@@ -124,6 +139,22 @@ if sys.platform == "win32":
         """The key record reader, with Ctrl+Enter reported as meta-enter."""
 
         def _event_to_key_presses(self, ev):
+            presses = self._presses(ev)
+            key_log(
+                "keydown vk=0x%02X state=0x%04X uchar=%r -> %s"
+                % (
+                    ev.VirtualKeyCode,
+                    ev.ControlKeyState,
+                    ev.uChar.UnicodeChar,
+                    " ".join(
+                        str(getattr(press.key, "value", press.key))
+                        for press in presses
+                    ),
+                )
+            )
+            return presses
+
+        def _presses(self, ev):
             if ev.KeyDown:
                 presses = shift_f3_presses(ev.VirtualKeyCode, ev.ControlKeyState)
                 if presses is not None:
@@ -150,9 +181,12 @@ if sys.platform == "win32":
             # the console writes key records instead of VT sequences.
             mode = wintypes.DWORD()
             windll.kernel32.GetConsoleMode(self.handle, pointer(mode))
+            key_log("console mode before clearing VT input: 0x%04X" % mode.value)
             windll.kernel32.SetConsoleMode(
                 self.handle, mode.value & ~ENABLE_VIRTUAL_TERMINAL_INPUT
             )
+            windll.kernel32.GetConsoleMode(self.handle, pointer(mode))
+            key_log("console mode after clearing VT input: 0x%04X" % mode.value)
 
     class ConsoleKeyInput(Win32Input):
         """Win32Input that always reads key records, never VT100 sequences."""
@@ -177,5 +211,7 @@ def create_key_input() -> Input:
     if sys.platform != "win32" or stdin is None or not stdin.isatty():
         from prompt_toolkit.input.defaults import create_input
 
+        key_log("input: the default reader, not the key record reader")
         return create_input()
+    key_log("input: the key record reader")
     return ConsoleKeyInput()

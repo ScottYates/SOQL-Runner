@@ -23,7 +23,7 @@ from prompt_toolkit.styles import Style
 from prompt_toolkit.utils import get_cwidth
 from prompt_toolkit.widgets import TextArea
 
-from .console_input import create_key_input
+from .console_input import create_key_input, key_log
 from .desktop import open_folder
 from .fuzzy import FuzzyMatch, fuzzy_filter
 from .history import History
@@ -1984,14 +1984,17 @@ class Tui:
 
         @bindings.add("c-right", filter=output & table)
         def _grow_column(event):
+            key_log("c-right binding fired")
             self._output_view.grow_column()
 
         @bindings.add("c-left", filter=output & table)
         def _shrink_column(event):
+            key_log("c-left binding fired")
             self._output_view.shrink_column()
 
         @bindings.add("c-0", filter=output & table)
         def _reset_column(event):
+            key_log("c-0 binding fired")
             self._output_view.reset_column()
 
         @bindings.add("pageup", filter=output & table)

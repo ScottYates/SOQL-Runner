@@ -1,6 +1,8 @@
 """Tests for the Windows key input that can see Ctrl+Enter."""
 
+import os
 import sys
+import tempfile
 import unittest
 
 from prompt_toolkit.keys import Keys
@@ -12,6 +14,7 @@ from soqlrunner.console_input import (
     SHIFT_PRESSED,
     VK_F3,
     ctrl_digit_presses,
+    key_log,
     shift_f3_presses,
 )
 
@@ -190,6 +193,28 @@ class ShiftF3Test(unittest.TestCase):
 
     def test_alt_shift_f3_is_left_alone(self):
         self.assertIsNone(shift_f3_presses(VK_F3, SHIFT_PRESSED | ALT_PRESSED))
+
+
+class KeyLogTest(unittest.TestCase):
+    """The temporary key log writes only when the variable names a file."""
+
+    def test_nothing_is_written_without_the_variable(self):
+        os.environ.pop("SOQL_RUNNER_KEYLOG", None)
+
+        key_log("ignored")
+
+    def test_a_line_is_appended_when_the_variable_is_set(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "keys.log")
+            os.environ["SOQL_RUNNER_KEYLOG"] = path
+            try:
+                key_log("one")
+                key_log("two")
+            finally:
+                os.environ.pop("SOQL_RUNNER_KEYLOG", None)
+
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "one\ntwo\n")
 
 
 class CtrlDigitTest(unittest.TestCase):
