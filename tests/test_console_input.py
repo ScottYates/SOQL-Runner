@@ -8,6 +8,7 @@ from prompt_toolkit.keys import Keys
 from soqlrunner.console_input import (
     ALT_PRESSED,
     CTRL_PRESSED,
+    NUMLOCK_ON,
     SHIFT_PRESSED,
     VK_F3,
     ctrl_digit_presses,
@@ -203,6 +204,22 @@ class CtrlDigitTest(unittest.TestCase):
         presses = ctrl_digit_presses(0x39, CTRL_PRESSED)
 
         self.assertEqual([press.key for press in presses], [Keys.Control9])
+
+    def test_ctrl_numpad_0_with_numlock_is_control_0(self):
+        presses = ctrl_digit_presses(0x60, CTRL_PRESSED | NUMLOCK_ON)
+
+        self.assertEqual([press.key for press in presses], [Keys.Control0])
+
+    def test_ctrl_numpad_9_with_numlock_is_control_9(self):
+        presses = ctrl_digit_presses(0x69, CTRL_PRESSED | NUMLOCK_ON)
+
+        self.assertEqual([press.key for press in presses], [Keys.Control9])
+
+    def test_ctrl_numpad_0_without_numlock_is_left_alone(self):
+        self.assertIsNone(ctrl_digit_presses(0x60, CTRL_PRESSED))
+
+    def test_a_numpad_digit_without_ctrl_is_left_alone(self):
+        self.assertIsNone(ctrl_digit_presses(0x60, NUMLOCK_ON))
 
     def test_a_digit_without_ctrl_is_left_alone(self):
         self.assertIsNone(ctrl_digit_presses(0x30, 0))

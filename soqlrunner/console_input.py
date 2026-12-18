@@ -47,17 +47,38 @@ CTRL_DIGIT_KEYS = {
 }
 
 
+# The numpad is digits only while NumLock is on; with it off the same keys
+# are navigation, so they are left to the console.
+NUMLOCK_ON = 0x0020
+NUMPAD_DIGIT_KEYS = {
+    0x60: Keys.Control0,
+    0x61: Keys.Control1,
+    0x62: Keys.Control2,
+    0x63: Keys.Control3,
+    0x64: Keys.Control4,
+    0x65: Keys.Control5,
+    0x66: Keys.Control6,
+    0x67: Keys.Control7,
+    0x68: Keys.Control8,
+    0x69: Keys.Control9,
+}
+
+
 def ctrl_digit_presses(
     virtual_key_code: int, control_key_state: int
 ) -> list[KeyPress] | None:
     """The key press for Ctrl with a digit, or None for any other key.
 
     Without this Ctrl+0 never reaches the interface: the console sends no
-    character for it and the reader drops a key with no character. Ctrl and a
-    digit with Shift or Alt as well is left alone, so nothing the console
-    already handles is taken over.
+    character for it and the reader drops a key with no character, and the
+    reader's own table has no digit in it, the numpad's included. A numpad
+    digit counts only while NumLock is on, because with it off the key is
+    navigation rather than a digit. Ctrl and a digit with Shift or Alt as well
+    is left alone, so nothing the console already handles is taken over.
     """
     key = CTRL_DIGIT_KEYS.get(virtual_key_code)
+    if key is None and control_key_state & NUMLOCK_ON:
+        key = NUMPAD_DIGIT_KEYS.get(virtual_key_code)
     if key is None:
         return None
     if not control_key_state & CTRL_PRESSED:
