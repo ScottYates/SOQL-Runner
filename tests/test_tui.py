@@ -1300,6 +1300,108 @@ class EmptyHistoryTest(TuiTestCase):
         self.assertEqual(row_text(tui._history_rows(1, 40)[0]), "   (pick a login)")
 
 
+class HistoryPreviewTest(TuiTestCase):
+    def settings_and_history(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(
+            settings,
+            "ABC-DEV-UAT",
+            "SELECT Id FROM Account",
+            "SELECT Name FROM Contact",
+        )
+        return settings, history
+
+    async def test_the_bar_fills_an_empty_editor(self):
+        settings, history = self.settings_and_history()
+
+        tui = await self.drive([ENTER], settings=settings, history=history)
+
+        # The newest query is the first row of the list.
+        self.assertEqual(tui.editor.text, "SELECT Name FROM Contact")
+        self.assertEqual(tui.editor.buffer.cursor_position, 0)
+
+    async def test_the_preview_follows_the_bar(self):
+        settings, history = self.settings_and_history()
+
+        tui = await self.drive([ENTER, DOWN], settings=settings, history=history)
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account")
+
+        tui = await self.drive([ENTER, END], settings=settings, history=history)
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account")
+
+        tui = await self.drive([ENTER, END, HOME], settings=settings, history=history)
+        self.assertEqual(tui.editor.text, "SELECT Name FROM Contact")
+
+    async def test_a_filter_that_matches_nothing_leaves_the_editor_alone(self):
+        settings, history = self.settings_and_history()
+
+        tui = await self.drive([ENTER, "zzz"], settings=settings, history=history)
+
+        self.assertEqual(tui.history_matches, [])
+        self.assertEqual(tui.editor.text, "SELECT Name FROM Contact")
+
+    async def test_a_query_typed_in_the_editor_is_left_alone(self):
+        settings, history = self.settings_and_history()
+
+        tui = await self.drive([ENTER], settings=settings, history=history)
+        tui.editor.text = "SELECT Id FROM Contact"
+        tui._move_highlight(1)
+
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Contact")
+
+    async def test_the_preview_starts_again_when_the_editor_is_emptied(self):
+        settings, history = self.settings_and_history()
+
+        tui = await self.drive([ENTER], settings=settings, history=history)
+        tui.editor.text = ""
+        tui._move_highlight(1)
+
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account")
+
+    async def test_a_query_picked_with_enter_is_left_alone(self):
+        settings, history = self.settings_and_history()
+
+        tui = await self.drive([ENTER, ENTER, DOWN], settings=settings, history=history)
+
+        # Enter took the newest query, so the bar moving on must not replace it.
+        self.assertEqual(tui.editor.text, "SELECT Name FROM Contact")
+
+    async def test_leaving_the_history_box_keeps_the_preview(self):
+        settings, history = self.settings_and_history()
+
+        tui = await self.drive([ENTER, ESCAPE], settings=settings, history=history)
+
+        self.assertTrue(tui.app.layout.has_focus(tui.login_filter))
+        self.assertEqual(tui.editor.text, "SELECT Name FROM Contact")
+
+        # Back in the history box with the text untouched, the preview follows
+        # the bar again.
+        tui.app.layout.focus(tui.history_filter)
+        tui._move_highlight(1)
+
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account")
+
+    async def test_a_long_query_is_wrapped_and_not_cut(self):
+        query = (
+            "SELECT Id, Name, Amount__c, Region__c FROM Account "
+            "WHERE Name = 'a value long enough to need more than one line'"
+        )
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", query)
+        buffer = StringIO()
+
+        tui = await self.drive(
+            [ENTER],
+            settings=settings,
+            history=history,
+            output=PlainTextOutput(buffer),
+        )
+
+        self.assertEqual(tui.editor.text, query)
+        frame = "".join(buffer.getvalue().split())
+        self.assertIn("".join(query.split()), frame)
+
+
 # What the example schema tool prints: a header, a rule, then one row per
 # field. Id is already in the query used by most of the tests below.
 SCHEMA_ROWS = [

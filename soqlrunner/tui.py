@@ -275,6 +275,9 @@ class Tui:
         self._history_top = 0
         self._history_height = 1
         self._message = startup_message
+        # The query the history preview last wrote into the editor, or None
+        # when the editor holds text that is the user's own.
+        self._preview: str | None = None
         self._status = ""
         self._last_result = ""
         self._output_view = OutputView()
@@ -1064,8 +1067,11 @@ class Tui:
         self._history_index = 0
         self._history_top = 0
         self._message = ""
+        self._preview_history()
 
     def _on_editor_changed(self, _buffer) -> None:
+        if self._preview is not None and self.editor.text != self._preview:
+            self._preview = None
         self._refresh_status()
 
     def _on_search_changed(self, _buffer) -> None:
@@ -1094,6 +1100,7 @@ class Tui:
             self._history_top = _reveal(
                 count, self._history_index, self._history_top, self._history_height
             )
+            self._preview_history()
 
     def _jump_highlight(self, last: bool) -> None:
         """Put the highlight on the first or the last match of the focused list."""
@@ -1105,6 +1112,24 @@ class Tui:
             count = len(self._history_matches)
             self._history_index = max(count - 1, 0) if last else 0
             self._history_top = max(count - self._history_height, 0) if last else 0
+            self._preview_history()
+
+    def _preview_history(self) -> None:
+        """Show the query under the history bar in the editor.
+
+        The preview starts when the editor is empty and carries on for as long
+        as the editor holds exactly the text it last wrote. Text typed in the
+        editor, or a query picked with Enter, ends it until the editor is empty
+        again.
+        """
+        if self._preview is None and self.editor.text:
+            return
+        if not self._history_matches:
+            return
+        text = self._history_matches[self._history_index].text
+        self._preview = text
+        self.editor.text = text
+        self.editor.buffer.cursor_position = 0
 
     def _select_login(self) -> None:
         if not self._login_matches:
@@ -1141,6 +1166,7 @@ class Tui:
         )
         self._history_index = 0
         self._history_top = 0
+        self._preview_history()
 
     def _select_history(self) -> None:
         if self._login is None:
@@ -1149,6 +1175,8 @@ class Tui:
         if not self._history_matches:
             self._message = "no query matches"
             return
+        # Enter takes the query, so from here on the text is the user's own.
+        self._preview = None
         self.editor.text = self._history_matches[self._history_index].text
         self.editor.buffer.cursor_position = len(self.editor.text)
         self._message = ""
