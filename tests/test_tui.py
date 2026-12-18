@@ -2115,6 +2115,25 @@ class ColumnWidthKeysTest(TuiTestCase):
 
         self.assertIn("Id", reloaded.widths("ABC-DEV-UAT"))
 
+    async def test_a_width_change_survives_picking_the_login_again(self):
+        tui = await self.table([CTRL_RIGHT, ESCAPE, ESCAPE, ESCAPE, ENTER])
+
+        self.assertIn("Id", tui.output_view.grid.manual_widths())
+
+    async def test_a_reset_survives_picking_the_login_again(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        history.set_widths("ABC-DEV-UAT", {"Id": 20})
+
+        tui = await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F6, CTRL_0, ESCAPE, ESCAPE, ESCAPE, ENTER],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+        )
+
+        self.assertEqual(tui.output_view.grid.manual_widths(), {})
+
     async def test_the_hint_line_names_the_width_keys(self):
         tui = await self.table([])
 

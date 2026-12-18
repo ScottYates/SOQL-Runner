@@ -1067,6 +1067,13 @@ class Tui:
         if not self._login_matches:
             self._message = "no login matches"
             return
+        if self._login is not None:
+            # A width changed since the login was picked lives in this
+            # dictionary and nowhere else until the application quits, so it
+            # is handed to the history before the widths are read back. That
+            # is what keeps a column put back to automatic from coming back
+            # when the same login is picked again.
+            self.history.set_widths(self._login, self._column_widths)
         self._login = self._login_matches[self._login_index].text
         self._message = ""
         self._column_widths.clear()
