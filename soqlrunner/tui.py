@@ -41,6 +41,11 @@ from .soql import add_fields, field_names, set_table, table_name
 FIXED_ROWS = 3
 # The editor box needs its top and bottom lines and three lines of text.
 EDITOR_BOX_ROWS = 5
+# A box asks for every row it is offered. prompt_toolkit grows a container only
+# as far as its children's preferred size in the render it makes while the
+# application is closing, so a box that states only a minimum is drawn short
+# in that last frame and records the wrong height.
+ANY_ROWS = 10**6
 # A lone Esc is a prefix of the Ctrl+Enter sequence, so it waits this long
 # before it is treated as Esc. The two keys of Ctrl+Enter arrive together.
 KEY_TIMEOUT = 0.05
@@ -92,6 +97,30 @@ class SlicedLines(UIControl):
         )
 
 
+def _every_row(dimension: Dimension) -> Dimension:
+    """The same dimension, preferring every row it is offered."""
+    return Dimension(
+        min=dimension.min,
+        max=dimension.max,
+        weight=dimension.weight,
+        preferred=ANY_ROWS,
+    )
+
+
+class _Stack(HSplit):
+    """A stack of rows that prefers every row it is offered."""
+
+    def preferred_height(self, width: int, max_available_height: int) -> Dimension:
+        return _every_row(super().preferred_height(width, max_available_height))
+
+
+class _Row(VSplit):
+    """The same for the rails and the body inside a box."""
+
+    def preferred_height(self, width: int, max_available_height: int) -> Dimension:
+        return _every_row(super().preferred_height(width, max_available_height))
+
+
 class TwoThirdsRow(VSplit):
     """The row of two boxes: two thirds of the height, never the editor's rows.
 
@@ -103,7 +132,7 @@ class TwoThirdsRow(VSplit):
 
     def preferred_height(self, width: int, max_available_height: int) -> Dimension:
         room = max(max_available_height - FIXED_ROWS - EDITOR_BOX_ROWS, 0)
-        return Dimension(max=room, weight=2)
+        return Dimension(max=room, weight=2, preferred=room)
 
 
 class BoxedArea:
@@ -125,13 +154,13 @@ class BoxedArea:
         # The size the box was last drawn at, known only when it is drawn.
         self.width = 1
         self.height = 1
-        self.container = HSplit(
+        self.container = _Stack(
             [
                 Window(
                     SlicedLines(lambda height, width: [self.top_line(width)]),
                     height=1,
                 ),
-                VSplit(
+                _Row(
                     [
                         Window(SlicedLines(self._rail), width=1),
                         body,
@@ -325,7 +354,7 @@ class Tui:
                     self.login_filter,
                     Window(
                         SlicedLines(self._login_rows),
-                        height=Dimension(min=1),
+                        height=Dimension(min=1, preferred=ANY_ROWS),
                     ),
                 ]
             ),
@@ -340,7 +369,7 @@ class Tui:
                     self.history_filter,
                     Window(
                         SlicedLines(self._history_rows),
-                        height=Dimension(min=1),
+                        height=Dimension(min=1, preferred=ANY_ROWS),
                     ),
                 ]
             ),

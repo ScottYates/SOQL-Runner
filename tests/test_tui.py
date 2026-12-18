@@ -1059,6 +1059,32 @@ class MainLayoutTest(TuiTestCase):
         self.assertIn("┌─ History", lines[top])
         self.assertGreater(editor, top)
 
+    async def test_the_frame_the_application_closes_on_draws_the_boxes(self):
+        # prompt_toolkit renders once more while the application closes, and
+        # that frame stops at the sizes the boxes prefer. The boxes have to be
+        # in it, or the screen is left without them when the tool exits.
+        buffer = StringIO()
+        settings = make_settings(self.tmp)
+        history = History(settings.history_path, settings.history_limit)
+
+        with create_pipe_input() as pipe_input:
+            tui = Tui(
+                settings,
+                history,
+                input=pipe_input,
+                output=PlainTextOutput(buffer),
+            )
+            task = asyncio.create_task(tui.app.run_async())
+            await asyncio.sleep(PAUSE)
+            mark = buffer.tell()
+            tui.app.exit()
+            await task
+
+        tail = buffer.getvalue()[mark:]
+        self.assertIn("┌─ Login", tail)
+        self.assertIn("┌─ History", tail)
+        self.assertIn("┌─ SOQL", tail)
+
 
 class ListWindowTest(TuiTestCase):
     def many_logins(self):
