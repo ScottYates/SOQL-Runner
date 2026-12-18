@@ -383,6 +383,38 @@ class MainScreenTest(TuiTestCase):
 
         self.assertEqual(tui.history_index, 0)
 
+    async def test_ctrl_end_jumps_to_the_last_login(self):
+        tui = await self.drive([DOWN, CTRL_END])
+
+        self.assertEqual(tui.login_index, 2)
+
+    async def test_ctrl_home_jumps_to_the_first_login(self):
+        tui = await self.drive([DOWN, DOWN, CTRL_HOME])
+
+        self.assertEqual(tui.login_index, 0)
+
+    async def test_ctrl_end_jumps_to_the_last_history_row(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(
+            settings, "ABC-DEV-UAT", "SELECT Id FROM Account", "SELECT Name FROM Contact"
+        )
+
+        tui = await self.drive([ENTER, CTRL_END], settings=settings, history=history)
+
+        self.assertEqual(tui.history_index, 1)
+
+    async def test_ctrl_home_jumps_to_the_first_history_row(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(
+            settings, "ABC-DEV-UAT", "SELECT Id FROM Account", "SELECT Name FROM Contact"
+        )
+
+        tui = await self.drive(
+            [ENTER, DOWN, CTRL_HOME], settings=settings, history=history
+        )
+
+        self.assertEqual(tui.history_index, 0)
+
     async def test_home_does_not_move_the_cursor_in_the_filter(self):
         tui = await self.drive(["abc", HOME])
 
@@ -696,6 +728,40 @@ class OutputViewKeysTest(TuiTestCase):
             runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
         )
         self.assertEqual(tui.output_view.grid.column_index, 0)
+
+    async def test_ctrl_home_goes_to_the_top_of_the_output(self):
+        tui = await self.run_and_then([CTRL_HOME], runner_factory=self.many_lines())
+
+        self.assertFalse(tui.output_view.follow)
+        self.assertEqual(tui.output_view.top, 0)
+
+    async def test_ctrl_end_goes_to_the_bottom_of_the_output(self):
+        tui = await self.run_and_then(
+            [UP, UP, CTRL_END], runner_factory=self.many_lines()
+        )
+        view = tui.output_view
+
+        self.assertTrue(view.follow)
+        self.assertEqual(row_text(view.rows(view.height, 80)[-1]), "line 99")
+
+    async def test_ctrl_home_and_ctrl_end_move_the_bar_through_the_rows(self):
+        records = '[{"A": "1", "B": "2"}, {"A": "3", "B": "4"}, {"A": "5", "B": "6"}]'
+
+        tui = await self.run_and_then(
+            [F6, RIGHT, CTRL_END],
+            runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
+        )
+        self.assertEqual(
+            (tui.output_view.grid.row_index, tui.output_view.grid.column_index), (2, 1)
+        )
+
+        tui = await self.run_and_then(
+            [F6, RIGHT, CTRL_END, CTRL_HOME],
+            runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
+        )
+        self.assertEqual(
+            (tui.output_view.grid.row_index, tui.output_view.grid.column_index), (0, 1)
+        )
 
     async def test_f3_moves_to_the_next_match(self):
         tui = await self.run_and_then(["o", F3, F3])
@@ -1423,6 +1489,15 @@ class FieldsViewTest(TuiTestCase):
         tui = await self.open_fields(chunks=[END, HOME])
         self.assertEqual(tui.fields_index, 0)
 
+    async def test_ctrl_end_and_ctrl_home_take_the_window_to_the_bottom_and_top(self):
+        tui = await self.open_fields(chunks=[CTRL_END])
+
+        self.assertEqual(tui.fields_index, 3)
+
+        tui = await self.open_fields(chunks=[CTRL_END, CTRL_HOME])
+
+        self.assertEqual(tui.fields_index, 0)
+
     async def test_a_tool_that_fails_shows_the_reason_and_its_output(self):
         tui = await self.open_fields(
             runner_factory=self.schema_runner(
@@ -1900,6 +1975,22 @@ class ObjectsViewTest(TuiTestCase):
         self.assertEqual(tui.objects_index, 0)
         self.assertEqual(tui.objects_top, 0)
 
+    async def test_ctrl_home_and_ctrl_end_take_the_window_to_the_top_and_bottom(self):
+        tui = await self.open_objects()
+
+        tui._objects_rows(2, 80)
+        tui._jump_object(True)
+        self.assertEqual(tui.objects_index, 2)
+
+        tui._jump_object(False)
+        self.assertEqual(tui.objects_index, 0)
+
+        tui = await self.open_objects(chunks=[CTRL_END])
+        self.assertEqual(tui.objects_index, 2)
+
+        tui = await self.open_objects(chunks=[CTRL_END, CTRL_HOME])
+        self.assertEqual(tui.objects_index, 0)
+
     async def test_page_down_moves_one_screen(self):
         tui = await self.open_objects()
 
@@ -2052,6 +2143,20 @@ class CellDialogTest(TuiTestCase):
         tui = await self.table_tui([ENTER, DOWN, DOWN], records=records)
 
         self.assertEqual(tui._cell_top, 2)
+
+    async def test_ctrl_home_and_ctrl_end_take_the_dialog_to_the_top_and_bottom(self):
+        long_value = "word " * 4000
+        records = '[{"Name": "%s"}]' % long_value
+
+        tui = await self.table_tui([ENTER, DOWN, DOWN, CTRL_END], records=records)
+        rows = [row_text(row) for row in tui._cell_rows(5, 80)]
+        self.assertTrue(tui._cell_value.rstrip().endswith(rows[-1].rstrip()))
+
+        tui = await self.table_tui(
+            [ENTER, DOWN, DOWN, CTRL_END, CTRL_HOME], records=records
+        )
+        rows = [row_text(row) for row in tui._cell_rows(5, 80)]
+        self.assertTrue(tui._cell_value.startswith(rows[0].rstrip()))
 
     async def test_an_empty_cell_says_so(self):
         records = '[{"Id": "006", "Name": ""}]'

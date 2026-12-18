@@ -738,6 +738,11 @@ class Tui:
     def _page_cell(self, direction: int) -> None:
         self._cell_top = max(0, self._cell_top + direction * self._cell_height)
 
+    def _jump_cell(self, last: bool) -> None:
+        # The rows clamp the offset to what the wrapped value holds, so a large
+        # number is the bottom.
+        self._cell_top = 10**6 if last else 0
+
     def _fields_name(self) -> str:
         if self._schema_state == "ready":
             return (
@@ -1764,10 +1769,12 @@ class Tui:
 
         # Home and End move the highlight rather than the cursor in the filter.
         @bindings.add("home", filter=main & (login | history))
+        @bindings.add("c-home", filter=main & (login | history))
         def _list_home(event):
             self._jump_highlight(False)
 
         @bindings.add("end", filter=main & (login | history))
+        @bindings.add("c-end", filter=main & (login | history))
         def _list_end(event):
             self._jump_highlight(True)
 
@@ -1903,6 +1910,16 @@ class Tui:
         def _bar_last_column(event):
             self._output_view.select_column_edge(True)
 
+        # Ctrl+Home and Ctrl+End are the row keys in the table, because Home
+        # and End already move across the columns.
+        @bindings.add("c-home", filter=output & table)
+        def _bar_first_row(event):
+            self._output_view.select_row_edge(False)
+
+        @bindings.add("c-end", filter=output & table)
+        def _bar_last_row(event):
+            self._output_view.select_row_edge(True)
+
         @bindings.add("c-s", filter=output)
         def _save(event):
             self._save_offer = True
@@ -1933,10 +1950,12 @@ class Tui:
 
         # Home and End move the output rather than the cursor in the Find line.
         @bindings.add("home", filter=output & ~table)
+        @bindings.add("c-home", filter=output & ~table)
         def _output_home(event):
             self._output_view.scroll_home()
 
         @bindings.add("end", filter=output & ~table)
+        @bindings.add("c-end", filter=output & ~table)
         def _output_end(event):
             self._output_view.scroll_end()
 
@@ -1953,10 +1972,12 @@ class Tui:
             self._move_field(1)
 
         @bindings.add("home", filter=fields)
+        @bindings.add("c-home", filter=fields)
         def _fields_home(event):
             self._jump_field(False)
 
         @bindings.add("end", filter=fields)
+        @bindings.add("c-end", filter=fields)
         def _fields_end(event):
             self._jump_field(True)
 
@@ -1997,10 +2018,12 @@ class Tui:
             self._move_object(1)
 
         @bindings.add("home", filter=objects)
+        @bindings.add("c-home", filter=objects)
         def _objects_home(event):
             self._jump_object(False)
 
         @bindings.add("end", filter=objects)
+        @bindings.add("c-end", filter=objects)
         def _objects_end(event):
             self._jump_object(True)
 
@@ -2044,6 +2067,14 @@ class Tui:
         @bindings.add("escape", filter=cell)
         def _cell_close(event):
             self.close_cell()
+
+        @bindings.add("c-home", filter=cell)
+        def _cell_home(event):
+            self._jump_cell(False)
+
+        @bindings.add("c-end", filter=cell)
+        def _cell_end(event):
+            self._jump_cell(True)
 
         @bindings.add("<any>", filter=cell)
         def _cell_ignore(event):
