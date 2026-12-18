@@ -1605,19 +1605,26 @@ class Tui:
     def _toggle_all_fields(self) -> None:
         if self._schema_state != "ready" or not self._schema_matches:
             return
-        tickable = [
-            match.text
-            for match in self._schema_matches
-            if match.text.lower() not in self._schema_present
-        ]
-        if not tickable:
-            return
-        if all(name in self._schema_ticks for name in tickable):
-            for name in tickable:
-                self._schema_ticks.discard(name)
+        shown = [match.text for match in self._schema_matches]
+        if all(self._field_ticked(name) for name in shown):
+            for name in shown:
+                if name.lower() in self._schema_present:
+                    self._schema_removed.add(name)
+                else:
+                    self._schema_ticks.discard(name)
         else:
-            self._schema_ticks.update(tickable)
+            for name in shown:
+                if name.lower() in self._schema_present:
+                    self._schema_removed.discard(name)
+                else:
+                    self._schema_ticks.add(name)
         self._schema_message = ""
+
+    def _field_ticked(self, name: str) -> bool:
+        """Whether the box of a field is ticked, in the query or not."""
+        if name.lower() in self._schema_present:
+            return name not in self._schema_removed
+        return name in self._schema_ticks
 
     def _insert_fields(self) -> None:
         if self._schema_state != "ready":

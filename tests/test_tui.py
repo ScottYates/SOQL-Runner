@@ -1947,14 +1947,17 @@ class FieldsViewTest(TuiTestCase):
     async def test_ctrl_a_ticks_every_field_shown(self):
         tui = await self.open_fields(chunks=[CTRL_A])
 
-        # Id is already in the query, so it is never ticked.
+        # Id is in the query, so it is already ticked and stays out of the ticks.
         self.assertEqual(tui.fields_ticks, {"Name", "Amount__c", "Region__c"})
+        self.assertEqual(tui.fields_removed, set())
         self.assertEqual(tui.fields_message, "")
 
     async def test_ctrl_a_unticks_when_everything_shown_is_ticked(self):
         tui = await self.open_fields(chunks=[CTRL_A, CTRL_A])
 
         self.assertEqual(tui.fields_ticks, set())
+        # Id is in the query, so unticking it marks it for removal.
+        self.assertEqual(tui.fields_removed, {"Id"})
 
     async def test_ctrl_a_ticks_only_the_rows_a_filter_shows(self):
         tui = await self.open_fields(chunks=["reg", CTRL_A])
@@ -1973,13 +1976,24 @@ class FieldsViewTest(TuiTestCase):
         # The second Ctrl+A unticks only the row on screen.
         self.assertEqual(tui.fields_ticks, {"Name"})
 
-    async def test_ctrl_a_with_nothing_to_tick_does_nothing(self):
+    async def test_ctrl_a_marks_every_field_in_the_query_for_removal(self):
         tui = await self.open_fields(
             query="SELECT Id, Name, Amount__c, Region__c FROM Account",
             chunks=[CTRL_A],
         )
 
+        # Every row shown is in the query and therefore ticked, so Ctrl+A
+        # unticks them all.
         self.assertEqual(tui.fields_ticks, set())
+        self.assertEqual(
+            tui.fields_removed, {"Id", "Name", "Amount__c", "Region__c"}
+        )
+
+    async def test_ctrl_a_puts_a_field_in_the_query_back(self):
+        tui = await self.open_fields(chunks=[SPACE, CTRL_A])
+
+        self.assertEqual(tui.fields_removed, set())
+        self.assertEqual(tui.fields_ticks, {"Name", "Amount__c", "Region__c"})
 
     async def test_ctrl_a_does_nothing_while_loading(self):
         tui = await self.open_fields(
