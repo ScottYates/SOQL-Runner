@@ -308,12 +308,22 @@ the tool prints before or after the table is ignored.
 | Key | What it does |
 | --- | --- |
 | typing in the filter line | narrows the list by fuzzy match on the API name |
-| Up / Down | moves the highlight one row; the list scrolls only when the highlight reaches the top or bottom edge |
-| Home / End | jumps to the first or last row, and takes the list to the top or the bottom |
-| Ctrl+Home / Ctrl+End | the same as Home / End |
-| PageUp / PageDown | moves the highlight one screen of rows, up or down |
-| Enter | puts the highlighted object in the query as its table |
+| Up / Down | moves the bar one row; the table scrolls only when the bar reaches the top or bottom edge |
+| Left / Right | moves the bar one column; the table scrolls sideways when the bar leaves the pane |
+| Home / End | puts the bar on the first or last column of the row |
+| Ctrl+Home / Ctrl+End | puts the bar on the first or last row, the column unchanged |
+| PageUp / PageDown | moves the bar one screen of rows, up or down |
+| Enter | puts the object on the bar's row in the query as its table |
 | Esc | cancels and returns to the editor, leaving the query alone |
+
+The list is drawn as a table by the same code that draws the output table: the
+seven column names sit above a rule, a bar sits on one cell, and the head of
+the bar's column is marked. The status line under the list shows the whole
+value of the cell under the bar, so a name or a label that is cut short with
+`>` can still be read. Left and Right move the bar, so they no longer move the
+cursor inside the filter line; Ctrl+Left and Ctrl+Right still move it by word.
+When the request failed, Ctrl+Home and Ctrl+End still take the tool's output to
+the top and the bottom.
 
 Enter replaces the name after `FROM` and leaves the cursor after the new one. A
 query with a `SELECT` and no `FROM` gets ` FROM <name>` at its end, and an empty
