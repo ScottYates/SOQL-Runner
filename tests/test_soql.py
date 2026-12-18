@@ -2,7 +2,14 @@
 
 import unittest
 
-from soqlrunner.soql import add_fields, field_names, find_select, set_table, table_name
+from soqlrunner.soql import (
+    add_fields,
+    field_names,
+    find_select,
+    remove_fields,
+    set_table,
+    table_name,
+)
 
 
 class TableNameTest(unittest.TestCase):
@@ -114,6 +121,12 @@ class AddFieldsTest(unittest.TestCase):
 
         self.assertEqual(text, "SELECT Id, Name FROM Account")
 
+    def test_an_empty_list_with_two_spaces_gets_one_on_each_side(self):
+        text, cursor = add_fields("SELECT  FROM Account", ["Name"])
+
+        self.assertEqual(text, "SELECT Name FROM Account")
+        self.assertEqual(cursor, len("SELECT Name"))
+
     def test_a_list_of_only_a_star_is_replaced(self):
         text, _cursor = add_fields("SELECT * FROM Account", ["Id", "Name"])
 
@@ -195,6 +208,46 @@ class SetTableTest(unittest.TestCase):
 
     def test_a_from_with_nothing_after_it_is_left_alone(self):
         self.assertIsNone(set_table("SELECT Id FROM", "Contact"))
+
+
+class RemoveFieldsTest(unittest.TestCase):
+    def test_a_name_is_taken_out_of_the_field_list(self):
+        text, cursor = remove_fields("SELECT Id, Name FROM Account", ["Name"])
+
+        self.assertEqual(text, "SELECT Id FROM Account")
+        self.assertEqual(cursor, len("SELECT Id"))
+
+    def test_a_name_is_matched_whatever_its_case(self):
+        text, _cursor = remove_fields("SELECT Id, NAME FROM Account", ["name"])
+
+        self.assertEqual(text, "SELECT Id FROM Account")
+
+    def test_several_names_go_at_once_and_the_rest_keeps_its_order(self):
+        text, _cursor = remove_fields(
+            "SELECT Id, Name, Amount, Region__c FROM Account", ["Amount", "Id"]
+        )
+
+        self.assertEqual(text, "SELECT Name, Region__c FROM Account")
+
+    def test_the_whitespace_around_the_list_is_kept(self):
+        text, _cursor = remove_fields("SELECT Id, Name\nFROM Account", ["Name"])
+
+        self.assertEqual(text, "SELECT Id\nFROM Account")
+
+    def test_removing_everything_leaves_an_empty_list(self):
+        text, cursor = remove_fields("SELECT Id, Name FROM Account", ["Id", "Name"])
+
+        self.assertEqual(text, "SELECT  FROM Account")
+        self.assertEqual(cursor, len("SELECT "))
+
+    def test_a_name_that_is_not_there_changes_nothing(self):
+        self.assertIsNone(remove_fields("SELECT Id FROM Account", ["Name"]))
+
+    def test_an_empty_request_changes_nothing(self):
+        self.assertIsNone(remove_fields("SELECT Id FROM Account", []))
+
+    def test_a_query_with_no_table_is_left_alone(self):
+        self.assertIsNone(remove_fields("SELECT Id", ["Id"]))
 
 
 if __name__ == "__main__":

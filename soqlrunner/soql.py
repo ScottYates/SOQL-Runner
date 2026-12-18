@@ -169,9 +169,16 @@ def add_fields(query: str, names: Iterable[str]) -> tuple[str, int] | None:
     lead = body[: len(body) - len(body.lstrip())]
     trail = body[len(body.rstrip()) :]
     joined = ", ".join(chosen)
-    if not core or core == "*":
-        # An empty list has nothing to add to, and `*` cannot be combined
-        # with names, so the chosen names take its place.
+    if not core:
+        # An empty list is nothing but the whitespace around it, and that
+        # whitespace is both the lead and the trail. One space on each side
+        # keeps the names from being wrapped in it twice.
+        lead = " "
+        trail = " "
+        new_core = joined
+    elif core == "*":
+        # A star cannot be combined with names, so the chosen names take its
+        # place.
         new_core = joined
     elif core.endswith(","):
         new_core = f"{core} {joined}"
@@ -179,6 +186,36 @@ def add_fields(query: str, names: Iterable[str]) -> tuple[str, int] | None:
         new_core = f"{core}, {joined}"
     text = query[: found.start] + lead + new_core + trail + query[found.end :]
     return text, found.start + len(lead) + len(new_core)
+
+
+def remove_fields(query: str, names: Iterable[str]) -> tuple[str, int] | None:
+    """Take names out of the field list. Returns the new query and the cursor spot.
+
+    A whole part of the list goes when it is one of the names, whatever its
+    case. The parts that are left keep their order, and the whitespace around
+    the list is kept. The cursor spot is the end of the field list. None comes
+    back when the query has no table or when nothing was removed, so the caller
+    can tell that nothing changed.
+    """
+    found = find_select(query)
+    if found is None:
+        return None
+    wanted = {name.strip().lower() for name in names if name.strip()}
+    if not wanted:
+        return None
+
+    body = query[found.start : found.end]
+    parts = _split_parts(body)
+    present = [part.strip() for part in parts if part.strip()]
+    kept = [part for part in present if part.lower() not in wanted]
+    if len(kept) == len(present):
+        return None
+
+    lead = body[: len(body) - len(body.lstrip())]
+    trail = body[len(body.rstrip()) :]
+    core = ", ".join(kept)
+    text = query[: found.start] + lead + core + trail + query[found.end :]
+    return text, found.start + len(lead) + len(core)
 
 
 def set_table(query: str, name: str) -> tuple[str, int] | None:
