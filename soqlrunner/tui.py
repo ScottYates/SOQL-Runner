@@ -23,7 +23,7 @@ from prompt_toolkit.styles import Style
 from prompt_toolkit.utils import get_cwidth
 from prompt_toolkit.widgets import TextArea
 
-from .console_input import create_key_input, key_log
+from .console_input import create_key_input
 from .desktop import open_folder
 from .fuzzy import FuzzyMatch, fuzzy_filter
 from .history import History
@@ -729,7 +729,7 @@ class Tui:
                     "class:hint",
                     " Enter cell   F3 next   Shift+F3 previous   F2 case   "
                     "Ctrl+R regex   F4 hide   F6 table   Ctrl+S save   "
-                    "Ctrl+X stop   Ctrl+Left/Right width   Ctrl+0 auto   "
+                    "Ctrl+X stop   Ctrl+Left/Right width   Ctrl+0/F9 auto   "
                     "Esc back",
                 )
             ]
@@ -1984,17 +1984,17 @@ class Tui:
 
         @bindings.add("c-right", filter=output & table)
         def _grow_column(event):
-            key_log("c-right binding fired")
             self._output_view.grow_column()
 
         @bindings.add("c-left", filter=output & table)
         def _shrink_column(event):
-            key_log("c-left binding fired")
             self._output_view.shrink_column()
 
+        # Windows Terminal binds Ctrl+0 to its own reset-font-size action and
+        # never passes the key on, so F9 does the same job and always arrives.
         @bindings.add("c-0", filter=output & table)
+        @bindings.add("f9", filter=output & table)
         def _reset_column(event):
-            key_log("c-0 binding fired")
             self._output_view.reset_column()
 
         @bindings.add("pageup", filter=output & table)

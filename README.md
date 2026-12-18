@@ -162,7 +162,7 @@ The output view is full screen while the script runs.
 | Ctrl+Home / Ctrl+End | top or bottom of the text; first or last row in the table, the column unchanged |
 | Left / Right | moves the bar between columns while the table is on |
 | Ctrl+Left / Ctrl+Right | narrows / widens the column under the bar while the table is on |
-| Ctrl+0 | puts the column under the bar back to its automatic width |
+| Ctrl+0 or F9 | puts the column under the bar back to its automatic width |
 
 The table shows one column per top-level field that is not an object or a
 list, so a Salesforce record's `attributes` block is left out. A column starts
@@ -182,11 +182,16 @@ column is marked the same way.
 
 Ctrl+Right and Ctrl+Left make the column under the bar one wider or one
 narrower, down to a single character and up to the width of the pane. Ctrl+0
-puts it back to its automatic width. A width you set belongs to the login and
-the column name, so it comes back for any query on that login that returns
-that column, and it is saved in the history file when the tool exits. On
-Windows Ctrl+0 is read from the console's key records; a terminal that does
-not send the key leaves the column as it is.
+puts it back to its automatic width, and F9 does the same job. A width you set
+belongs to the login and the column name, so it comes back for any query on
+that login that returns that column, and it is saved in the history file when
+the tool exits.
+
+Windows Terminal binds Ctrl+0 to its own *Reset font size* action and never
+passes the key on, so there Ctrl+0 does nothing at all. F9 always arrives. To
+have Ctrl+0 as well, unbind it: add `{ "keys": "ctrl+0", "id": null }` to the
+`keybindings` array in its `settings.json` (older builds use `"command": null`),
+and the same for `ctrl+numpad_0` if you want the number pad too.
 
 Enter on a cell opens a full-screen box titled with the column name, `row N of
 M` and how many characters the value holds, where M counts the data rows of

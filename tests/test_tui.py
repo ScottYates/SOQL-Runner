@@ -42,6 +42,7 @@ F5 = "\x1b[15~"
 F6 = "\x1b[17~"
 F7 = "\x1b[18~"
 F8 = "\x1b[19~"
+F9 = "\x1b[20~"
 F3 = "\x1bOR"
 # Shift+F3 arrives as Escape then F3; see soqlrunner/console_input.py.
 SHIFT_F3 = "\x1b" + F3
@@ -2413,6 +2414,11 @@ class ColumnWidthKeysTest(TuiTestCase):
 
     async def test_ctrl_0_puts_the_column_back_to_automatic(self):
         tui = await self.table([CTRL_RIGHT, CTRL_0])
+
+        self.assertEqual(tui.output_view.grid.manual_widths(), {})
+
+    async def test_f9_puts_the_column_back_to_automatic(self):
+        tui = await self.table([CTRL_RIGHT, F9])
 
         self.assertEqual(tui.output_view.grid.manual_widths(), {})
 
