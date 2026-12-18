@@ -310,6 +310,14 @@ class TableGrid:
         )
         self.reveal()
 
+    def jump_row(self, last: bool) -> None:
+        """Put the bar on the first or the last row shown, column unchanged."""
+        shown = self.shown_rows()
+        if not shown:
+            return
+        self.row_index = len(shown) - 1 if last else 0
+        self.reveal()
+
     def page_row(self, direction: int) -> None:
         """Move the bar a screen of rows down or up."""
         self.move_row(direction * self._room())

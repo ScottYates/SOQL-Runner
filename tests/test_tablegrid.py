@@ -140,6 +140,23 @@ class SelectionTest(unittest.TestCase):
         grid.jump_column(False)
         self.assertEqual(grid.column_index, 0)
 
+    def test_ctrl_home_and_end_jump_to_the_first_and_last_row(self):
+        grid = self.grid()
+        grid.move_column(1)
+
+        grid.jump_row(True)
+        self.assertEqual((grid.row_index, grid.column_index), (4, 1))
+
+        grid.jump_row(False)
+        self.assertEqual((grid.row_index, grid.column_index), (0, 1))
+
+    def test_jumping_rows_does_nothing_without_rows(self):
+        grid = TableGrid(["Id"], [])
+
+        grid.jump_row(True)
+
+        self.assertEqual(grid.row_index, 0)
+
     def test_a_page_moves_a_screen_of_rows(self):
         grid = self.grid(rows=20)
         # The header and the rule take two rows, so a pane of six holds four.

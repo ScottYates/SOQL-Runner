@@ -601,6 +601,26 @@ class TableSelectionTest(unittest.TestCase):
 
         self.assertIsNone(view.grid)
 
+    def test_the_bar_jumps_to_the_first_and_last_row(self):
+        view = self.view()
+
+        view.select_column(1)
+        view.select_row_edge(True)
+
+        self.assertEqual((view.grid.row_index, view.grid.column_index), (19, 1))
+
+        view.select_row_edge(False)
+
+        self.assertEqual((view.grid.row_index, view.grid.column_index), (0, 1))
+
+    def test_jumping_rows_does_nothing_in_the_text_view(self):
+        view = OutputView()
+        view.append_lines(["one", "two"])
+
+        view.select_row_edge(True)
+
+        self.assertIsNone(view.grid)
+
     def test_more_output_keeps_the_bar(self):
         view = OutputView()
         view.append_lines(['[{"Id": "1"}, {"Id": "2"}]'])

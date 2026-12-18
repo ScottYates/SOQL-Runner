@@ -211,6 +211,11 @@ class OutputView:
         if self.grid is not None:
             self.grid.jump_column(last)
 
+    def select_row_edge(self, last: bool) -> None:
+        """Put the bar on the first or the last row; nothing in the text view."""
+        if self.grid is not None:
+            self.grid.jump_row(last)
+
     def grow_column(self) -> None:
         """Make the column under the bar one wider."""
         if self.grid is not None:
