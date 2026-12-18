@@ -1533,7 +1533,7 @@ class FieldsViewTest(TuiTestCase):
         self.assertEqual(tui.fields_state, "ready")
         rows = [row_text(row) for row in tui._fields_rows(10, 80)]
         self.assertEqual(len(rows), 4)
-        self.assertTrue(rows[0].startswith(" [-] Id"))
+        self.assertTrue(rows[0].startswith(" [x] Id"))
         self.assertIn("Record ID", rows[0])
         self.assertIn("Region", rows[3])
 
@@ -1596,24 +1596,30 @@ class FieldsViewTest(TuiTestCase):
             tui.editor.buffer.cursor_position, len("SELECT Id, Name, Region__c")
         )
 
-    async def test_a_field_already_in_the_query_cannot_be_ticked(self):
+    async def test_space_unticks_a_field_in_the_query(self):
         tui = await self.open_fields(chunks=[SPACE])
 
-        self.assertEqual(tui.fields_ticks, set())
-        self.assertEqual(tui.fields_message, "Id is already in the query.")
+        self.assertEqual(tui.fields_removed, {"Id"})
+        self.assertEqual(tui.fields_message, "")
 
-    async def test_a_field_in_the_query_in_another_case_counts_as_present(self):
-        tui = await self.open_fields(query="SELECT id FROM Account", chunks=[SPACE])
+    async def test_space_again_puts_a_field_in_the_query_back(self):
+        tui = await self.open_fields(chunks=[SPACE, SPACE])
 
-        self.assertEqual(tui.fields_ticks, set())
-        self.assertEqual(tui.fields_message, "Id is already in the query.")
+        self.assertEqual(tui.fields_removed, set())
 
-    async def test_enter_with_nothing_ticked_leaves_the_query_alone(self):
+    async def test_a_field_in_the_query_in_another_case_opens_ticked(self):
+        tui = await self.open_fields(query="SELECT id FROM Account")
+
+        rows = [row_text(row) for row in tui._fields_rows(10, 80)]
+
+        self.assertTrue(rows[0].startswith(" [x] Id"))
+
+    async def test_enter_with_nothing_to_change_leaves_the_query_alone(self):
         tui = await self.open_fields(chunks=[ENTER])
 
         self.assertEqual(tui.editor.text, "SELECT Id FROM Account")
         self.assertEqual(tui.view, "fields")
-        self.assertEqual(tui.fields_message, "Tick at least one field with Space.")
+        self.assertEqual(tui.fields_message, "Nothing to change.")
 
     async def test_esc_cancels_and_leaves_the_query_alone(self):
         tui = await self.open_fields(chunks=[DOWN, SPACE, ESCAPE])
@@ -1621,6 +1627,42 @@ class FieldsViewTest(TuiTestCase):
         self.assertEqual(tui.view, "main")
         self.assertEqual(tui.editor.text, "SELECT Id FROM Account")
         self.assertTrue(tui.app.layout.has_focus(tui.editor))
+
+    async def test_a_field_in_the_query_shows_an_empty_box_when_unticked(self):
+        tui = await self.open_fields(chunks=[SPACE])
+
+        rows = [row_text(row) for row in tui._fields_rows(10, 80)]
+
+        self.assertTrue(rows[0].startswith(" [ ] Id"))
+
+    async def test_enter_takes_a_field_out_of_the_query(self):
+        tui = await self.open_fields(chunks=[SPACE, ENTER])
+
+        self.assertEqual(tui.editor.text, "SELECT  FROM Account")
+        self.assertEqual(tui.view, "main")
+        self.assertTrue(tui.app.layout.has_focus(tui.editor))
+        self.assertEqual(tui.editor.buffer.cursor_position, len("SELECT "))
+
+    async def test_enter_removes_and_adds_in_one_go(self):
+        tui = await self.open_fields(chunks=[SPACE, DOWN, SPACE, ENTER])
+
+        self.assertEqual(tui.editor.text, "SELECT Name FROM Account")
+        self.assertEqual(tui.editor.buffer.cursor_position, len("SELECT Name"))
+
+    async def test_the_status_line_counts_the_fields_enter_would_leave(self):
+        tui = await self.open_fields(chunks=[SPACE, DOWN, SPACE])
+
+        self.assertEqual(
+            row_text(tui._fields_status_text()), " 4 fields   1 in the query"
+        )
+
+    async def test_the_hint_line_offers_tick_untick_and_apply(self):
+        tui = await self.open_fields()
+
+        hint = row_text(tui._fields_hint_text())
+
+        self.assertIn("Space tick / untick", hint)
+        self.assertIn("Enter apply", hint)
 
     async def test_the_filter_narrows_the_list(self):
         tui = await self.open_fields(chunks=[DOWN, SPACE, "reg"])
@@ -2245,7 +2287,7 @@ class RealSchemaToolTest(TuiTestCase):
 
         self.assertEqual(tui.fields_state, "ready")
         rows = [row_text(row) for row in tui._fields_rows(20, 100)]
-        self.assertTrue(rows[0].startswith(" [-] Id"))
+        self.assertTrue(rows[0].startswith(" [x] Id"))
         self.assertIn("External_Id__c", "".join(rows))
 
 

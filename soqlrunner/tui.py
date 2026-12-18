@@ -34,7 +34,7 @@ from .runner import ScriptRunner
 from .schema import Field, parse_schema
 from .scriptdef import build_argv, build_objects_argv, build_schema_argv, describe_command
 from .settings import ObjectsEntry, SchemaEntry, ScriptEntry, Settings
-from .soql import add_fields, field_names, set_table, table_name
+from .soql import add_fields, field_names, remove_fields, set_table, table_name
 
 # Rows the main view always spends outside the two lists: the title line, the
 # status line and the hint line.
@@ -308,6 +308,8 @@ class Tui:
         self._schema_key: tuple[str, str] | None = None
         self._schema_cache: dict[tuple[str, str], tuple[Field, ...]] = {}
         self._schema_ticks: set[str] = set()
+        # The fields in the query that Space has marked for removal.
+        self._schema_removed: set[str] = set()
         self._schema_present: set[str] = set()
         self._schema_matches: list[FuzzyMatch] = []
         self._schema_index = 0
@@ -572,6 +574,10 @@ class Tui:
         return set(self._schema_ticks)
 
     @property
+    def fields_removed(self) -> set[str]:
+        return self._schema_removed
+
+    @property
     def fields_top(self) -> int:
         return self._schema_top
 
@@ -800,7 +806,7 @@ class Tui:
         parts = []
         if self._schema_state == "ready":
             parts.append(f"{len(self._schema_fields)} fields")
-            parts.append(f"{len(self._schema_ticks)} ticked")
+            parts.append(f"{self._fields_would_hold()} in the query")
         if self._schema_message:
             parts.append(self._schema_message)
         return [("", " " + "   ".join(parts))]
@@ -809,10 +815,16 @@ class Tui:
         return [
             (
                 "class:hint",
-                " Space tick   Ctrl+A all   Enter insert   Esc cancel   "
+                " Space tick / untick   Ctrl+A all   Enter apply   Esc cancel   "
                 "Up/Down move   PgUp/PgDn page   Home/End jump   Ctrl+Q quit",
             )
         ]
+
+    def _fields_would_hold(self) -> int:
+        """How many fields the query would hold if Enter were pressed now."""
+        removed = {name.lower() for name in self._schema_removed}
+        kept = sum(1 for name in self._schema_present if name not in removed)
+        return kept + len(self._schema_ticks)
 
     def _fields_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
         # The pane's own height is only known here, so it is kept for the keys
@@ -857,7 +869,7 @@ class Tui:
     ) -> StyleAndTextTuples:
         present = field.api_name.lower() in self._schema_present
         if present:
-            box = "[-]"
+            box = "[ ]" if field.api_name in self._schema_removed else "[x]"
         elif field.api_name in self._schema_ticks:
             box = "[x]"
         else:
@@ -1349,6 +1361,7 @@ class Tui:
         self._schema_table = table
         self._schema_key = key
         self._schema_ticks = set()
+        self._schema_removed = set()
         self._schema_present = {name.lower() for name in field_names(self.editor.text)}
         self._schema_lines = []
         self._schema_note = ""
@@ -1577,9 +1590,13 @@ class Tui:
             return
         name = self._schema_matches[self._schema_index].text
         if name.lower() in self._schema_present:
-            self._schema_message = f"{name} is already in the query."
-            return
-        if name in self._schema_ticks:
+            # A field in the query opens ticked, so Space marks it for removal
+            # and Space again puts it back.
+            if name in self._schema_removed:
+                self._schema_removed.discard(name)
+            else:
+                self._schema_removed.add(name)
+        elif name in self._schema_ticks:
             self._schema_ticks.discard(name)
         else:
             self._schema_ticks.add(name)
@@ -1605,19 +1622,29 @@ class Tui:
     def _insert_fields(self) -> None:
         if self._schema_state != "ready":
             return
-        names = [
+        removals = [
+            field.api_name
+            for field in self._schema_fields
+            if field.api_name in self._schema_removed
+        ]
+        additions = [
             field.api_name
             for field in self._schema_fields
             if field.api_name in self._schema_ticks
         ]
-        if not names:
-            self._schema_message = "Tick at least one field with Space."
+        text = self.editor.text
+        cursor = None
+        # The fields marked for removal come out first, so that a field added
+        # by the same Enter is not removed again.
+        result = remove_fields(text, removals)
+        if result is not None:
+            text, cursor = result
+        result = add_fields(text, additions)
+        if result is not None:
+            text, cursor = result
+        if cursor is None:
+            self._schema_message = "Nothing to change."
             return
-        result = add_fields(self.editor.text, names)
-        if result is None:
-            self._schema_message = "Those fields are already in the query."
-            return
-        text, cursor = result
         self.editor.text = text
         self.editor.buffer.cursor_position = cursor
         self._leave_fields()
