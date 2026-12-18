@@ -108,8 +108,10 @@ saved. The script still runs with the query as you typed it.
 
 The screen has three boxed areas, each with its own colour; the focused one
 has a bold border. Focus starts in the login filter. The login and history
-boxes sit side by side above the editor and take two thirds of the height
-between the title and the status line; the editor takes the rest.
+boxes sit side by side above the editor and take one third of the height
+between the title and the status line; the editor takes the rest. On a short terminal the row
+keeps four rows for as long as there is room for them, so both boxes are still drawn at twelve
+rows.
 
 | Key | Where | What it does |
 | --- | --- | --- |
@@ -133,6 +135,11 @@ between the title and the status line; the editor takes the rest.
 A login with no saved queries puts you straight in the editor, and the
 history box says `(no queries yet)`. The query you run is saved to that
 login's history as usual.
+
+While the bar is on a history row and the editor is empty, the whole query under the bar shows in
+the editor, wrapped, and it follows every move of the bar. Text you type in the editor, or a query
+you pick with Enter, ends the preview; it starts again when the editor is empty. Leaving the
+history box with Esc leaves the previewed query in the editor.
 
 A filter matches when the letters you typed appear in order, ignoring case
 and spaces, so `adu` finds `ABC-DEV-UAT` and `sel acc` finds
@@ -251,19 +258,22 @@ tool prints before or after the table is ignored.
 | Home / End | jumps to the first or last row, and takes the list to the top or the bottom |
 | Ctrl+Home / Ctrl+End | the same as Home / End |
 | PageUp / PageDown | moves the highlight one screen of rows, up or down |
-| Space | ticks or unticks the highlighted field |
-| Ctrl+A | ticks every field shown, or unticks them when they are all ticked; with a filter it covers the matching rows only, and a field already in the query is never ticked |
-| Enter | adds every ticked field to the query and returns to the editor |
+| Space | ticks or unticks the highlighted field; a field already in the query opens ticked, and unticking it marks it for removal |
+| Ctrl+A | ticks every field shown, or unticks them when they are all ticked; with a filter it covers the matching rows only, fields in the query included |
+| Enter | takes the fields marked for removal out of the query, adds every ticked field, and returns to the editor |
 | Esc | cancels and returns to the editor, leaving the query alone |
 
 A row reads `[x] AccountId  reference  Account ID`; required fields are bold. A
-field already in the query's field list shows `[-]` and cannot be ticked.
+field already in the query's field list opens ticked and keeps its dim name, and Space unticks it,
+which marks it for removal; its box then shows `[ ]`.
 
-Enter adds the ticked names to the existing field list in the order the schema
-lists them, skipping any name already there whatever its case, and leaves the
-cursor after the last name added. A field list that is empty or that is only
-`*` is replaced. If the tool failed or printed no table, the box shows why and
-then the tool's own output, which Up and Down scroll.
+Enter takes the fields marked for removal out of the field list, and then adds the ticked names in
+the order the schema lists them, skipping any name already there whatever its case. The cursor
+sits after the last name added, or at the end of the field list when only fields were removed.
+Removing every field is allowed and leaves an empty list. A field list that is empty or that is
+only `*` is replaced. When Enter would neither add nor remove anything the picker says
+`Nothing to change.` If the tool failed or printed no table, the box shows why and then the
+tool's own output, which Up and Down scroll.
 
 While the picker is open Ctrl+A ticks fields instead of moving to the start of
 the filter line.
