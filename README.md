@@ -116,6 +116,7 @@ between the title and the status line; the editor takes the rest.
 | typing | login or history filter | narrows the list by fuzzy match as you type |
 | Up / Down | login or history filter | moves the highlight |
 | Home / End | login or history filter | jumps the highlight to the first or the last match |
+| Ctrl+Home / Ctrl+End | login or history filter | jumps the highlight to the first or the last match |
 | Home / End | editor | start or end of the line |
 | Ctrl+Home / Ctrl+End | editor | start or end of the whole query |
 | Enter | login | picks the highlighted login and moves to its history |
@@ -151,6 +152,7 @@ The output view is full screen while the script runs.
 | Esc | back to the three boxes, stopping a running script |
 | Up / Down / PageUp / PageDown | scrolls the text; moves the bar between rows in the table |
 | Home / End | top or bottom of the text; first or last column in the table |
+| Ctrl+Home / Ctrl+End | top or bottom of the text; first or last row in the table, the column unchanged |
 | Left / Right | moves the bar between columns while the table is on |
 | Ctrl+Left / Ctrl+Right | narrows / widens the column under the bar while the table is on |
 | Ctrl+0 | puts the column under the bar back to its automatic width |
@@ -165,8 +167,9 @@ table past the pane keeps the cap. The whole value is always kept: the search
 looks at all of it, the dialog shows all of it, and the CSV writes all of it.
 
 A selection bar sits on one cell. The arrow keys move it, PageUp and PageDown
-move it a screen of rows, and Home and End jump to the first or last column of
-the row. The pane scrolls just far enough to keep the whole cell on screen,
+move it a screen of rows, Home and End jump to the first or last column of the
+row, and Ctrl+Home and Ctrl+End jump to the first or last row and keep the
+column. The pane scrolls just far enough to keep the whole cell on screen,
 down and sideways. The selected cell is drawn reversed and the head of its
 column is marked the same way.
 
@@ -181,7 +184,8 @@ not send the key leaves the column as it is.
 Enter on a cell opens a full-screen box titled with the column name, `row N of
 M` and how many characters the value holds, where M counts the data rows of
 the table. The value is wrapped to the box and scrolls with Up, Down, PageUp
-and PageDown. Enter or Esc closes it and leaves the bar where it was. An empty
+and PageDown, and Ctrl+Home and Ctrl+End take it to the top and the bottom.
+Enter or Esc closes it and leaves the bar where it was. An empty
 cell shows `(empty)`.
 
 F3 moves to the next match and Shift+F3 to the previous one, and the bar lands
@@ -245,6 +249,7 @@ tool prints before or after the table is ignored.
 | typing in the filter line | narrows the list by fuzzy match on the API name |
 | Up / Down | moves the highlight one row; the list scrolls only when the highlight reaches the top or bottom edge |
 | Home / End | jumps to the first or last row, and takes the list to the top or the bottom |
+| Ctrl+Home / Ctrl+End | the same as Home / End |
 | PageUp / PageDown | moves the highlight one screen of rows, up or down |
 | Space | ticks or unticks the highlighted field |
 | Ctrl+A | ticks every field shown, or unticks them when they are all ticked; with a filter it covers the matching rows only, and a field already in the query is never ticked |
@@ -290,6 +295,7 @@ the tool prints before or after the table is ignored.
 | typing in the filter line | narrows the list by fuzzy match on the API name |
 | Up / Down | moves the highlight one row; the list scrolls only when the highlight reaches the top or bottom edge |
 | Home / End | jumps to the first or last row, and takes the list to the top or the bottom |
+| Ctrl+Home / Ctrl+End | the same as Home / End |
 | PageUp / PageDown | moves the highlight one screen of rows, up or down |
 | Enter | puts the highlighted object in the query as its table |
 | Esc | cancels and returns to the editor, leaving the query alone |
