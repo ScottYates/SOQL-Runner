@@ -27,9 +27,9 @@ from .console_input import create_key_input
 from .desktop import open_folder
 from .fuzzy import FuzzyMatch, fuzzy_filter
 from .history import History
-from .objects import Object, parse_objects
+from .objects import Object, object_table, parse_objects
 from .outputview import OutputView
-from .tablegrid import wrap_text
+from .tablegrid import TableGrid, wrap_text
 from .runner import ScriptRunner
 from .schema import Field, parse_schema
 from .scriptdef import build_argv, build_objects_argv, build_schema_argv, describe_command
@@ -335,6 +335,9 @@ class Tui:
         self._objects_top = 0
         self._objects_height = 1
         self._objects_message = ""
+        # The table the list is drawn with; None while the request is loading
+        # or has failed.
+        self._objects_grid: TableGrid | None = None
 
         self.login_filter = TextArea(
             multiline=False, prompt=[("class:label", " filter ")]
@@ -596,14 +599,20 @@ class Tui:
 
     @property
     def objects_index(self) -> int:
+        if self._objects_grid is not None:
+            return self._objects_grid.row_index
         return self._objects_index
 
     @property
     def objects_top(self) -> int:
+        if self._objects_grid is not None:
+            return self._objects_grid.top
         return self._objects_top
 
     @property
     def objects_height(self) -> int:
+        if self._objects_grid is not None:
+            return self._objects_grid.height
         return self._objects_height
 
     @property
@@ -938,65 +947,12 @@ class Tui:
                 [("", _clip("   " + line, max(1, width - 2)))]
                 for line in lines[start : start + height]
             ]
-        return self._object_rows(height, width)
-
-    def _object_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
-        matches = self._objects_matches
-        if not matches:
+        if self._objects_grid is None:
             return [[("", "   (no match)")]]
-        top = self._objects_top
-        name_width = min(max(len(item.api_name) for item in self._objects_items), 40)
-        label_width = min(max(len(item.label) for item in self._objects_items), 40)
-        rows = []
-        for offset, match in enumerate(matches[top : top + height]):
-            item = self._objects_by_name[match.text]
-            rows.append(
-                self._object_row(
-                    item,
-                    top + offset == self._objects_index,
-                    width,
-                    name_width,
-                    label_width,
-                )
-            )
+        rows = self._objects_grid.rows(height, width)
+        if not self._objects_grid.row_count:
+            rows.append([("", "   (no match)")])
         return rows
-
-    def _object_row(
-        self,
-        item: Object,
-        selected: bool,
-        width: int,
-        name_width: int,
-        label_width: int,
-    ) -> StyleAndTextTuples:
-        row_class = "class:row.selected" if selected else ""
-        flags = "  ".join(
-            "True" if flag else "False"
-            for flag in (
-                item.custom,
-                item.queryable,
-                item.createable,
-                item.updateable,
-                item.deletable,
-            )
-        )
-        head = " "
-        name = f"{item.api_name:<{name_width}}"
-        label = f"  {item.label:<{label_width}}"
-        rest = f"  {flags}"
-        limit = max(1, width - 2)
-        full = _clip(head + name + label + rest, limit)
-        # The highlight runs the width of the pane, not just the text.
-        pad = " " * max(0, limit - len(full)) if selected else ""
-        return [
-            (row_class, full[: len(head)]),
-            (row_class, full[len(head) : len(head) + len(name)]),
-            (
-                row_class,
-                full[len(head) + len(name) : len(head) + len(name) + len(label)],
-            ),
-            (row_class, full[len(head) + len(name) + len(label) :] + pad),
-        ]
 
     def _login_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
         self._login_height = max(1, height)
@@ -1512,42 +1468,33 @@ class Tui:
         )
         self._objects_index = 0
         self._objects_top = 0
-
-    def _reveal_object(self) -> None:
-        """Move the window only as far as it takes to show the bar."""
-        self._objects_top = _reveal(
-            len(self._objects_matches),
-            self._objects_index,
-            self._objects_top,
-            self._objects_height,
-        )
+        if self._objects_state == "ready":
+            self._objects_grid = TableGrid(
+                *object_table(
+                    [
+                        self._objects_by_name[match.text]
+                        for match in self._objects_matches
+                    ]
+                )
+            )
+        else:
+            self._objects_grid = None
 
     def _move_object(self, step: int) -> None:
         if self._objects_state == "failed":
             self._objects_top = max(0, self._objects_top + step)
             return
-        if self._objects_state != "ready":
+        if self._objects_state != "ready" or self._objects_grid is None:
             return
-        count = len(self._objects_matches)
-        self._objects_index = min(max(self._objects_index + step, 0), max(count - 1, 0))
-        self._reveal_object()
+        self._objects_grid.move_row(step)
 
     def _page_object(self, direction: int) -> None:
         if self._objects_state == "failed":
             self._objects_top = max(0, self._objects_top + direction * self._objects_height)
             return
-        if self._objects_state != "ready":
+        if self._objects_state != "ready" or self._objects_grid is None:
             return
-        count = len(self._objects_matches)
-        index = min(
-            max(self._objects_index + direction * self._objects_height, 0),
-            max(count - 1, 0),
-        )
-        moved = index - self._objects_index
-        self._objects_index = index
-        most = max(count - self._objects_height, 0)
-        self._objects_top = min(max(self._objects_top + moved, 0), most)
-        self._reveal_object()
+        self._objects_grid.page_row(direction)
 
     def _jump_object(self, last: bool) -> None:
         if self._objects_state == "failed":
@@ -1555,21 +1502,15 @@ class Tui:
             # the bottom of the output.
             self._objects_top = 10**6 if last else 0
             return
-        if self._objects_state != "ready":
+        if self._objects_state != "ready" or self._objects_grid is None:
             return
-        count = len(self._objects_matches)
-        if last:
-            self._objects_index = max(count - 1, 0)
-            self._objects_top = max(count - self._objects_height, 0)
-        else:
-            self._objects_index = 0
-            self._objects_top = 0
+        self._objects_grid.jump_row(last)
 
     def _choose_object(self) -> None:
         """Enter: put the object under the bar in the query as its table."""
         if self._objects_state != "ready" or not self._objects_matches:
             return
-        name = self._objects_matches[self._objects_index].text
+        name = self._objects_matches[self.objects_index].text
         query = self.editor.text
         if not query.strip():
             # Nothing to put the table into, so a query is started from it.
@@ -1714,6 +1655,7 @@ class Tui:
         self._objects_items = ()
         self._objects_by_name = {}
         self._objects_matches = []
+        self._objects_grid = None
         # Clearing the filter rebuilds the matches from the items above, so it
         # comes after them.
         self.objects_filter.text = ""
@@ -1778,6 +1720,7 @@ class Tui:
             self._objects_items = ()
             self._objects_by_name = {}
             self._objects_matches = []
+            self._objects_grid = None
         else:
             self._show_objects(tuple(objects))
         self.app.invalidate()

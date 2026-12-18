@@ -1440,6 +1440,19 @@ def selected_row(rows):
     return None
 
 
+def selected_line(rows):
+    """Where the bar sits in a drawn table, or None.
+
+    The head of the selected column is marked as well, so the header line
+    does not count.
+    """
+    for offset, row in enumerate(rows):
+        for style, _text in row:
+            if "cell.selected" in style and "table.header" not in style:
+                return offset
+    return None
+
+
 class FieldsViewTest(TuiTestCase):
     def schema_settings(self):
         return make_settings(self.tmp, schema=True)
@@ -2086,11 +2099,29 @@ class ObjectsViewTest(TuiTestCase):
         tui = await self.open_objects()
 
         self.assertEqual(tui.objects_state, "ready")
-        rows = [row_text(row) for row in tui._objects_rows(10, 80)]
-        self.assertEqual(len(rows), 3)
-        self.assertTrue(rows[0].startswith(" Account"))
-        self.assertIn("True", rows[0])
-        self.assertIn("Custom_Object__c", rows[2])
+        rows = [row_text(row) for row in tui._objects_rows(10, 120)]
+        # The header, its rule, then one line per object.
+        self.assertEqual(len(rows), 5)
+        self.assertIn("Account", rows[2])
+        self.assertIn("True", rows[2])
+        self.assertIn("Custom_Object__c", rows[4])
+
+    async def test_the_list_shows_the_column_names(self):
+        tui = await self.open_objects()
+
+        rows = [row_text(row) for row in tui._objects_rows(10, 120)]
+
+        for name in (
+            "API Name",
+            "Label",
+            "Custom",
+            "Queryable",
+            "Createable",
+            "Updateable",
+            "Deletable",
+        ):
+            self.assertIn(name, rows[0])
+        self.assertTrue(rows[1].startswith("---"))
 
     async def test_the_box_names_the_login_and_the_count(self):
         tui = await self.open_objects()
@@ -2144,39 +2175,41 @@ class ObjectsViewTest(TuiTestCase):
     async def test_the_filter_narrows_the_list(self):
         tui = await self.open_objects(chunks=["hist"])
 
-        rows = [row_text(row) for row in tui._objects_rows(10, 80)]
-        self.assertEqual(len(rows), 1)
-        self.assertIn("AccountHistory", rows[0])
+        rows = [row_text(row) for row in tui._objects_rows(10, 120)]
+
+        # The header and its rule stay; one object is left under them.
+        self.assertEqual(len(rows), 3)
+        self.assertIn("AccountHistory", rows[2])
 
     async def test_down_moves_the_bar_inside_the_page(self):
         tui = await self.open_objects()
 
-        tui._objects_rows(2, 80)  # the pane is two rows tall
+        tui._objects_rows(4, 120)  # two objects fit under the header
         tui._move_object(1)
-        rows = tui._objects_rows(2, 80)
+        rows = tui._objects_rows(4, 120)
 
         self.assertEqual(tui.objects_index, 1)
         self.assertEqual(tui.objects_top, 0)
-        self.assertEqual(selected_row(rows), 1)
+        self.assertEqual(selected_line(rows), 3)
 
     async def test_the_window_scrolls_only_when_the_bar_reaches_the_bottom(self):
         tui = await self.open_objects()
 
-        tui._objects_rows(2, 80)
+        tui._objects_rows(4, 120)
         tui._move_object(1)
         self.assertEqual(tui.objects_top, 0)
 
         tui._move_object(1)
-        rows = tui._objects_rows(2, 80)
+        rows = tui._objects_rows(4, 120)
 
         self.assertEqual(tui.objects_index, 2)
         self.assertEqual(tui.objects_top, 1)
-        self.assertEqual(selected_row(rows), 1)
+        self.assertEqual(selected_line(rows), 3)
 
     async def test_home_and_end_take_the_window_to_the_top_and_bottom(self):
         tui = await self.open_objects()
 
-        tui._objects_rows(2, 80)
+        tui._objects_rows(4, 120)
         tui._jump_object(True)
         self.assertEqual(tui.objects_index, 2)
         self.assertEqual(tui.objects_top, 1)
@@ -2188,7 +2221,7 @@ class ObjectsViewTest(TuiTestCase):
     async def test_ctrl_home_and_ctrl_end_take_the_window_to_the_top_and_bottom(self):
         tui = await self.open_objects()
 
-        tui._objects_rows(2, 80)
+        tui._objects_rows(4, 120)
         tui._jump_object(True)
         self.assertEqual(tui.objects_index, 2)
 
@@ -2204,7 +2237,7 @@ class ObjectsViewTest(TuiTestCase):
     async def test_page_down_moves_one_screen(self):
         tui = await self.open_objects()
 
-        tui._objects_rows(2, 80)
+        tui._objects_rows(4, 120)
         tui._page_object(1)
 
         self.assertEqual(tui.objects_index, 2)
