@@ -2206,17 +2206,37 @@ class ObjectsViewTest(TuiTestCase):
         self.assertEqual(tui.objects_top, 1)
         self.assertEqual(selected_line(rows), 3)
 
-    async def test_home_and_end_take_the_window_to_the_top_and_bottom(self):
-        tui = await self.open_objects()
+    async def test_home_and_end_take_the_bar_to_the_first_and_last_column(self):
+        tui = await self.open_objects(chunks=[END])
 
-        tui._objects_rows(4, 120)
-        tui._jump_object(True)
-        self.assertEqual(tui.objects_index, 2)
-        self.assertEqual(tui.objects_top, 1)
+        self.assertEqual(tui._objects_grid.column_index, 6)
 
-        tui._jump_object(False)
-        self.assertEqual(tui.objects_index, 0)
-        self.assertEqual(tui.objects_top, 0)
+        tui = await self.open_objects(chunks=[END, HOME])
+
+        self.assertEqual(tui._objects_grid.column_index, 0)
+
+    async def test_left_and_right_move_the_bar_across_the_columns(self):
+        tui = await self.open_objects(chunks=[RIGHT])
+
+        self.assertEqual(tui._objects_grid.column_index, 1)
+
+        tui = await self.open_objects(chunks=[RIGHT, RIGHT, LEFT])
+
+        self.assertEqual(tui._objects_grid.column_index, 1)
+
+    async def test_enter_uses_the_row_under_the_bar_after_the_bar_moved_column(self):
+        tui = await self.open_objects(chunks=[DOWN, RIGHT, ENTER])
+
+        self.assertEqual(tui.editor.text, "SELECT Id FROM AccountHistory")
+        self.assertEqual(tui.view, "main")
+
+    async def test_the_status_line_shows_the_whole_value_of_the_cell_under_the_bar(self):
+        tui = await self.open_objects(chunks=[DOWN, RIGHT])
+
+        text = row_text(tui._objects_status_text())
+
+        self.assertIn("3 objects", text)
+        self.assertIn("Account History", text)
 
     async def test_ctrl_home_and_ctrl_end_take_the_window_to_the_top_and_bottom(self):
         tui = await self.open_objects()

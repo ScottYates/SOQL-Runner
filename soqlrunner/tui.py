@@ -919,6 +919,10 @@ class Tui:
         parts = []
         if self._objects_state == "ready":
             parts.append(f"{len(self._objects_items)} objects")
+            if self._objects_grid is not None and self._objects_grid.has_selection():
+                # The whole value, so a cell cut short in the table can still
+                # be read.
+                parts.append(self._objects_grid.selected_value())
         if self._objects_message:
             parts.append(self._objects_message)
         return [("", " " + "   ".join(parts))]
@@ -927,8 +931,8 @@ class Tui:
         return [
             (
                 "class:hint",
-                " Enter use table   Esc cancel   Up/Down move   PgUp/PgDn page   "
-                "Home/End jump   Ctrl+Q quit",
+                " Enter use table   Esc cancel   Arrows move   PgUp/PgDn page   "
+                "Home/End column   Ctrl+Home/End row   Ctrl+Q quit",
             )
         ]
 
@@ -1506,6 +1510,16 @@ class Tui:
             return
         self._objects_grid.jump_row(last)
 
+    def _move_object_column(self, step: int) -> None:
+        if self._objects_state != "ready" or self._objects_grid is None:
+            return
+        self._objects_grid.move_column(step)
+
+    def _jump_object_column(self, last: bool) -> None:
+        if self._objects_state != "ready" or self._objects_grid is None:
+            return
+        self._objects_grid.jump_column(last)
+
     def _choose_object(self) -> None:
         """Enter: put the object under the bar in the query as its table."""
         if self._objects_state != "ready" or not self._objects_matches:
@@ -2063,14 +2077,30 @@ class Tui:
         def _objects_down(event):
             self._move_object(1)
 
+        @bindings.add("left", filter=objects)
+        def _objects_left(event):
+            self._move_object_column(-1)
+
+        @bindings.add("right", filter=objects)
+        def _objects_right(event):
+            self._move_object_column(1)
+
+        # Home and End are the column keys and Ctrl+Home and Ctrl+End the row
+        # keys, as in the data table.
         @bindings.add("home", filter=objects)
+        def _objects_first_column(event):
+            self._jump_object_column(False)
+
         @bindings.add("c-home", filter=objects)
-        def _objects_home(event):
+        def _objects_first_row(event):
             self._jump_object(False)
 
         @bindings.add("end", filter=objects)
+        def _objects_last_column(event):
+            self._jump_object_column(True)
+
         @bindings.add("c-end", filter=objects)
-        def _objects_end(event):
+        def _objects_last_row(event):
             self._jump_object(True)
 
         @bindings.add("pageup", filter=objects)
