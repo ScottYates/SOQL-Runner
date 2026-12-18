@@ -2,7 +2,7 @@
 
 import unittest
 
-from soqlrunner.objects import Object, parse_objects
+from soqlrunner.objects import COLUMNS, Object, object_table, parse_objects
 
 # The rows from the request, with the header and the rule as they were shown.
 SAMPLE = [
@@ -122,6 +122,50 @@ class ParseObjectsTest(unittest.TestCase):
         )
 
         self.assertEqual(len(objects), 5)
+
+
+class ObjectTableTest(unittest.TestCase):
+    def test_the_columns_are_the_seven_names_in_order(self):
+        self.assertEqual(
+            list(COLUMNS),
+            [
+                "API Name",
+                "Label",
+                "Custom",
+                "Queryable",
+                "Createable",
+                "Updateable",
+                "Deletable",
+            ],
+        )
+
+    def test_an_object_becomes_one_row_of_seven_cells(self):
+        columns, rows = object_table(
+            [Object("Account", "Account", False, True, True, True, True)]
+        )
+
+        self.assertEqual(columns, list(COLUMNS))
+        self.assertEqual(
+            rows,
+            [["Account", "Account", "False", "True", "True", "True", "True"]],
+        )
+
+    def test_the_rows_keep_the_order_of_the_objects(self):
+        objects = parse_objects(SAMPLE)
+
+        columns, rows = object_table(objects)
+
+        self.assertEqual(len(rows), len(objects))
+        self.assertEqual(
+            [row[0] for row in rows], [item.api_name for item in objects]
+        )
+        self.assertEqual(rows[3][1], "Account Contact Relationship")
+
+    def test_no_objects_gives_no_rows(self):
+        columns, rows = object_table([])
+
+        self.assertEqual(columns, list(COLUMNS))
+        self.assertEqual(rows, [])
 
 
 if __name__ == "__main__":

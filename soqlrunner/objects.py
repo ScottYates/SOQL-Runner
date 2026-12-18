@@ -24,6 +24,19 @@ HEADER = (
     "updateable",
     "deletable",
 )
+
+# The names drawn above the columns of the objects list. They are the header
+# words the parser requires of the tool, written the way the example tool
+# writes them.
+COLUMNS = (
+    "API Name",
+    "Label",
+    "Custom",
+    "Queryable",
+    "Createable",
+    "Updateable",
+    "Deletable",
+)
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 _FLAGS = ("true", "false")
 _ROW = re.compile(r"\s*(\S+)\s+(.*?)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s*\Z")
@@ -95,3 +108,24 @@ def parse_objects(lines: Iterable[str]) -> list[Object]:
             objects.append(item)
         return objects
     return []
+
+
+def object_table(objects: Iterable[Object]) -> tuple[list[str], list[list[str]]]:
+    """The column names and the cell rows of these objects.
+
+    The shape is the one `jsontable.table_data` returns, so a grid is built
+    from it the same way: `TableGrid(*object_table(objects))`.
+    """
+    rows = [
+        [
+            item.api_name,
+            item.label,
+            str(item.custom),
+            str(item.queryable),
+            str(item.createable),
+            str(item.updateable),
+            str(item.deletable),
+        ]
+        for item in objects
+    ]
+    return list(COLUMNS), rows
