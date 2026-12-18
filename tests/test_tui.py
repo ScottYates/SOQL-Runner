@@ -1022,7 +1022,7 @@ class MainLayoutTest(TuiTestCase):
             tui.login_box.width + tui.history_box.width, tui.editor_box.width
         )
 
-    async def test_the_row_of_boxes_takes_two_thirds_of_the_height(self):
+    async def test_the_row_of_boxes_takes_one_third_of_the_height(self):
         tui = await self.drive([])
 
         row = tui.login_box.height
@@ -1031,7 +1031,32 @@ class MainLayoutTest(TuiTestCase):
         # The headless terminal is 40 rows. The title, the status line and the
         # hint line take three, and the row and the editor share the rest.
         self.assertEqual(row + editor, 40 - 3)
-        self.assertLessEqual(abs(row - 2 * editor), 2)
+        self.assertEqual(row, 12)
+        self.assertEqual(editor, 25)
+
+    async def test_the_row_is_a_third_at_every_height(self):
+        for rows, row, editor in ((30, 9, 18), (24, 7, 14), (20, 5, 12), (16, 4, 9)):
+            with self.subTest(rows=rows):
+                tui = await self.drive([], output=ShortOutput(rows))
+
+                self.assertEqual(tui.login_box.height, row)
+                self.assertEqual(tui.editor_box.height, editor)
+
+    async def test_the_row_keeps_four_rows_when_a_third_is_less(self):
+        for rows, editor in ((14, 7), (13, 6)):
+            with self.subTest(rows=rows):
+                tui = await self.drive([], output=ShortOutput(rows))
+
+                self.assertEqual(tui.login_box.height, 4)
+                self.assertEqual(tui.editor_box.height, editor)
+
+    async def test_below_twelve_rows_nothing_changes(self):
+        tui = await self.drive([], output=ShortOutput(11))
+
+        # The boxes are not drawn at all, so their height is still the one they
+        # start with, and the editor keeps its five rows.
+        self.assertEqual(tui.login_box.height, 1)
+        self.assertEqual(tui.editor_box.height, 5)
 
     async def test_the_login_box_takes_a_third_of_the_width(self):
         tui = await self.drive([])

@@ -46,6 +46,9 @@ EDITOR_BOX_ROWS = 5
 # application is closing, so a box that states only a minimum is drawn short
 # in that last frame and records the wrong height.
 ANY_ROWS = 10**6
+# A box in the row is its top line, its filter line, one line of the list and
+# its bottom line.
+ROW_BOX_ROWS = 4
 # A lone Esc is a prefix of the Ctrl+Enter sequence, so it waits this long
 # before it is treated as Esc. The two keys of Ctrl+Enter arrive together.
 KEY_TIMEOUT = 0.05
@@ -121,18 +124,24 @@ class _Row(VSplit):
         return _every_row(super().preferred_height(width, max_available_height))
 
 
-class TwoThirdsRow(VSplit):
-    """The row of two boxes: two thirds of the height, never the editor's rows.
+class OneThirdRow(VSplit):
+    """The row of two boxes: one third of the height, never the editor's rows.
 
-    prompt_toolkit divides what is left after every child's minimum, so a
-    minimum on the editor box would bend the two thirds. Capping the row
-    instead keeps the ratio at any normal height, and on a short terminal the
-    editor keeps its three lines and the row takes what is left.
+    prompt_toolkit hands out every child's minimum first and only then shares
+    what is left by weight, so a weight of one against two is not a third. An
+    exact height is.
     """
 
     def preferred_height(self, width: int, max_available_height: int) -> Dimension:
-        room = max(max_available_height - FIXED_ROWS - EDITOR_BOX_ROWS, 0)
-        return Dimension(max=room, weight=2, preferred=room)
+        room = max_available_height - FIXED_ROWS
+        if room < ROW_BOX_ROWS + EDITOR_BOX_ROWS:
+            # Too short for both boxes to be drawn: the editor keeps its rows
+            # and the row takes what is left, which is what it has always done.
+            rows = max(room - EDITOR_BOX_ROWS, 0)
+            return Dimension(max=rows, weight=2, preferred=rows)
+        rows = max(room // 3, ROW_BOX_ROWS)
+        rows = min(rows, room - EDITOR_BOX_ROWS)
+        return Dimension(min=rows, max=rows)
 
 
 class BoxedArea:
@@ -412,7 +421,7 @@ class Tui:
         main = HSplit(
             [
                 Window(FormattedTextControl(self._title_text), height=1),
-                TwoThirdsRow([self.login_box, self.history_box]),
+                OneThirdRow([self.login_box, self.history_box]),
                 self.editor_box,
                 Window(FormattedTextControl(self._status_text), height=1),
                 Window(FormattedTextControl(self._hint_text), height=1),
