@@ -266,6 +266,16 @@ value makes the whole column text rather than failing the insert. A text
 column is sized to its longest value, rounded up to `sql_text_step`, which
 defaults to 50; one that is too long for a sized column, or has nothing
 filled in, is `nvarchar(max)`.
+
+A column whose name says it holds a date is tried as one first: `date` as a
+word, as in `CloseDate`, `Date__c` or `Order_Date`, or a name whose last word
+ends in `date` after four or more letters, as in `Birthdate`. When every cell
+that is not empty parses as an ISO date or date and time, offsets such as
+`+0000` and `Z` included, or when the column has nothing filled in at all, it
+is created as `datetime2`; an offset is turned into UTC on the way in. One
+cell that does not parse leaves the column as text, and a name that only
+holds `date` inside a word, such as `Mandate`, is not a date name.
+
 An empty cell is sent as NULL, and a column the data holds that the chosen
 table does not have stops the send and is named.
 
