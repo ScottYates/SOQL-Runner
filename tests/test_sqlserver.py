@@ -290,3 +290,92 @@ class SendTest(unittest.TestCase):
         self.assertEqual(sent.rows, 0)
         self.assertIn("CREATE TABLE", connection.sql())
         self.assertEqual(connection.batches, [])
+
+
+class FakePyodbc:
+    """A stand-in for the pyodbc module that records what it was asked."""
+
+    def __init__(self, drivers):
+        self.installed = list(drivers)
+        self.calls = []
+
+    def drivers(self):
+        return list(self.installed)
+
+    def connect(self, text, timeout=None):
+        self.calls.append((text, timeout))
+        return "a connection"
+
+
+class DriverChoiceTest(unittest.TestCase):
+    def test_the_newest_installed_driver_is_used(self):
+        chosen = sqlserver.choose_driver(
+            "ODBC Driver 18 for SQL Server",
+            ["ODBC Driver 17 for SQL Server"],
+            configured=False,
+        )
+
+        self.assertEqual(chosen, "ODBC Driver 17 for SQL Server")
+
+    def test_driver_18_is_preferred_when_both_are_installed(self):
+        chosen = sqlserver.choose_driver(
+            "ODBC Driver 18 for SQL Server",
+            ["ODBC Driver 17 for SQL Server", "ODBC Driver 18 for SQL Server"],
+            configured=False,
+        )
+
+        self.assertEqual(chosen, "ODBC Driver 18 for SQL Server")
+
+    def test_a_driver_written_in_the_config_is_used_as_it_stands(self):
+        chosen = sqlserver.choose_driver(
+            "ODBC Driver 13 for SQL Server",
+            ["ODBC Driver 17 for SQL Server"],
+            configured=True,
+        )
+
+        self.assertEqual(chosen, "ODBC Driver 13 for SQL Server")
+
+    def test_drivers_for_other_databases_are_ignored(self):
+        chosen = sqlserver.choose_driver(
+            "ODBC Driver 18 for SQL Server",
+            ["Microsoft Access Driver (*.mdb)", "SQLite3 ODBC Driver"],
+            configured=False,
+        )
+
+        self.assertEqual(chosen, "ODBC Driver 18 for SQL Server")
+
+
+class ConnectDriverTest(unittest.TestCase):
+    def test_the_connection_asks_for_the_installed_driver(self):
+        fake = FakePyodbc(["ODBC Driver 17 for SQL Server"])
+
+        with mock.patch.dict(sys.modules, {"pyodbc": fake}):
+            connection = sqlserver.connect(entry(driver_configured=False))
+
+        self.assertEqual(connection, "a connection")
+        text, timeout = fake.calls[0]
+        self.assertIn("DRIVER={ODBC Driver 17 for SQL Server}", text)
+        self.assertEqual(timeout, sqlserver.CONNECT_TIMEOUT)
+
+    def test_a_driver_written_in_the_config_is_not_replaced(self):
+        fake = FakePyodbc(["ODBC Driver 17 for SQL Server"])
+
+        with mock.patch.dict(sys.modules, {"pyodbc": fake}):
+            sqlserver.connect(
+                entry(driver="ODBC Driver 13 for SQL Server", driver_configured=True)
+            )
+
+        self.assertIn("DRIVER={ODBC Driver 13 for SQL Server}", fake.calls[0][0])
+
+    def test_a_module_that_cannot_list_drivers_falls_back(self):
+        class NoDrivers:
+            def drivers(self):
+                raise RuntimeError("no driver manager here")
+
+            def connect(self, text, timeout=None):
+                return text
+
+        with mock.patch.dict(sys.modules, {"pyodbc": NoDrivers()}):
+            text = sqlserver.connect(entry(driver_configured=False))
+
+        self.assertIn("DRIVER={ODBC Driver 18 for SQL Server}", text)

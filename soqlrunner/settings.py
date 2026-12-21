@@ -72,6 +72,9 @@ class SqlServerEntry:
     driver: str
     encrypt: bool
     trust_server_certificate: bool
+    # True when the section wrote a driver of its own. A driver that is
+    # written is used as it stands; otherwise the newest one installed is.
+    driver_configured: bool = False
 
 
 @dataclass(frozen=True)
@@ -298,6 +301,7 @@ def _read_sql_servers(
                 user=user,
                 password=password,
                 driver=driver or DEFAULT_SQL_DRIVER,
+                driver_configured=bool(driver),
                 encrypt=_read_flag(parser, section, "encrypt", True, config_path),
                 trust_server_certificate=_read_flag(
                     parser, section, "trust_server_certificate", True, config_path

@@ -6,12 +6,15 @@ without pyodbc installed and says so when the table is sent.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from . import sqltypes
 from .sqltypes import quote_identifier
 
+# The Microsoft ODBC drivers for SQL Server, which are named by version.
+_DRIVER_NAME = re.compile(r"ODBC Driver (\d+) for SQL Server", re.IGNORECASE)
 # How long to wait for the server to answer a connection.
 CONNECT_TIMEOUT = 10
 # How many rows go in one executemany.
@@ -38,10 +41,40 @@ def _value(text: str) -> str:
     return text
 
 
-def connection_string(entry: Any) -> str:
+def choose_driver(name: str, installed: list[str], *, configured: bool) -> str:
+    """The driver to ask the ODBC Driver Manager for.
+
+    A driver written in the config is used as it stands. Otherwise the newest
+    Microsoft ODBC driver for SQL Server that is installed is used, so a
+    machine with only Driver 17 works without a `driver` key; when the Driver
+    Manager reports none, the name given is kept and it answers in its own
+    words.
+    """
+    if configured:
+        return name
+    best: tuple[int, str] | None = None
+    for candidate in installed:
+        match = _DRIVER_NAME.fullmatch(candidate.strip())
+        if match is None:
+            continue
+        version = int(match.group(1))
+        if best is None or version > best[0]:
+            best = (version, candidate)
+    return best[1] if best else name
+
+
+def _installed_drivers(pyodbc: Any) -> list[str]:
+    """The drivers the Driver Manager knows, or none when it cannot say."""
+    try:
+        return [str(name) for name in pyodbc.drivers()]
+    except Exception:
+        return []
+
+
+def connection_string(entry: Any, driver: str | None = None) -> str:
     """The ODBC connection string for a configured server."""
     parts = [
-        f"DRIVER={{{entry.driver}}}",
+        f"DRIVER={{{driver or entry.driver}}}",
         f"SERVER={_value(entry.server)}",
         f"DATABASE={_value(entry.database)}",
         f"Encrypt={'yes' if entry.encrypt else 'no'}",
@@ -61,8 +94,13 @@ def connect(entry: Any) -> Any:
         import pyodbc
     except ImportError as exc:
         raise SqlServerError("pyodbc is not installed") from exc
+    driver = choose_driver(
+        entry.driver,
+        _installed_drivers(pyodbc),
+        configured=getattr(entry, "driver_configured", False),
+    )
     try:
-        return pyodbc.connect(connection_string(entry), timeout=CONNECT_TIMEOUT)
+        return pyodbc.connect(connection_string(entry, driver), timeout=CONNECT_TIMEOUT)
     except Exception as exc:
         raise SqlServerError(str(exc) or exc.__class__.__name__) from exc
 

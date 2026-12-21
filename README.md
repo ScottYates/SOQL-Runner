@@ -285,10 +285,13 @@ One `[sqlserver:<name>]` section per server; the name is what the picker
 shows. The section name and its keys may be written in any case, so
 `[SQLSERVER:UAT]` with `SERVER` and `DATABASE` works as it stands.
 `server` and `database` are required. Leave `user` and `password` out to
-connect with Windows authentication. `driver`, `encrypt` and
-`trust_server_certificate` are optional and default to
-`ODBC Driver 18 for SQL Server`, `yes` and `yes`. The password is stored in
-plain text, so keep the file out of shared repositories.
+connect with Windows authentication. `encrypt` and
+`trust_server_certificate` are optional and default to `yes`. The driver is
+chosen for you: the newest Microsoft ODBC driver for SQL Server that is
+installed, so Driver 18 when it is there and Driver 17 when it is not. Write
+`driver` in the section to name one yourself, and that name is then used
+exactly as written. The password is stored in plain text, so keep the file
+out of shared repositories.
 
 `pyodbc` is in `requirements.txt`, so `pip install -r requirements.txt`
 installs the Python side of it. The Microsoft ODBC driver for SQL Server is

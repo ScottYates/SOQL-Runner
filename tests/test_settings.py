@@ -479,3 +479,22 @@ trust_server_certificate = off
             settings.load_settings(config)
 
         self.assertIn("has no 'server'", str(caught.exception))
+
+    def test_a_driver_key_that_is_left_out_is_not_configured(self):
+        config = self.write_config(self.CONFIG)
+
+        entry = settings.load_settings(config).servers[0]
+
+        self.assertEqual(entry.driver, settings.DEFAULT_SQL_DRIVER)
+        self.assertFalse(entry.driver_configured)
+
+    def test_a_driver_key_that_is_written_is_configured(self):
+        config = self.write_config(
+            "[sqlserver:D]\nserver = S\ndatabase = D\n"
+            "driver = ODBC Driver 17 for SQL Server\n"
+        )
+
+        entry = settings.load_settings(config).servers[0]
+
+        self.assertEqual(entry.driver, "ODBC Driver 17 for SQL Server")
+        self.assertTrue(entry.driver_configured)
