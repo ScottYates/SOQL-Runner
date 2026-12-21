@@ -322,6 +322,7 @@ class Tui:
         self._sql_height = 1
         self._sql_note = ""
         self._sql_message = ""
+        self._sql_progress = ""
 
         # The schema tool and the field picker. The state is one of idle,
         # loading, ready or failed; a failed request is never cached, so F7
@@ -1977,7 +1978,10 @@ class Tui:
             return
         self._sql_items = [NEW_TABLE]
         self._sql_by_text = {NEW_TABLE: ("new", None, None)}
-        for schema, table in tables:
+        prefix = self.settings.sql_table_prefix
+        # The tables this tool made are the ones most likely to be wanted, so
+        # they come first; the rest keep the order the server gave.
+        for schema, table in sorted(tables, key=lambda item: not has_prefix(item[1], prefix)):
             text = f"{schema}.{table}"
             self._sql_items.append(text)
             self._sql_by_text[text] = ("table", schema, table)
@@ -2035,7 +2039,13 @@ class Tui:
         self._sql_truncate = truncate
         self._sql_state = "sending"
         self._sql_message = ""
+        self._sql_progress = ""
         self.app.create_background_task(self._drain_sql_send())
+
+    def _sql_report_progress(self, done: int, total: int) -> None:
+        """Called from the thread that sends, once a batch has gone in."""
+        self._sql_progress = f"{done:,} of {total:,} rows"
+        self.app.invalidate()
 
     def _sql_send(self, entry, schema, table, columns, rows) -> sqlserver.Sent:
         connection = self._sql_factory(entry)
@@ -2049,6 +2059,7 @@ class Tui:
                 create=self._sql_create,
                 truncate=self._sql_truncate,
                 prefix=self.settings.sql_table_prefix,
+                progress=self._sql_report_progress,
             )
         finally:
             connection.close()
@@ -2132,7 +2143,10 @@ class Tui:
                 lines.append(f"only tables starting with {prefix} can be truncated")
             return lines
         if self._sql_state == "sending" and table is not None:
-            return [f"sending the rows to {table[0]}.{table[1]} ..."]
+            lines = [f"sending the rows to {table[0]}.{table[1]} ..."]
+            if self._sql_progress:
+                lines.append(self._sql_progress)
+            return lines
         return []
 
     def _sql_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:

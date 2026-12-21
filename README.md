@@ -254,21 +254,26 @@ Any key other than R, T or S closes the offer.
 
 Ctrl+S then S sends the rows the pane is showing to a SQL Server named in the
 config. The tool asks which server, then lists the tables of that database
-with a filter and `+ create a new table` at the top. A table that already
+with a filter and `+ create a new table` at the top; tables that already
+start with the prefix are listed first. A table that already
 exists is named in a prompt to verify it, and then the choice is between
 inserting as is and truncating first. A new table is created with nullable
 columns whose types are worked out from the data: `bit` for true and false,
-`bigint` for whole numbers, `decimal` for decimals, `date` and `datetime2` for
-ISO dates and times, and `nvarchar(max)` for anything else. A value with a
-leading zero keeps its column as text, so an Id is never turned into a number,
-and one odd value makes the whole column text rather than failing the insert.
+`bigint` for whole numbers, `decimal` for decimals, `datetime2` for ISO dates
+and times, and `nvarchar(n)` for anything else. A value with a leading zero
+keeps its column as text, so an Id is never turned into a number, and one odd
+value makes the whole column text rather than failing the insert. A text
+column is sized to its longest value, rounded up to the nearest 50; one that
+is too long for a sized column, or has nothing filled in, is `nvarchar(max)`.
 An empty cell is sent as NULL, and a column the data holds that the chosen
 table does not have stops the send and is named.
 
 The rows go in bulk, a thousand at a time, so a large table is a few round
 trips rather than one per row. Bulk mode binds every value exactly, so when
 the driver cannot take a batch that way the send is rolled back and done
-again one row at a time, and nothing is left half written.
+again one row at a time, and nothing is left half written. While a send runs
+the prompt says how many rows have gone in, and it ends with `sent <n> rows
+to <schema>.<table>`.
 
 Every table the tool creates starts with a prefix, `SFEX_` unless
 `sql_table_prefix` in `[settings]` says otherwise, and only a table that

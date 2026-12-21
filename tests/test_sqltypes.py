@@ -34,22 +34,22 @@ class ColumnTypeTest(unittest.TestCase):
         self.assertEqual(column_type(["1" * 30]), "decimal(30, 0)")
 
     def test_a_number_too_long_for_a_decimal_stays_text(self):
-        self.assertEqual(column_type(["1" * 40]), NVARCHAR)
+        self.assertEqual(column_type(["1" * 40]), "nvarchar(50)")
 
     def test_a_leading_zero_keeps_the_column_text(self):
-        self.assertEqual(column_type(["006", "007"]), NVARCHAR)
-        self.assertEqual(column_type(["1", "007"]), NVARCHAR)
-        self.assertEqual(column_type(["007.5"]), NVARCHAR)
+        self.assertEqual(column_type(["006", "007"]), "nvarchar(50)")
+        self.assertEqual(column_type(["1", "007"]), "nvarchar(50)")
+        self.assertEqual(column_type(["007.5"]), "nvarchar(50)")
 
     def test_a_plain_zero_and_a_fraction_are_numbers(self):
         self.assertEqual(column_type(["0", "1"]), BIGINT)
         self.assertEqual(column_type(["0.5"]), "decimal(2, 1)")
 
     def test_a_date_column(self):
-        self.assertEqual(column_type(["2024-01-31", "1999-12-01"]), DATE)
+        self.assertEqual(column_type(["2024-01-31", "1999-12-01"]), DATETIME2)
 
     def test_a_date_that_is_not_one_stays_text(self):
-        self.assertEqual(column_type(["2024-02-31"]), NVARCHAR)
+        self.assertEqual(column_type(["2024-02-31"]), "nvarchar(50)")
 
     def test_a_datetime_without_an_offset(self):
         self.assertEqual(
@@ -58,11 +58,11 @@ class ColumnTypeTest(unittest.TestCase):
         )
 
     def test_a_datetime_with_an_offset_stays_text(self):
-        self.assertEqual(column_type(["2024-01-31T10:00:00.000+0000"]), NVARCHAR)
-        self.assertEqual(column_type(["2024-01-31T10:00:00Z"]), NVARCHAR)
+        self.assertEqual(column_type(["2024-01-31T10:00:00.000+0000"]), "nvarchar(50)")
+        self.assertEqual(column_type(["2024-01-31T10:00:00Z"]), "nvarchar(50)")
 
     def test_one_odd_value_makes_the_whole_column_text(self):
-        self.assertEqual(column_type(["1", "2", "three"]), NVARCHAR)
+        self.assertEqual(column_type(["1", "2", "three"]), "nvarchar(50)")
 
     def test_blanks_do_not_count(self):
         self.assertEqual(column_type(["1", "", "2"]), BIGINT)
@@ -72,6 +72,23 @@ class ColumnTypeTest(unittest.TestCase):
 
     def test_an_empty_column_is_text(self):
         self.assertEqual(column_type([]), NVARCHAR)
+
+    def test_text_is_sized_to_the_longest_value(self):
+        self.assertEqual(column_type(["a", "b" * 51]), "nvarchar(100)")
+
+    def test_a_length_that_is_a_multiple_of_fifty_is_kept(self):
+        self.assertEqual(column_type(["x" * 50]), "nvarchar(50)")
+        self.assertEqual(column_type(["x" * 100]), "nvarchar(100)")
+
+    def test_text_too_long_for_a_sized_column_is_max(self):
+        self.assertEqual(column_type(["x" * 4000]), "nvarchar(4000)")
+        self.assertEqual(column_type(["x" * 4001]), NVARCHAR)
+
+    def test_the_size_counts_what_is_stored(self):
+        # The cell is sent as it stands, spaces included, and a character
+        # outside the basic plane takes two units in SQL Server.
+        self.assertEqual(column_type(["  ab  "]), "nvarchar(50)")
+        self.assertEqual(column_type(["😀" * 26]), "nvarchar(100)")
 
 
 class ToPythonTest(unittest.TestCase):

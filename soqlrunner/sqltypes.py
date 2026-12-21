@@ -16,9 +16,16 @@ from .truefalse import TRUE, cell_value
 # The types a column can be created with.
 BIT = "bit"
 BIGINT = "bigint"
+# A date and a date and time both go in as datetime2. DATE is kept for the
+# columns of a table that already has one.
 DATE = "date"
-DATETIME2 = "datetime2(7)"
+DATETIME2 = "datetime2"
 NVARCHAR = "nvarchar(max)"
+
+# Text is sized to its longest value, rounded up to this.
+TEXT_STEP = 50
+# The largest a sized nvarchar can be.
+MAX_NVARCHAR = 4000
 
 # The longest an identifier can be.
 MAX_NAME = 128
@@ -51,13 +58,35 @@ def _scale(text: str) -> int:
     return len(text.split(".", 1)[1]) if "." in text else 0
 
 
+def _text_type(values: Iterable[str]) -> str:
+    """nvarchar sized to the longest cell, rounded up to the nearest fifty.
+
+    A column with no cell at all, or one longer than a sized column can
+    hold, is nvarchar(max).
+    """
+    longest = 0
+    for value in values:
+        if not value.strip():
+            continue
+        # SQL Server counts UTF-16 code units, so a character outside the
+        # basic plane takes two.
+        units = len(value.encode("utf-16-le", "surrogatepass")) // 2
+        longest = max(longest, units)
+    if not longest:
+        return NVARCHAR
+    size = -(-longest // TEXT_STEP) * TEXT_STEP
+    return f"nvarchar({size})" if size <= MAX_NVARCHAR else NVARCHAR
+
+
 def column_type(values: Iterable[str]) -> str:
     """The type a new column of these cells is created with.
 
     The first rule that fits every cell that is not empty wins, and a column
-    with no cell at all is text. A value with a leading zero is an Id, not a
-    number, so it keeps the column text.
+    with no cell at all is nvarchar(max). A date and a date and time are
+    both datetime2. A value with a leading zero is an Id, not a number, so
+    it keeps the column text, and text is sized to its longest value.
     """
+    values = list(values)
     cells = [value.strip() for value in values if value.strip()]
     if not cells:
         return NVARCHAR
@@ -67,28 +96,21 @@ def column_type(values: Iterable[str]) -> str:
         if all(abs(int(cell)) < _INT64 for cell in cells):
             return BIGINT
         digits = max(_whole_digits(cell) for cell in cells)
-        return f"decimal({digits}, 0)" if digits <= 38 else NVARCHAR
+        return f"decimal({digits}, 0)" if digits <= 38 else _text_type(values)
     if all(_WHOLE.match(cell) or _FRACTION.match(cell) for cell in cells):
         digits = max(_whole_digits(cell) for cell in cells)
         scale = max(_scale(cell) for cell in cells)
         if digits + scale <= 38:
             return f"decimal({digits + scale}, {scale})"
-        return NVARCHAR
-    if all(_DATE.match(cell) for cell in cells):
-        try:
-            for cell in cells:
-                date.fromisoformat(cell)
-        except ValueError:
-            return NVARCHAR
-        return DATE
-    if all(_DATETIME.match(cell) for cell in cells):
+        return _text_type(values)
+    if all(_DATE.match(cell) or _DATETIME.match(cell) for cell in cells):
         try:
             for cell in cells:
                 datetime.fromisoformat(cell)
         except ValueError:
-            return NVARCHAR
+            return _text_type(values)
         return DATETIME2
-    return NVARCHAR
+    return _text_type(values)
 
 
 def to_python(value: str, sql_type: str) -> object:

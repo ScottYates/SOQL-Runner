@@ -2803,3 +2803,39 @@ class SqlSaveTest(TuiTestCase):
 
         self.assertEqual(tui._sql_state, "failed")
         self.assertIn("the server said no", tui._sql_note)
+
+    async def test_tables_with_the_prefix_are_listed_first(self):
+        connection = FakeConnection(
+            tables=[("dbo", "Orders"), ("sales", "SFEX_Leads"), ("dbo", "SFEX_Orders")]
+        )
+
+        tui = await self.table_tui([ENTER], connection=connection, servers=[self.server()])
+
+        self.assertEqual(
+            tui._sql_items,
+            [
+                "+ create a new table",
+                "sales.SFEX_Leads",
+                "dbo.SFEX_Orders",
+                "dbo.Orders",
+            ],
+        )
+
+    async def test_the_send_shows_how_far_it_has_got(self):
+        connection = FakeConnection(tables=[("dbo", "Orders")])
+        seen = []
+        original = Tui._sql_report_progress
+
+        def spy(self, done, total):
+            result = original(self, done, total)
+            seen.append(" ".join(self._sql_prompt_lines()))
+            return result
+
+        with mock.patch.object(Tui, "_sql_report_progress", spy):
+            await self.table_tui(
+                [ENTER, ENTER, "Orders", ENTER],
+                connection=connection,
+                servers=[self.server()],
+            )
+
+        self.assertTrue(any("2 of 2 rows" in text for text in seen), seen)

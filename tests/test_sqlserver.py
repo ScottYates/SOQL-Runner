@@ -147,7 +147,7 @@ class SendTest(unittest.TestCase):
         self.assertEqual(sent.rows, 2)
         self.assertEqual(sent.renamed, ())
         self.assertIn(
-            "CREATE TABLE [dbo].[Orders] ([Id] nvarchar(max) NULL, [Active] bit NULL)",
+            "CREATE TABLE [dbo].[Orders] ([Id] nvarchar(50) NULL, [Active] bit NULL)",
             connection.sql(),
         )
         self.assertIn("INSERT INTO [dbo].[Orders] ([Id], [Active])", connection.sql())
@@ -164,7 +164,7 @@ class SendTest(unittest.TestCase):
         )
 
         self.assertEqual(sent.renamed, (("name", "name_2"),))
-        self.assertIn("[Name] nvarchar(max) NULL, [name_2] nvarchar(max) NULL", connection.sql())
+        self.assertIn("[Name] nvarchar(50) NULL, [name_2] nvarchar(50) NULL", connection.sql())
 
     def test_an_existing_table_is_not_created(self):
         connection = FakeConnection(columns=[("id", "nvarchar"), ("active", "bit")])
@@ -439,3 +439,40 @@ class BulkSendTest(unittest.TestCase):
 
         self.assertFalse(connection.committed)
         self.assertEqual(connection.rollbacks, 2)
+
+
+class ProgressTest(unittest.TestCase):
+    def test_progress_is_reported_after_every_batch(self):
+        connection = FakeConnection()
+        seen = []
+
+        with mock.patch.object(sqlserver, "BATCH", 2):
+            sqlserver.insert_rows(
+                connection, "dbo", "Orders", ["Id"], [[1], [2], [3]],
+                progress=lambda done, total: seen.append((done, total)),
+            )
+
+        self.assertEqual(seen, [(2, 3), (3, 3)])
+
+    def test_a_send_reports_progress(self):
+        connection = FakeConnection()
+        seen = []
+
+        sqlserver.send(
+            connection, "dbo", "Orders", ["Id"], [["1"], ["2"]],
+            create=True, truncate=False,
+            progress=lambda done, total: seen.append((done, total)),
+        )
+
+        self.assertEqual(seen, [(2, 2)])
+
+    def test_no_rows_reports_nothing(self):
+        connection = FakeConnection()
+        seen = []
+
+        sqlserver.insert_rows(
+            connection, "dbo", "Orders", ["Id"], [],
+            progress=lambda done, total: seen.append((done, total)),
+        )
+
+        self.assertEqual(seen, [])

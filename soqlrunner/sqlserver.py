@@ -7,6 +7,7 @@ without pyodbc installed and says so when the table is sent.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -155,12 +156,16 @@ def insert_rows(
     rows: list[list[Any]],
     *,
     fast: bool = True,
+    progress: Callable[[int, int], None] | None = None,
 ) -> None:
     """Insert the rows, a batch at a time.
 
     Bulk mode packs a whole batch into one round trip instead of one per row,
     which is what makes a large send quick. A cursor that cannot be told to
     use it is left alone.
+
+    Progress is told how many rows have gone in and how many there are, once
+    a batch has been sent, so a long send can say where it has got to.
     """
     if not rows:
         return
@@ -175,8 +180,11 @@ def insert_rows(
         cursor.fast_executemany = fast
     except AttributeError:
         pass
-    for start in range(0, len(rows), BATCH):
+    total = len(rows)
+    for start in range(0, total, BATCH):
         cursor.executemany(statement, rows[start : start + BATCH])
+        if progress is not None:
+            progress(min(start + BATCH, total), total)
 
 
 def _write(
@@ -190,13 +198,14 @@ def _write(
     create: bool,
     truncate: bool,
     fast: bool,
+    progress: Callable[[int, int], None] | None = None,
 ) -> None:
     """Create or clear the table, fill it and commit, as one piece of work."""
     if create:
         create_table(connection, schema, table, list(zip(targets, kinds)))
     if truncate:
         truncate_table(connection, schema, table)
-    insert_rows(connection, schema, table, targets, values, fast=fast)
+    insert_rows(connection, schema, table, targets, values, fast=fast, progress=progress)
     connection.commit()
 
 
@@ -210,6 +219,7 @@ def send(
     create: bool,
     truncate: bool,
     prefix: str = "",
+    progress: Callable[[int, int], None] | None = None,
 ) -> Sent:
     """Create or clear the table as asked, insert every row, commit once.
 
@@ -262,13 +272,13 @@ def send(
         try:
             _write(
                 connection, schema, table, targets, kinds, values,
-                create=create, truncate=truncate, fast=True,
+                create=create, truncate=truncate, fast=True, progress=progress,
             )
         except Exception:
             connection.rollback()
             _write(
                 connection, schema, table, targets, kinds, values,
-                create=create, truncate=truncate, fast=False,
+                create=create, truncate=truncate, fast=False, progress=progress,
             )
     except Exception:
         connection.rollback()
