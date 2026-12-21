@@ -296,7 +296,7 @@ class Tui:
         # the table is already here when the application quits.
         self._column_widths: dict[str, int] = {}
         self._output_view.widths = self._column_widths
-        # True while Ctrl+S is waiting for R, T or Esc.
+        # True while Ctrl+S is waiting for R, T, S or Esc.
         self._save_offer = False
         # The cell dialog: the whole value of the cell under the bar.
         self._cell_title = ""

@@ -154,7 +154,7 @@ The output view is full screen while the script runs.
 | F3 / Shift+F3 | next / previous match; Shift+Tab also goes back |
 | F2 / Ctrl+R / F4 | match case, regex, hide non-matching lines |
 | F6 | turns a JSON list of records into a table, and back |
-| Ctrl+S | offers to save: R the raw output as .txt, T the table as .csv, Esc cancels |
+| Ctrl+S | offers to save: R the raw output as .txt, T the table as .csv, S the table to SQL Server, Esc cancels |
 | Ctrl+X | stops the script |
 | Esc | back to the three boxes, stopping a running script |
 | Up / Down / PageUp / PageDown | scrolls the text; moves the bar between rows in the table |
@@ -248,7 +248,49 @@ on, a search or a true/false filter only the records on screen are written.
 The CSV is UTF-8 with a
 BOM, so Excel reads accented characters. When the output holds no JSON list of
 records, T writes nothing and the flags line says `not a JSON list of records`.
-Any key other than R or T closes the offer.
+Any key other than R, T or S closes the offer.
+
+## Sending the table to SQL Server
+
+Ctrl+S then S sends the rows the pane is showing to a SQL Server named in the
+config. The tool asks which server, then lists the tables of that database
+with a filter and `+ create a new table` at the top. A table that already
+exists is named in a prompt to verify it, and then the choice is between
+inserting as is and truncating first. A new table is created with nullable
+columns whose types are worked out from the data: `bit` for true and false,
+`bigint` for whole numbers, `decimal` for decimals, `date` and `datetime2` for
+ISO dates and times, and `nvarchar(max)` for anything else. A value with a
+leading zero keeps its column as text, so an Id is never turned into a number,
+and one odd value makes the whole column text rather than failing the insert.
+An empty cell is sent as NULL, and a column the data holds that the chosen
+table does not have stops the send and is named.
+
+Every table the tool creates starts with a prefix, `SFEX_` unless
+`sql_table_prefix` in `[settings]` says otherwise, and only a table that
+already has the prefix can be truncated. A prefix written with nothing after
+it turns the rule off.
+
+```ini
+[settings]
+sql_table_prefix = SFEX_
+
+[sqlserver:Reporting]
+server   = SQL01\SQLEXPRESS
+database = Reporting
+user     = scott
+password = secret
+```
+
+One `[sqlserver:<name>]` section per server; the name is what the picker
+shows. `server` and `database` are required. Leave `user` and `password` out to
+connect with Windows authentication. `driver`, `encrypt` and
+`trust_server_certificate` are optional and default to
+`ODBC Driver 18 for SQL Server`, `yes` and `yes`. The password is stored in
+plain text, so keep the file out of shared repositories.
+
+The tool needs `pyodbc` and the Microsoft ODBC driver for SQL Server, neither
+of which is in `requirements.txt`: `pip install pyodbc`. Without it the tool
+runs as usual and says `pyodbc is not installed` when S is pressed.
 
 Ctrl+Enter needs a terminal that reports it. On Windows the tool reads the
 console's key records so the key is seen; in other terminals F5 always works.
