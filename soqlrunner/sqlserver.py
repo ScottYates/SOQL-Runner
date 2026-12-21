@@ -1,0 +1,196 @@
+"""Send a table to SQL Server.
+
+The driver is imported only when a connection is opened, so the tool runs
+without pyodbc installed and says so when the table is sent.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from . import sqltypes
+from .sqltypes import quote_identifier
+
+# How long to wait for the server to answer a connection.
+CONNECT_TIMEOUT = 10
+# How many rows go in one executemany.
+BATCH = 1000
+
+
+class SqlServerError(Exception):
+    """A problem talking to SQL Server, in words the flags line can show."""
+
+
+@dataclass(frozen=True)
+class Sent:
+    """What a send did."""
+
+    rows: int
+    table: str = ""
+    renamed: tuple[tuple[str, str], ...] = field(default=())
+
+
+def _value(text: str) -> str:
+    """A connection-string value, braced when it holds a separator."""
+    if any(char in text for char in ";,{}") or text != text.strip():
+        return "{" + text.replace("}", "}}") + "}"
+    return text
+
+
+def connection_string(entry: Any) -> str:
+    """The ODBC connection string for a configured server."""
+    parts = [
+        f"DRIVER={{{entry.driver}}}",
+        f"SERVER={_value(entry.server)}",
+        f"DATABASE={_value(entry.database)}",
+        f"Encrypt={'yes' if entry.encrypt else 'no'}",
+        f"TrustServerCertificate={'yes' if entry.trust_server_certificate else 'no'}",
+    ]
+    if entry.user:
+        parts.append(f"UID={_value(entry.user)}")
+        parts.append(f"PWD={_value(entry.password or '')}")
+    else:
+        parts.append("Trusted_Connection=yes")
+    return ";".join(parts)
+
+
+def connect(entry: Any) -> Any:
+    """Open a connection, or raise SqlServerError saying why not."""
+    try:
+        import pyodbc
+    except ImportError as exc:
+        raise SqlServerError("pyodbc is not installed") from exc
+    try:
+        return pyodbc.connect(connection_string(entry), timeout=CONNECT_TIMEOUT)
+    except Exception as exc:
+        raise SqlServerError(str(exc) or exc.__class__.__name__) from exc
+
+
+def list_tables(connection: Any) -> list[tuple[str, str]]:
+    """The schema and the name of every base table in the database."""
+    cursor = connection.cursor()
+    cursor.execute(
+        "SELECT TABLE_SCHEMA, TABLE_NAME FROM INFORMATION_SCHEMA.TABLES "
+        "WHERE TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_SCHEMA, TABLE_NAME"
+    )
+    return [(row[0], row[1]) for row in cursor.fetchall()]
+
+
+def table_columns(connection: Any, schema: str, table: str) -> list[tuple[str, str]]:
+    """The name and the type of every column of a table, in their order."""
+    cursor = connection.cursor()
+    cursor.execute(
+        "SELECT COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS "
+        "WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION",
+        (schema, table),
+    )
+    return [(row[0], row[1]) for row in cursor.fetchall()]
+
+
+def create_table(
+    connection: Any, schema: str, table: str, columns: list[tuple[str, str]]
+) -> None:
+    """Create a table of nullable columns."""
+    parts = ", ".join(
+        f"{quote_identifier(name)} {sql_type} NULL" for name, sql_type in columns
+    )
+    cursor = connection.cursor()
+    cursor.execute(
+        f"CREATE TABLE {quote_identifier(schema)}.{quote_identifier(table)} ({parts})"
+    )
+
+
+def truncate_table(connection: Any, schema: str, table: str) -> None:
+    """Delete every row of a table, the fast way."""
+    cursor = connection.cursor()
+    cursor.execute(
+        f"TRUNCATE TABLE {quote_identifier(schema)}.{quote_identifier(table)}"
+    )
+
+
+def insert_rows(
+    connection: Any,
+    schema: str,
+    table: str,
+    columns: list[str],
+    rows: list[list[Any]],
+) -> None:
+    """Insert the rows, a batch at a time."""
+    if not rows:
+        return
+    names = ", ".join(quote_identifier(name) for name in columns)
+    marks = ", ".join("?" for _ in columns)
+    statement = (
+        f"INSERT INTO {quote_identifier(schema)}.{quote_identifier(table)} "
+        f"({names}) VALUES ({marks})"
+    )
+    cursor = connection.cursor()
+    for start in range(0, len(rows), BATCH):
+        cursor.executemany(statement, rows[start : start + BATCH])
+
+
+def send(
+    connection: Any,
+    schema: str,
+    table: str,
+    columns: list[str],
+    rows: list[list[str]],
+    *,
+    create: bool,
+    truncate: bool,
+    prefix: str = "",
+) -> Sent:
+    """Create or clear the table as asked, insert every row, commit once.
+
+    Returns what was done. A table the tool creates is given the prefix,
+    and a table it clears has to have it already. Any failure rolls the
+    whole thing back and is raised, so nothing half-written is left behind.
+    """
+    renamed: tuple[tuple[str, str], ...] = ()
+    try:
+        if create:
+            table = sqltypes.prefixed_name(table, prefix)
+        elif truncate and not sqltypes.has_prefix(table, prefix):
+            raise SqlServerError(
+                f"only tables starting with {prefix} can be truncated"
+            )
+        if create:
+            names, changed = sqltypes.unique_names(columns)
+            renamed = tuple(changed)
+            types = [
+                sqltypes.column_type(row[index] for row in rows)
+                for index in range(len(columns))
+            ]
+            create_table(connection, schema, table, list(zip(names, types)))
+            targets = names
+            kinds = types
+        else:
+            existing = table_columns(connection, schema, table)
+            by_fold = {name.casefold(): (name, kind) for name, kind in existing}
+            missing = [name for name in columns if name.casefold() not in by_fold]
+            if missing:
+                raise SqlServerError(
+                    f"{schema}.{table} has no column " + ", ".join(missing)
+                )
+            targets = [by_fold[name.casefold()][0] for name in columns]
+            kinds = [by_fold[name.casefold()][1] for name in columns]
+        values = []
+        for row in rows:
+            converted = []
+            for index, cell in enumerate(row):
+                try:
+                    converted.append(sqltypes.to_python(cell, kinds[index]))
+                except (ValueError, ArithmeticError) as exc:
+                    raise SqlServerError(
+                        f"column {targets[index]} cannot take {cell!r}"
+                    ) from exc
+            values.append(converted)
+        if truncate:
+            truncate_table(connection, schema, table)
+        insert_rows(connection, schema, table, targets, values)
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    return Sent(rows=len(rows), table=table, renamed=renamed)

@@ -1,0 +1,292 @@
+"""Tests for the SQL Server side, run against a connection that records."""
+
+import sys
+import unittest
+from unittest import mock
+
+from soqlrunner import sqlserver
+from soqlrunner.settings import SqlServerEntry
+from soqlrunner.sqlserver import SqlServerError
+
+
+class FakeConnection:
+    """Records what would be sent and answers the two catalogue queries."""
+
+    def __init__(self, tables=(), columns=(), error=None):
+        self.tables = list(tables)
+        self.columns = list(columns)
+        self.error = error
+        self.statements = []
+        self.batches = []
+        self.committed = False
+        self.rolled_back = False
+        self.closed = False
+        self._last = ""
+
+    def cursor(self):
+        return self
+
+    def execute(self, sql, params=()):
+        if self.error is not None:
+            raise RuntimeError(self.error)
+        self.statements.append((sql, tuple(params)))
+        self._last = sql
+        return self
+
+    def executemany(self, sql, rows):
+        if self.error is not None:
+            raise RuntimeError(self.error)
+        self.statements.append((sql, ()))
+        self.batches.append([list(row) for row in rows])
+
+    def fetchall(self):
+        if "INFORMATION_SCHEMA.TABLES" in self._last:
+            return list(self.tables)
+        return list(self.columns)
+
+    def commit(self):
+        self.committed = True
+
+    def rollback(self):
+        self.rolled_back = True
+
+    def close(self):
+        self.closed = True
+
+    def sql(self):
+        """Every statement that was run, joined, for a readable assertion."""
+        return " | ".join(statement for statement, _params in self.statements)
+
+
+def entry(**changes):
+    values = dict(
+        name="Reporting",
+        server="SQL01",
+        database="Reporting",
+        user="scott",
+        password="secret",
+        driver="ODBC Driver 18 for SQL Server",
+        encrypt=True,
+        trust_server_certificate=True,
+    )
+    values.update(changes)
+    return SqlServerEntry(**values)
+
+
+class ConnectionStringTest(unittest.TestCase):
+    def test_a_sql_login(self):
+        text = sqlserver.connection_string(entry())
+
+        self.assertIn("DRIVER={ODBC Driver 18 for SQL Server}", text)
+        self.assertIn("SERVER=SQL01", text)
+        self.assertIn("DATABASE=Reporting", text)
+        self.assertIn("UID=scott", text)
+        self.assertIn("PWD=secret", text)
+        self.assertIn("Encrypt=yes", text)
+        self.assertIn("TrustServerCertificate=yes", text)
+
+    def test_no_user_means_windows_authentication(self):
+        text = sqlserver.connection_string(entry(user=None, password=None))
+
+        self.assertIn("Trusted_Connection=yes", text)
+        self.assertNotIn("UID=", text)
+
+    def test_a_value_holding_a_separator_is_braced(self):
+        text = sqlserver.connection_string(entry(password="a;b}c"))
+
+        self.assertIn("PWD={a;b}}c}", text)
+
+
+class ConnectTest(unittest.TestCase):
+    def test_without_the_driver_it_says_so(self):
+        with mock.patch.dict(sys.modules, {"pyodbc": None}):
+            with self.assertRaises(SqlServerError) as caught:
+                sqlserver.connect(entry())
+
+        self.assertEqual(str(caught.exception), "pyodbc is not installed")
+
+
+class CatalogueTest(unittest.TestCase):
+    def test_the_tables_are_listed(self):
+        connection = FakeConnection(tables=[("dbo", "Orders"), ("sales", "Leads")])
+
+        tables = sqlserver.list_tables(connection)
+
+        self.assertEqual(tables, [("dbo", "Orders"), ("sales", "Leads")])
+        self.assertIn("INFORMATION_SCHEMA.TABLES", connection.sql())
+
+    def test_the_columns_are_listed(self):
+        connection = FakeConnection(columns=[("Id", "nvarchar"), ("Active", "bit")])
+
+        columns = sqlserver.table_columns(connection, "dbo", "Orders")
+
+        self.assertEqual(columns, [("Id", "nvarchar"), ("Active", "bit")])
+        self.assertEqual(connection.statements[0][1], ("dbo", "Orders"))
+
+
+class SendTest(unittest.TestCase):
+    COLUMNS = ["Id", "Active"]
+    ROWS = [["006", "true"], ["007", "false"]]
+
+    def test_a_new_table_is_created_and_filled(self):
+        connection = FakeConnection()
+
+        sent = sqlserver.send(
+            connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
+            create=True, truncate=False,
+        )
+
+        self.assertEqual(sent.rows, 2)
+        self.assertEqual(sent.renamed, ())
+        self.assertIn(
+            "CREATE TABLE [dbo].[Orders] ([Id] nvarchar(max) NULL, [Active] bit NULL)",
+            connection.sql(),
+        )
+        self.assertIn("INSERT INTO [dbo].[Orders] ([Id], [Active])", connection.sql())
+        self.assertEqual(connection.batches, [[["006", True], ["007", False]]])
+        self.assertTrue(connection.committed)
+        self.assertFalse(connection.rolled_back)
+
+    def test_columns_that_clash_are_renamed(self):
+        connection = FakeConnection()
+
+        sent = sqlserver.send(
+            connection, "dbo", "Orders", ["Name", "name"], [["a", "b"]],
+            create=True, truncate=False,
+        )
+
+        self.assertEqual(sent.renamed, (("name", "name_2"),))
+        self.assertIn("[Name] nvarchar(max) NULL, [name_2] nvarchar(max) NULL", connection.sql())
+
+    def test_an_existing_table_is_not_created(self):
+        connection = FakeConnection(columns=[("id", "nvarchar"), ("active", "bit")])
+
+        sent = sqlserver.send(
+            connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
+            create=False, truncate=False,
+        )
+
+        self.assertNotIn("CREATE TABLE", connection.sql())
+        self.assertIn("INSERT INTO [dbo].[Orders] ([id], [active])", connection.sql())
+        self.assertEqual(connection.batches, [[["006", True], ["007", False]]])
+        self.assertTrue(connection.committed)
+
+    def test_truncating_comes_before_the_insert(self):
+        connection = FakeConnection(columns=[("Id", "nvarchar"), ("Active", "bit")])
+
+        sqlserver.send(
+            connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
+            create=False, truncate=True,
+        )
+
+        statements = connection.sql()
+        self.assertLess(statements.index("TRUNCATE TABLE"), statements.index("INSERT INTO"))
+
+    def test_a_missing_column_stops_the_send(self):
+        connection = FakeConnection(columns=[("Id", "nvarchar")])
+
+        with self.assertRaises(SqlServerError) as caught:
+            sqlserver.send(
+                connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
+                create=False, truncate=False,
+            )
+
+        self.assertEqual(str(caught.exception), "dbo.Orders has no column Active")
+        self.assertEqual(connection.batches, [])
+        self.assertTrue(connection.rolled_back)
+        self.assertFalse(connection.committed)
+
+    def test_a_value_the_column_cannot_take_stops_the_send(self):
+        connection = FakeConnection(columns=[("Id", "nvarchar"), ("Active", "bit")])
+
+        with self.assertRaises(SqlServerError) as caught:
+            sqlserver.send(
+                connection, "dbo", "Orders", self.COLUMNS, [["006", "maybe"]],
+                create=False, truncate=False,
+            )
+
+        self.assertEqual(
+            str(caught.exception), "column Active cannot take 'maybe'"
+        )
+        self.assertTrue(connection.rolled_back)
+
+    def test_a_failing_insert_rolls_everything_back(self):
+        connection = FakeConnection(error="the server said no")
+
+        with self.assertRaises(RuntimeError):
+            sqlserver.send(
+                connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
+                create=True, truncate=False,
+            )
+
+        self.assertTrue(connection.rolled_back)
+        self.assertFalse(connection.committed)
+
+    def test_an_empty_cell_is_sent_as_null(self):
+        connection = FakeConnection()
+
+        sqlserver.send(
+            connection, "dbo", "Orders", ["Id", "Note"], [["1", ""]],
+            create=True, truncate=False,
+        )
+
+        self.assertEqual(connection.batches, [[[1, None]]])
+
+    def test_a_new_table_is_created_with_the_prefix(self):
+        connection = FakeConnection()
+
+        sent = sqlserver.send(
+            connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
+            create=True, truncate=False, prefix="SFEX_",
+        )
+
+        self.assertEqual(sent.table, "SFEX_Orders")
+        self.assertIn("CREATE TABLE [dbo].[SFEX_Orders]", connection.sql())
+
+    def test_a_name_that_already_has_the_prefix_is_left_alone(self):
+        connection = FakeConnection()
+
+        sent = sqlserver.send(
+            connection, "dbo", "SFEX_Orders", self.COLUMNS, self.ROWS,
+            create=True, truncate=False, prefix="SFEX_",
+        )
+
+        self.assertEqual(sent.table, "SFEX_Orders")
+
+    def test_a_table_without_the_prefix_cannot_be_truncated(self):
+        connection = FakeConnection(columns=[("Id", "nvarchar"), ("Active", "bit")])
+
+        with self.assertRaises(SqlServerError) as caught:
+            sqlserver.send(
+                connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
+                create=False, truncate=True, prefix="SFEX_",
+            )
+
+        self.assertEqual(
+            str(caught.exception),
+            "only tables starting with SFEX_ can be truncated",
+        )
+        self.assertEqual(connection.batches, [])
+        self.assertTrue(connection.rolled_back)
+
+    def test_a_table_with_the_prefix_can_be_truncated(self):
+        connection = FakeConnection(columns=[("Id", "nvarchar"), ("Active", "bit")])
+
+        sqlserver.send(
+            connection, "dbo", "SFEX_Orders", self.COLUMNS, self.ROWS,
+            create=False, truncate=True, prefix="SFEX_",
+        )
+
+        self.assertIn("TRUNCATE TABLE [dbo].[SFEX_Orders]", connection.sql())
+
+    def test_no_rows_still_creates_the_table(self):
+        connection = FakeConnection()
+
+        sent = sqlserver.send(
+            connection, "dbo", "Orders", self.COLUMNS, [],
+            create=True, truncate=False,
+        )
+
+        self.assertEqual(sent.rows, 0)
+        self.assertIn("CREATE TABLE", connection.sql())
+        self.assertEqual(connection.batches, [])
