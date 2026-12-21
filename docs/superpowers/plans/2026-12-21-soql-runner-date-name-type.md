@@ -202,7 +202,7 @@ Leave the rest of the function as it is.
 
 Run: `python -m unittest tests.test_sqltypes -v`
 
-Expected: the 9 new tests pass and every test that was there still passes.
+Expected: the 10 new tests pass and every test that was there still passes.
 
 - [ ] **Step 5: Commit**
 
