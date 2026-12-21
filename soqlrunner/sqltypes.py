@@ -40,6 +40,11 @@ _DATETIME = re.compile(
     r"^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?$"
 )
 
+# A word in a field name: a run of capitals that is not followed by a small
+# letter (SQL, DATE), a capital with the small letters and digits that follow
+# it (Close, Date, c), or a run of small letters and digits (date, of, col2).
+_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z][a-z0-9]*|[a-z0-9]+")
+
 _INT64 = 2**63
 
 
@@ -78,16 +83,47 @@ def _text_type(values: Iterable[str], step: int) -> str:
     return f"nvarchar({size})" if size <= MAX_NVARCHAR else NVARCHAR
 
 
-def column_type(values: Iterable[str], step: int = TEXT_STEP) -> str:
+def name_is_date(name: str) -> bool:
+    """Whether a field name says it holds a date.
+
+    A name says so when one of its words is 'date' (CloseDate, Date__c,
+    Order_Date, dateOfBirth, DATE), or when its last word ends in 'date' with
+    four or more letters and no digit before it (Birthdate, closedate), which
+    leaves Mandate, Outdated and Predate alone.
+    """
+    words = _WORD.findall(name.strip())
+    if not words:
+        return False
+    if any(word.casefold() == "date" for word in words):
+        return True
+    last = words[-1].casefold()
+    return last.endswith("date") and len(last) >= 8 and last[:-4].isalpha()
+
+
+def column_type(
+    values: Iterable[str], step: int = TEXT_STEP, *, name: str = ""
+) -> str:
     """The type a new column of these cells is created with.
 
-    The first rule that fits every cell that is not empty wins, and a column
-    with no cell at all is nvarchar(max). A date and a date and time are
-    both datetime2. A value with a leading zero is an Id, not a number, so
-    it keeps the column text, and text is sized to its longest value.
+    A column whose name says it holds a date is tried as one first: when every
+    cell that is not empty parses as an ISO date or date and time, or when
+    there is no such cell at all, it is datetime2 whatever the cells look like.
+
+    Otherwise the first rule that fits every cell that is not empty wins, and a
+    column with no cell at all is nvarchar(max). A date and a date and time are
+    both datetime2. A value with a leading zero is an Id, not a number, so it
+    keeps the column text, and text is sized to its longest value.
     """
     values = list(values)
     cells = [value.strip() for value in values if value.strip()]
+    if name_is_date(name):
+        try:
+            for cell in cells:
+                datetime.fromisoformat(cell)
+        except ValueError:
+            pass
+        else:
+            return DATETIME2
     if not cells:
         return NVARCHAR
     if all(cell_value(cell) is not None for cell in cells):

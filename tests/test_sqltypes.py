@@ -12,6 +12,7 @@ from soqlrunner.sqltypes import (
     NVARCHAR,
     column_type,
     has_prefix,
+    name_is_date,
     prefixed_name,
     quote_identifier,
     split_table_name,
@@ -184,6 +185,78 @@ class NameTest(unittest.TestCase):
 
     def test_a_dotted_name_names_its_schema(self):
         self.assertEqual(split_table_name("sales.Orders"), ("sales", "Orders"))
+
+
+class DateNameTest(unittest.TestCase):
+    def test_a_name_with_date_as_a_word_is_a_date_name(self):
+        for name in (
+            "CloseDate",
+            "LastModifiedDate",
+            "Date__c",
+            "Order_Date",
+            "dateOfBirth",
+            "DATE",
+            "SQLDate",
+            "  CloseDate  ",
+        ):
+            with self.subTest(name=name):
+                self.assertTrue(name_is_date(name))
+
+    def test_a_name_ending_in_date_after_four_letters_is_a_date_name(self):
+        for name in ("Birthdate", "closedate", "myBirthdate"):
+            with self.subTest(name=name):
+                self.assertTrue(name_is_date(name))
+
+    def test_a_name_that_only_holds_date_inside_a_word_is_not_one(self):
+        for name in (
+            "Mandate",
+            "Outdated",
+            "Predate",
+            "Dated",
+            "Dates",
+            "col2date",
+            "Name",
+            "Id",
+            "",
+        ):
+            with self.subTest(name=name):
+                self.assertFalse(name_is_date(name))
+
+    def test_a_date_named_column_of_salesforce_datetimes_is_a_date(self):
+        self.assertEqual(
+            column_type(
+                ["2024-01-31T10:00:00.000+0000", "2024-01-31T11:30:00Z"],
+                name="CreatedDate",
+            ),
+            DATETIME2,
+        )
+
+    def test_a_date_named_column_may_mix_dates_and_datetimes(self):
+        self.assertEqual(
+            column_type(["2024-01-31", "2024-01-31 11:30:00", ""], name="ActivityDate"),
+            DATETIME2,
+        )
+
+    def test_a_date_named_column_with_nothing_filled_in_is_a_date(self):
+        self.assertEqual(column_type(["", "  "], name="CloseDate"), DATETIME2)
+        self.assertEqual(column_type([], name="CloseDate"), DATETIME2)
+
+    def test_the_name_rule_comes_before_the_other_rules(self):
+        self.assertEqual(column_type(["20240131"], name="OrderDate"), DATETIME2)
+
+    def test_a_date_named_column_of_numbers_stays_a_number(self):
+        self.assertEqual(column_type(["1", "2"], name="DateCount"), BIGINT)
+
+    def test_one_cell_that_does_not_parse_makes_the_column_text(self):
+        self.assertEqual(
+            column_type(["2024-01-31", "n/a"], name="CloseDate"), "nvarchar(50)"
+        )
+
+    def test_a_name_that_is_not_a_date_name_keeps_its_offsets_as_text(self):
+        self.assertEqual(
+            column_type(["2024-01-31T10:00:00.000+0000"], name="Created"),
+            "nvarchar(50)",
+        )
 
     def test_an_empty_name_is_refused(self):
         with self.assertRaises(ValueError):
