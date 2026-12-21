@@ -12,12 +12,15 @@ from soqlrunner.sqlserver import SqlServerError
 class FakeConnection:
     """Records what would be sent and answers the two catalogue queries."""
 
-    def __init__(self, tables=(), columns=(), error=None):
+    def __init__(self, tables=(), columns=(), error=None, fail_when_fast=False):
         self.tables = list(tables)
         self.columns = list(columns)
         self.error = error
+        self.fail_when_fast = fail_when_fast
         self.statements = []
         self.batches = []
+        self.fast_flags = []
+        self.rollbacks = 0
         self.committed = False
         self.rolled_back = False
         self.closed = False
@@ -34,6 +37,10 @@ class FakeConnection:
         return self
 
     def executemany(self, sql, rows):
+        fast = getattr(self, "fast_executemany", False)
+        self.fast_flags.append(fast)
+        if self.fail_when_fast and fast:
+            raise RuntimeError("this driver cannot bind these rows in bulk")
         if self.error is not None:
             raise RuntimeError(self.error)
         self.statements.append((sql, ()))
@@ -49,6 +56,7 @@ class FakeConnection:
 
     def rollback(self):
         self.rolled_back = True
+        self.rollbacks += 1
 
     def close(self):
         self.closed = True
@@ -379,3 +387,55 @@ class ConnectDriverTest(unittest.TestCase):
             text = sqlserver.connect(entry(driver_configured=False))
 
         self.assertIn("DRIVER={ODBC Driver 18 for SQL Server}", text)
+
+
+class BulkSendTest(unittest.TestCase):
+    COLUMNS = ["Id", "Note"]
+    ROWS = [["1", "a"], ["2", "b"]]
+
+    def test_the_rows_are_sent_in_bulk(self):
+        connection = FakeConnection()
+
+        sqlserver.send(
+            connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
+            create=True, truncate=False,
+        )
+
+        self.assertEqual(connection.fast_flags, [True])
+        self.assertTrue(connection.committed)
+        self.assertEqual(connection.rollbacks, 0)
+
+    def test_a_batch_can_be_sent_one_row_at_a_time_on_request(self):
+        connection = FakeConnection()
+
+        sqlserver.insert_rows(
+            connection, "dbo", "Orders", ["Id"], [[1], [2]], fast=False
+        )
+
+        self.assertEqual(connection.fast_flags, [False])
+
+    def test_a_send_that_cannot_go_in_bulk_is_rolled_back_and_sent_again(self):
+        connection = FakeConnection(fail_when_fast=True)
+
+        sent = sqlserver.send(
+            connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
+            create=True, truncate=False,
+        )
+
+        self.assertEqual(sent.rows, 2)
+        self.assertEqual(connection.fast_flags, [True, False])
+        self.assertEqual(connection.rollbacks, 1)
+        self.assertTrue(connection.committed)
+        self.assertEqual(connection.batches, [[[1, "a"], [2, "b"]]])
+
+    def test_a_send_that_fails_both_ways_rolls_back_and_raises(self):
+        connection = FakeConnection(error="the server said no")
+
+        with self.assertRaises(RuntimeError):
+            sqlserver.send(
+                connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
+                create=True, truncate=False,
+            )
+
+        self.assertFalse(connection.committed)
+        self.assertEqual(connection.rollbacks, 2)

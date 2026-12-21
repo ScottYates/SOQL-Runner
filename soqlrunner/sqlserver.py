@@ -153,8 +153,15 @@ def insert_rows(
     table: str,
     columns: list[str],
     rows: list[list[Any]],
+    *,
+    fast: bool = True,
 ) -> None:
-    """Insert the rows, a batch at a time."""
+    """Insert the rows, a batch at a time.
+
+    Bulk mode packs a whole batch into one round trip instead of one per row,
+    which is what makes a large send quick. A cursor that cannot be told to
+    use it is left alone.
+    """
     if not rows:
         return
     names = ", ".join(quote_identifier(name) for name in columns)
@@ -164,8 +171,33 @@ def insert_rows(
         f"({names}) VALUES ({marks})"
     )
     cursor = connection.cursor()
+    try:
+        cursor.fast_executemany = fast
+    except AttributeError:
+        pass
     for start in range(0, len(rows), BATCH):
         cursor.executemany(statement, rows[start : start + BATCH])
+
+
+def _write(
+    connection: Any,
+    schema: str,
+    table: str,
+    targets: list[str],
+    kinds: list[str],
+    values: list[list[Any]],
+    *,
+    create: bool,
+    truncate: bool,
+    fast: bool,
+) -> None:
+    """Create or clear the table, fill it and commit, as one piece of work."""
+    if create:
+        create_table(connection, schema, table, list(zip(targets, kinds)))
+    if truncate:
+        truncate_table(connection, schema, table)
+    insert_rows(connection, schema, table, targets, values, fast=fast)
+    connection.commit()
 
 
 def send(
@@ -184,6 +216,11 @@ def send(
     Returns what was done. A table the tool creates is given the prefix,
     and a table it clears has to have it already. Any failure rolls the
     whole thing back and is raised, so nothing half-written is left behind.
+
+    The rows go in bulk. Bulk mode binds every value exactly, so a column or
+    a type the driver cannot take that way fails; nothing was committed, so
+    the whole write is rolled back and done again one row at a time, which
+    lets the server convert the values as it always did.
     """
     renamed: tuple[tuple[str, str], ...] = ()
     try:
@@ -196,13 +233,11 @@ def send(
         if create:
             names, changed = sqltypes.unique_names(columns)
             renamed = tuple(changed)
-            types = [
+            kinds = [
                 sqltypes.column_type(row[index] for row in rows)
                 for index in range(len(columns))
             ]
-            create_table(connection, schema, table, list(zip(names, types)))
             targets = names
-            kinds = types
         else:
             existing = table_columns(connection, schema, table)
             by_fold = {name.casefold(): (name, kind) for name, kind in existing}
@@ -224,10 +259,17 @@ def send(
                         f"column {targets[index]} cannot take {cell!r}"
                     ) from exc
             values.append(converted)
-        if truncate:
-            truncate_table(connection, schema, table)
-        insert_rows(connection, schema, table, targets, values)
-        connection.commit()
+        try:
+            _write(
+                connection, schema, table, targets, kinds, values,
+                create=create, truncate=truncate, fast=True,
+            )
+        except Exception:
+            connection.rollback()
+            _write(
+                connection, schema, table, targets, kinds, values,
+                create=create, truncate=truncate, fast=False,
+            )
     except Exception:
         connection.rollback()
         raise

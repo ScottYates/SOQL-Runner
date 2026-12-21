@@ -265,6 +265,11 @@ and one odd value makes the whole column text rather than failing the insert.
 An empty cell is sent as NULL, and a column the data holds that the chosen
 table does not have stops the send and is named.
 
+The rows go in bulk, a thousand at a time, so a large table is a few round
+trips rather than one per row. Bulk mode binds every value exactly, so when
+the driver cannot take a batch that way the send is rolled back and done
+again one row at a time, and nothing is left half written.
+
 Every table the tool creates starts with a prefix, `SFEX_` unless
 `sql_table_prefix` in `[settings]` says otherwise, and only a table that
 already has the prefix can be truncated. A prefix written with nothing after
