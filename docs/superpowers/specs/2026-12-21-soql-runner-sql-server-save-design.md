@@ -64,6 +64,14 @@ Three rules keep the insert from failing:
 
 A date and time carrying an offset (`Z` or `+0000`) keeps the column as text rather than being shifted silently. An empty cell is sent as NULL. Every value is converted in Python before it is bound, so nothing is left for the driver to guess.
 
+## The table name prefix
+
+Every table the tool creates starts with a prefix, and only a table that already has it can be truncated. The prefix is `sql_table_prefix` in `[settings]` and defaults to `SFEX_`; a key written with nothing after it turns the rule off.
+
+- A name typed for a new table gets the prefix when it does not already have it, compared without case: `Orders` becomes `SFEX_Orders`, and `SFEX_Orders` is left as it is. The schema is not touched, so `sales.Orders` becomes `sales.SFEX_Orders`.
+- A table that is already in the database can only be cleared when its name has the prefix. Choosing truncate on any other table does nothing, and the view says `only tables starting with SFEX_ can be truncated`. Inserting as is is always allowed, because nothing is overwritten.
+- A name typed for a new table that turns out to be an existing table is treated like a table picked from the list: it is verified first and never created over.
+
 ## A table that already exists
 
 The tool asks the database for the columns of the chosen table and matches them to the data's columns, ignoring case. Every column of the data has to be there: if any is missing, nothing is sent and the flags line lists the missing ones. Columns the table has and the data does not are left alone. The insert names the table's own columns.
