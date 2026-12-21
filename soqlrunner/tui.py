@@ -719,6 +719,9 @@ class Tui:
         parts = "   ".join(flags) + f"   {view.match_count()} matches"
         if view.table:
             parts += "   arrows move the bar"
+            summary = view.filter_summary()
+            if summary:
+                parts += f"   filter {summary}"
         note = view.error or view.message
         if note:
             parts += f"   {note}"
@@ -739,7 +742,7 @@ class Tui:
                     " Enter cell   F3 next   Shift+F3 previous   F2 case   "
                     "Ctrl+R regex   F4 hide   F6 table   Ctrl+S save   "
                     "Ctrl+X stop   Ctrl+Left/Right width   Ctrl+0/F9 auto   "
-                    "Esc back",
+                    "F10 true/false   F12 clear filters   Esc back",
                 )
             ]
         return [
@@ -1953,6 +1956,14 @@ class Tui:
         @bindings.add("f9", filter=output & table)
         def _reset_column(event):
             self._output_view.reset_column()
+
+        @bindings.add("f10", filter=output & table)
+        def _cycle_filter(event):
+            self._output_view.cycle_filter()
+
+        @bindings.add("f12", filter=output & table)
+        def _clear_filters(event):
+            self._output_view.clear_filters()
 
         @bindings.add("pageup", filter=output & table)
         def _bar_page_up(event):

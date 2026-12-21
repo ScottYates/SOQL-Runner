@@ -43,6 +43,8 @@ F6 = "\x1b[17~"
 F7 = "\x1b[18~"
 F8 = "\x1b[19~"
 F9 = "\x1b[20~"
+F10 = "\x1b[21~"
+F12 = "\x1b[24~"
 F3 = "\x1bOR"
 # Shift+F3 arrives as Escape then F3; see soqlrunner/console_input.py.
 SHIFT_F3 = "\x1b" + F3
@@ -2511,3 +2513,65 @@ class ColumnWidthKeysTest(TuiTestCase):
         tui = await self.table([])
 
         self.assertIn("Ctrl+0", row_text(tui._output_hint_text()))
+
+class BooleanFilterKeysTest(TuiTestCase):
+    RECORDS = (
+        '[{"Id": "1", "Name": "a", "Active": true, "Deleted": false},'
+        ' {"Id": "2", "Name": "b", "Active": false, "Deleted": false},'
+        ' {"Id": "3", "Name": "c", "Active": true, "Deleted": true}]'
+    )
+
+    async def table(self, chunks):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        return await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F6, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+        )
+
+    async def test_f10_filters_the_column_under_the_bar(self):
+        tui = await self.table([RIGHT, RIGHT, F10])
+
+        self.assertEqual(tui.output_view.filters, {"Active": "true"})
+        self.assertEqual(tui.output_view.grid.shown_rows(), [0, 2])
+
+    async def test_f10_cycles_through_false_and_back_to_both(self):
+        tui = await self.table([RIGHT, RIGHT, F10, F10])
+
+        self.assertEqual(tui.output_view.filters, {"Active": "false"})
+        self.assertEqual(tui.output_view.grid.shown_rows(), [1])
+
+    async def test_f10_on_a_column_that_is_not_true_false_says_so(self):
+        tui = await self.table([F10])
+
+        self.assertEqual(tui.output_view.filters, {})
+        self.assertIn(
+            "not a true/false column", row_text(tui._search_line_text())
+        )
+
+    async def test_two_columns_can_be_filtered_together(self):
+        tui = await self.table([RIGHT, RIGHT, F10, RIGHT, F10])
+
+        self.assertEqual(
+            tui.output_view.filters, {"Active": "true", "Deleted": "true"}
+        )
+        self.assertEqual(tui.output_view.grid.shown_rows(), [2])
+
+    async def test_f12_clears_every_filter(self):
+        tui = await self.table([RIGHT, RIGHT, F10, F12])
+
+        self.assertEqual(tui.output_view.filters, {})
+        self.assertEqual(len(tui.output_view.grid.shown_rows()), 3)
+        self.assertIn("filters cleared", row_text(tui._search_line_text()))
+
+    async def test_the_search_line_names_the_filters(self):
+        tui = await self.table([RIGHT, RIGHT, F10])
+
+        self.assertIn("filter Active=true", row_text(tui._search_line_text()))
+
+    async def test_the_hint_line_names_the_filter_keys(self):
+        tui = await self.table([])
+
+        self.assertIn("F10", row_text(tui._output_hint_text()))
