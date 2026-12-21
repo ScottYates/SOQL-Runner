@@ -20,6 +20,7 @@ from prompt_toolkit.input.defaults import create_pipe_input
 from prompt_toolkit.output.base import DummyOutput
 from prompt_toolkit.output.plain_text import PlainTextOutput
 
+from soqlrunner import celltext
 from soqlrunner.history import History
 from soqlrunner.runner import RunResult, ScriptRunner
 from soqlrunner.settings import ObjectsEntry, SchemaEntry, ScriptEntry, Settings
@@ -2429,6 +2430,37 @@ class CellDialogTest(TuiTestCase):
         tui = await self.table_tui([RIGHT, ENTER], records=records)
 
         self.assertEqual(tui._cell_value, "(empty)")
+
+    async def test_a_space_in_the_value_is_marked(self):
+        records = '[{"Name": "First Second"}]'
+
+        tui = await self.table_tui([ENTER], records=records)
+
+        rows = tui._cell_rows(5, 80)
+
+        self.assertEqual(
+            rows[0], [("", "First"), (celltext.SPACE, " "), ("", "Second")]
+        )
+
+    async def test_a_non_ascii_character_in_the_value_is_marked(self):
+        records = '[{"Name": "café"}]'
+
+        tui = await self.table_tui([ENTER], records=records)
+
+        rows = tui._cell_rows(5, 80)
+
+        self.assertEqual(rows[0], [("", "caf"), (celltext.NON_ASCII, "é")])
+
+    async def test_the_legend_says_what_the_marks_mean(self):
+        tui = await self.table_tui([ENTER])
+
+        legend = tui._cell_legend_text()
+        styles = [style for style, _text in legend]
+
+        self.assertIn("space or tab", row_text(legend))
+        self.assertIn("non-ASCII", row_text(legend))
+        self.assertIn(celltext.SPACE, styles)
+        self.assertIn(celltext.NON_ASCII, styles)
 
     async def test_enter_without_a_table_does_nothing(self):
         settings = make_settings(self.tmp)

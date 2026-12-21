@@ -29,7 +29,8 @@ from .fuzzy import FuzzyMatch, fuzzy_filter
 from .history import History
 from .objects import Object, object_table, parse_objects
 from .outputview import OutputView
-from .tablegrid import TableGrid, wrap_text
+from .tablegrid import TableGrid
+from .celltext import NON_ASCII, SPACE, marked_line, wrap_value
 from .runner import ScriptRunner
 from .schema import Field, parse_schema
 from .scriptdef import build_argv, build_objects_argv, build_schema_argv, describe_command
@@ -78,6 +79,8 @@ STYLE = Style.from_dict(
         "match.history": "ansimagenta bold",
         "row.selected": "reverse",
         "cell.selected": "reverse",
+        "cell.space": "bg:#3c3c3c",
+        "cell.nonascii": "bg:#6b4f1d",
         "table.header": "bold",
         "field.required": "bold",
         "field.present": "dim",
@@ -454,6 +457,7 @@ class Tui:
         cell_view = HSplit(
             [
                 self.cell_box,
+                Window(FormattedTextControl(self._cell_legend_text), height=1),
                 Window(FormattedTextControl(self._cell_hint_text), height=1),
             ]
         )
@@ -765,15 +769,24 @@ class Tui:
             )
         ]
 
+    def _cell_legend_text(self) -> StyleAndTextTuples:
+        """What the marks in the value mean."""
+        return [
+            (SPACE, "   "),
+            ("class:hint", " space or tab   "),
+            (NON_ASCII, " é "),
+            ("class:hint", " non-ASCII"),
+        ]
+
     def _cell_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
         # The pane's own size is only known here, so it is kept for the page
         # keys, and the top is clamped to what the wrapped value holds.
         self._cell_height = max(1, height)
-        lines = wrap_text(self._cell_value, max(1, width))
+        lines = wrap_value(self._cell_value, max(1, width))
         most = max(len(lines) - self._cell_height, 0)
         self._cell_top = min(max(self._cell_top, 0), most)
         return [
-            [("", line)]
+            marked_line(line)
             for line in lines[self._cell_top : self._cell_top + self._cell_height]
         ]
 
