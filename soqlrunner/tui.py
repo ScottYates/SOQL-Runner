@@ -29,12 +29,14 @@ from .fuzzy import FuzzyMatch, fuzzy_filter
 from .history import History
 from .objects import Object, object_table, parse_objects
 from .outputview import OutputView
+from . import sqlserver
+from .sqltypes import has_prefix, prefixed_name, quote_identifier, split_table_name
 from .tablegrid import TableGrid
 from .celltext import NON_ASCII, SPACE, marked_line, wrap_value
 from .runner import ScriptRunner
 from .schema import Field, parse_schema
 from .scriptdef import build_argv, build_objects_argv, build_schema_argv, describe_command
-from .settings import ObjectsEntry, SchemaEntry, ScriptEntry, Settings
+from .settings import ObjectsEntry, SchemaEntry, ScriptEntry, Settings, SqlServerEntry
 from .soql import add_fields, field_names, remove_fields, set_table, table_name
 
 # Rows the main view always spends outside the two lists: the title line, the
@@ -55,6 +57,9 @@ ROW_BOX_ROWS = 4
 KEY_TIMEOUT = 0.05
 POLL_SECONDS = 0.05
 STOP_WAIT_SECONDS = 5
+# The first entry of the table list: it starts a new table instead of
+# choosing one that is already there.
+NEW_TABLE = "+ create a new table"
 
 STYLE = Style.from_dict(
     {
@@ -76,6 +81,7 @@ STYLE = Style.from_dict(
         "border.objects.focus": "ansiwhite bold",
         "border.error": "ansiyellow",
         "match.login": "ansicyan bold",
+        "match.sql": "ansicyan bold",
         "match.history": "ansimagenta bold",
         "row.selected": "reverse",
         "cell.selected": "reverse",
@@ -256,6 +262,7 @@ class Tui:
         startup_message: str = "",
         input=None,
         output=None,
+        sql_factory: Callable[[SqlServerEntry], object] | None = None,
     ) -> None:
         self.settings = settings
         self.history = history
@@ -296,6 +303,25 @@ class Tui:
         self._cell_value = ""
         self._cell_top = 0
         self._cell_height = 1
+
+        # Sending the table to SQL Server. The state is one of idle, server,
+        # loading, tables, name, verify, mode, sending or failed.
+        self._sql_state = "idle"
+        self._sql_factory = (
+            sql_factory if sql_factory is not None else sqlserver.connect
+        )
+        self._sql_entry: SqlServerEntry | None = None
+        self._sql_table: tuple[str, str] | None = None
+        self._sql_create = False
+        self._sql_truncate = False
+        self._sql_items: list[str] = []
+        self._sql_by_text: dict[str, tuple] = {}
+        self._sql_matches: list[FuzzyMatch] = []
+        self._sql_index = 0
+        self._sql_top = 0
+        self._sql_height = 1
+        self._sql_note = ""
+        self._sql_message = ""
 
         # The schema tool and the field picker. The state is one of idle,
         # loading, ready or failed; a failed request is never cached, so F7
@@ -360,6 +386,12 @@ class Tui:
         self.objects_filter = TextArea(
             multiline=False, prompt=[("class:label", " filter ")]
         )
+        self.sql_filter = TextArea(
+            multiline=False, prompt=[("class:label", " filter ")]
+        )
+        self.sql_name = TextArea(
+            multiline=False, prompt=[("class:label", " table ")]
+        )
 
         self.login_filter.buffer.on_text_changed += self._on_login_filter_changed
         self.history_filter.buffer.on_text_changed += self._on_history_filter_changed
@@ -367,6 +399,7 @@ class Tui:
         self.search_field.buffer.on_text_changed += self._on_search_changed
         self.fields_filter.buffer.on_text_changed += self._on_fields_filter_changed
         self.objects_filter.buffer.on_text_changed += self._on_objects_filter_changed
+        self.sql_filter.buffer.on_text_changed += self._on_sql_filter_changed
 
         self.login_box = BoxedArea(
             HSplit(
@@ -428,6 +461,12 @@ class Tui:
             "objects",
             lambda: self._has_focus(self.objects_filter),
         )
+        self.sql_box = BoxedArea(
+            Window(SlicedLines(self._sql_rows)),
+            self._sql_title,
+            "sql",
+            lambda: self._has_focus(self.sql_filter) or self._has_focus(self.sql_name),
+        )
 
         main = HSplit(
             [
@@ -469,6 +508,17 @@ class Tui:
                 Window(FormattedTextControl(self._objects_hint_text), height=1),
             ]
         )
+        sql_view = HSplit(
+            [
+                self.sql_box,
+                self.sql_filter,
+                ConditionalContainer(
+                    self.sql_name, filter=Condition(lambda: self._sql_state == "name")
+                ),
+                Window(FormattedTextControl(self._sql_status_text), height=1),
+                Window(FormattedTextControl(self._sql_hint_text), height=1),
+            ]
+        )
         root = HSplit(
             [
                 ConditionalContainer(main, filter=Condition(lambda: self._view == "main")),
@@ -483,6 +533,9 @@ class Tui:
                 ),
                 ConditionalContainer(
                     objects_view, filter=Condition(lambda: self._view == "objects")
+                ),
+                ConditionalContainer(
+                    sql_view, filter=Condition(lambda: self._view == "sql")
                 ),
             ]
         )
@@ -736,7 +789,8 @@ class Tui:
             return [
                 (
                     "class:hint",
-                    " Save: R raw output (.txt)   T table (.csv)   Esc cancel",
+                    " Save: R raw output (.txt)   T table (.csv)   "
+                    "S SQL Server   Esc cancel",
                 )
             ]
         if self._output_view.table:
@@ -1823,6 +1877,302 @@ class Tui:
             parts.append(self._last_result)
         self._status = "   |   ".join(parts)
 
+    # -- sending the table to SQL Server ----------------------------------
+
+    @staticmethod
+    def _sql_server_text(entry: SqlServerEntry) -> str:
+        return f"{entry.name}   {entry.server} / {entry.database}"
+
+    def open_sql(self) -> None:
+        """S in the save offer: choose a server and send the table to it."""
+        servers = list(self.settings.servers)
+        if not servers:
+            self._output_view.message = "no SQL Server is configured"
+            return
+        self._sql_items = [self._sql_server_text(entry) for entry in servers]
+        self._sql_by_text = {
+            self._sql_server_text(entry): ("server", entry, None) for entry in servers
+        }
+        self._sql_entry = None
+        self._sql_table = None
+        self._sql_note = ""
+        self._sql_message = ""
+        self._sql_state = "server"
+        self.sql_filter.text = ""
+        self._refresh_sql_matches()
+        self._view = "sql"
+        self.app.layout.focus(self.sql_filter)
+
+    def _refresh_sql_matches(self) -> None:
+        self._sql_matches = fuzzy_filter(self.sql_filter.text, self._sql_items)
+        self._sql_index = 0
+        self._sql_top = 0
+
+    def _on_sql_filter_changed(self, _buffer) -> None:
+        self._refresh_sql_matches()
+
+    def _move_sql(self, step: int) -> None:
+        count = len(self._sql_matches)
+        self._sql_index = min(max(self._sql_index + step, 0), max(count - 1, 0))
+        self._sql_top = _reveal(
+            count, self._sql_index, self._sql_top, self._sql_height
+        )
+
+    def _page_sql(self, direction: int) -> None:
+        self._move_sql(direction * self._sql_height)
+
+    def _sql_choose(self) -> None:
+        """Enter on a row of the server list or of the table list."""
+        if not self._sql_matches:
+            return
+        choice = self._sql_by_text.get(self._sql_matches[self._sql_index].text)
+        if choice is None:
+            return
+        kind, first, second = choice
+        if kind == "server":
+            self._sql_entry = first
+            self._sql_start_tables()
+            return
+        if kind == "new":
+            self._sql_create = True
+            self._sql_state = "name"
+            self._sql_message = ""
+            self.sql_name.text = ""
+            self.app.layout.focus(self.sql_name)
+            return
+        self._sql_table = (first, second)
+        self._sql_create = False
+        self._sql_state = "verify"
+        self._sql_message = ""
+        self.app.layout.focus(self.sql_filter)
+
+    def _sql_start_tables(self) -> None:
+        self._sql_state = "loading"
+        self._sql_note = ""
+        self._sql_message = ""
+        self._sql_items = []
+        self._sql_by_text = {}
+        self._refresh_sql_matches()
+        self.app.create_background_task(self._drain_sql_tables())
+
+    def _sql_list_tables(self, entry: SqlServerEntry) -> list[tuple[str, str]]:
+        connection = self._sql_factory(entry)
+        try:
+            return sqlserver.list_tables(connection)
+        finally:
+            connection.close()
+
+    async def _drain_sql_tables(self) -> None:
+        entry = self._sql_entry
+        if entry is None:
+            return
+        try:
+            tables = await asyncio.to_thread(self._sql_list_tables, entry)
+        except Exception as exc:
+            self._sql_state = "failed"
+            self._sql_note = str(exc) or exc.__class__.__name__
+            self.app.invalidate()
+            return
+        if self._sql_entry is not entry:
+            return
+        self._sql_items = [NEW_TABLE]
+        self._sql_by_text = {NEW_TABLE: ("new", None, None)}
+        for schema, table in tables:
+            text = f"{schema}.{table}"
+            self._sql_items.append(text)
+            self._sql_by_text[text] = ("table", schema, table)
+        self._sql_state = "tables"
+        self.sql_filter.text = ""
+        self._refresh_sql_matches()
+        self.app.invalidate()
+
+    def _sql_name_entered(self) -> None:
+        """Enter on the name of a new table."""
+        try:
+            schema, name = split_table_name(self.sql_name.text)
+            quote_identifier(schema)
+            quote_identifier(name)
+        except ValueError as exc:
+            self._sql_message = str(exc)
+            return
+        table = prefixed_name(name, self.settings.sql_table_prefix)
+        self._sql_message = ""
+        self.app.layout.focus(self.sql_filter)
+        # A name that is already in the database is treated like a table
+        # picked from the list, so it is verified and never created over.
+        wanted = f"{schema}.{table}".casefold()
+        for item in self._sql_items:
+            if item.casefold() == wanted:
+                schema, _, table = item.partition(".")
+                self._sql_table = (schema, table)
+                self._sql_create = False
+                self._sql_state = "verify"
+                return
+        self._sql_table = (schema, table)
+        self._sql_create = True
+        self._sql_start_send(truncate=False)
+
+    def _sql_verify(self, yes: bool) -> None:
+        """Y or N on the prompt that names a table that already exists."""
+        if not yes:
+            self._sql_state = "tables"
+            self.sql_filter.text = ""
+            self._refresh_sql_matches()
+            return
+        self._sql_state = "mode"
+        self._sql_message = ""
+
+    def _sql_choose_truncate(self) -> None:
+        """T on the insert choice; only a table with the prefix may be cleared."""
+        table = self._sql_table
+        prefix = self.settings.sql_table_prefix
+        if table is not None and not has_prefix(table[1], prefix):
+            self._sql_message = f"only tables starting with {prefix} can be truncated"
+            return
+        self._sql_start_send(truncate=True)
+
+    def _sql_start_send(self, truncate: bool) -> None:
+        self._sql_truncate = truncate
+        self._sql_state = "sending"
+        self._sql_message = ""
+        self.app.create_background_task(self._drain_sql_send())
+
+    def _sql_send(self, entry, schema, table, columns, rows) -> sqlserver.Sent:
+        connection = self._sql_factory(entry)
+        try:
+            return sqlserver.send(
+                connection,
+                schema,
+                table,
+                columns,
+                rows,
+                create=self._sql_create,
+                truncate=self._sql_truncate,
+                prefix=self.settings.sql_table_prefix,
+            )
+        finally:
+            connection.close()
+
+    async def _drain_sql_send(self) -> None:
+        entry = self._sql_entry
+        table = self._sql_table
+        if entry is None or table is None:
+            return
+        data = self._output_view.export_table()
+        if data is None:
+            self._sql_state = "failed"
+            self._sql_note = "not a JSON list of records"
+            self.app.invalidate()
+            return
+        columns, rows = data
+        try:
+            sent = await asyncio.to_thread(
+                self._sql_send, entry, table[0], table[1], columns, rows
+            )
+        except Exception as exc:
+            self._sql_state = "failed"
+            self._sql_note = str(exc) or exc.__class__.__name__
+            self.app.invalidate()
+            return
+        note = f"sent {sent.rows} rows to {table[0]}.{sent.table}"
+        if sent.renamed:
+            renamed = ", ".join(f"{old} is {new}" for old, new in sent.renamed)
+            note += f" ({renamed})"
+        self._output_view.message = note
+        self._leave_sql()
+        self.app.invalidate()
+
+    def _leave_sql(self) -> None:
+        self._view = "output"
+        self._sql_state = "idle"
+        self._sql_message = ""
+        self.app.layout.focus(self.search_field)
+
+    def _sql_title(self) -> str:
+        entry = self._sql_entry
+        if entry is None:
+            return "SQL Server"
+        if self._sql_state == "loading":
+            return f"SQL Server - {entry.name} (loading)"
+        if self._sql_state == "tables":
+            return (
+                f"SQL Server - {entry.name} "
+                f"({len(self._sql_matches)} of {len(self._sql_items)})"
+            )
+        return f"SQL Server - {entry.name}"
+
+    def _sql_prompt_lines(self) -> list[str]:
+        entry = self._sql_entry
+        database = entry.database if entry is not None else ""
+        table = self._sql_table
+        prefix = self.settings.sql_table_prefix
+        if self._sql_state == "loading":
+            return [f"loading the tables of {database} ..."]
+        if self._sql_state == "failed":
+            return [self._sql_note or "the server could not be reached"]
+        if self._sql_state == "name":
+            lines = [f"Name the new table in {database}.", ""]
+            if prefix:
+                lines.append(f"It is created as {prefix}<name>.")
+            lines.append("Type a name, or schema.name, then press Enter.")
+            lines.append("Esc cancels.")
+            return lines
+        if self._sql_state == "verify" and table is not None:
+            return [
+                f"{table[0]}.{table[1]} already exists in {database}.",
+                "",
+                "Y use it   N choose another   Esc cancel",
+            ]
+        if self._sql_state == "mode" and table is not None:
+            lines = ["How should the rows go in?", ""]
+            if has_prefix(table[1], prefix):
+                lines.append("I insert as is   T truncate first   Esc cancel")
+            else:
+                lines.append("I insert as is   Esc cancel")
+                lines.append(f"only tables starting with {prefix} can be truncated")
+            return lines
+        if self._sql_state == "sending" and table is not None:
+            return [f"sending the rows to {table[0]}.{table[1]} ..."]
+        return []
+
+    def _sql_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
+        self._sql_height = max(1, height)
+        if self._sql_state in ("server", "tables"):
+            return self._match_rows(
+                self._sql_matches,
+                self._sql_index,
+                self._sql_top,
+                height,
+                width,
+                "sql",
+            )
+        return [
+            [("", _clip("   " + line, max(1, width - 2)))]
+            for line in self._sql_prompt_lines()[:height]
+        ]
+
+    def _sql_status_text(self) -> StyleAndTextTuples:
+        return [("", " " + self._sql_message)]
+
+    def _sql_hint_text(self) -> StyleAndTextTuples:
+        if self._sql_state in ("server", "tables"):
+            return [
+                (
+                    "class:hint",
+                    " Enter choose   Esc cancel   Arrows move   "
+                    "PgUp/PgDn page   Ctrl+Q quit",
+                )
+            ]
+        if self._sql_state == "name":
+            return [("class:hint", " Enter create and send   Esc cancel")]
+        if self._sql_state == "verify":
+            return [("class:hint", " Y use it   N choose another   Esc cancel")]
+        if self._sql_state == "mode":
+            return [
+                ("class:hint", " I insert as is   T truncate first   Esc cancel")
+            ]
+        return [("class:hint", " Esc cancel   Ctrl+Q quit")]
+
     def _build_key_bindings(self) -> KeyBindings:
         bindings = KeyBindings()
         main = Condition(lambda: self._view == "main")
@@ -2180,6 +2530,74 @@ class Tui:
         def _cell_ignore(event):
             pass
 
+        # Sending the table to SQL Server. The prompts take a single key and
+        # every other key is swallowed, so it cannot reach the filter line.
+        sql = Condition(lambda: self._view == "sql")
+        sql_list = Condition(
+            lambda: self._view == "sql" and self._sql_state in ("server", "tables")
+        )
+        sql_naming = Condition(
+            lambda: self._view == "sql" and self._sql_state == "name"
+        )
+        sql_verify = Condition(
+            lambda: self._view == "sql" and self._sql_state == "verify"
+        )
+        sql_mode = Condition(
+            lambda: self._view == "sql" and self._sql_state == "mode"
+        )
+
+        @bindings.add("up", filter=sql_list)
+        def _sql_up(event):
+            self._move_sql(-1)
+
+        @bindings.add("down", filter=sql_list)
+        def _sql_down(event):
+            self._move_sql(1)
+
+        @bindings.add("pageup", filter=sql_list)
+        def _sql_page_up(event):
+            self._page_sql(-1)
+
+        @bindings.add("pagedown", filter=sql_list)
+        def _sql_page_down(event):
+            self._page_sql(1)
+
+        @bindings.add("enter", filter=sql_list)
+        def _sql_enter(event):
+            self._sql_choose()
+
+        @bindings.add("enter", filter=sql_naming)
+        def _sql_name_enter(event):
+            self._sql_name_entered()
+
+        @bindings.add("<any>", filter=sql_verify | sql_mode)
+        def _sql_ignore(event):
+            pass
+
+        @bindings.add("y", filter=sql_verify)
+        @bindings.add("Y", filter=sql_verify)
+        def _sql_yes(event):
+            self._sql_verify(True)
+
+        @bindings.add("n", filter=sql_verify)
+        @bindings.add("N", filter=sql_verify)
+        def _sql_no(event):
+            self._sql_verify(False)
+
+        @bindings.add("i", filter=sql_mode)
+        @bindings.add("I", filter=sql_mode)
+        def _sql_insert(event):
+            self._sql_start_send(truncate=False)
+
+        @bindings.add("t", filter=sql_mode)
+        @bindings.add("T", filter=sql_mode)
+        def _sql_truncate(event):
+            self._sql_choose_truncate()
+
+        @bindings.add("escape", filter=sql)
+        def _sql_cancel(event):
+            self._leave_sql()
+
         # The save offer. These come last on purpose: of two bindings for the
         # same key the later one wins, so while the offer is open Esc cancels
         # it instead of leaving the view, and the catch-all keeps every other
@@ -2197,6 +2615,12 @@ class Tui:
         def _save_table(event):
             self._save_offer = False
             self._output_view.save_table_csv(self.settings.output_folder)
+
+        @bindings.add("s", filter=output & offering)
+        @bindings.add("S", filter=output & offering)
+        def _save_sql(event):
+            self._save_offer = False
+            self.open_sql()
 
         @bindings.add("escape", filter=output & offering)
         @bindings.add("<any>", filter=output & offering)

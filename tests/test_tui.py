@@ -23,7 +23,14 @@ from prompt_toolkit.output.plain_text import PlainTextOutput
 from soqlrunner import celltext
 from soqlrunner.history import History
 from soqlrunner.runner import RunResult, ScriptRunner
-from soqlrunner.settings import ObjectsEntry, SchemaEntry, ScriptEntry, Settings
+from soqlrunner.settings import (
+    ObjectsEntry,
+    SchemaEntry,
+    ScriptEntry,
+    Settings,
+    SqlServerEntry,
+)
+from tests.test_sqlserver import FakeConnection
 from soqlrunner.tui import Tui, ask_config_action
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -214,6 +221,8 @@ class TuiTestCase(unittest.IsolatedAsyncioTestCase):
         runner_factory=None,
         startup_message="",
         output=None,
+        sql_factory=None,
+        settle=None,
     ):
         settings = settings if settings is not None else make_settings(self.tmp)
         history = history if history is not None else History(
@@ -228,13 +237,14 @@ class TuiTestCase(unittest.IsolatedAsyncioTestCase):
                 startup_message=startup_message,
                 input=pipe_input,
                 output=output if output is not None else DummyOutput(),
+                sql_factory=sql_factory,
             )
             task = asyncio.create_task(tui.app.run_async())
             try:
                 for chunk in chunks:
                     pipe_input.send_text(chunk)
                     await asyncio.sleep(PAUSE)
-                await asyncio.sleep(PAUSE)
+                await asyncio.sleep(settle if settle is not None else PAUSE)
             finally:
                 if tui.app.future is not None and not tui.app.future.done():
                     tui.app.exit()
@@ -2607,3 +2617,189 @@ class BooleanFilterKeysTest(TuiTestCase):
         tui = await self.table([])
 
         self.assertIn("F10", row_text(tui._output_hint_text()))
+
+class SqlSaveTest(TuiTestCase):
+    RECORDS = (
+        '[{"Id": "1", "Name": "a", "Active": true},'
+        ' {"Id": "2", "Name": "b", "Active": false}]'
+    )
+
+    def server(self):
+        return SqlServerEntry(
+            name="Reporting",
+            server="SQL01",
+            database="Reporting",
+            user="scott",
+            password="secret",
+            driver="ODBC Driver 18 for SQL Server",
+            encrypt=True,
+            trust_server_certificate=True,
+        )
+
+    def settings_with(self, servers=None):
+        settings = make_settings(self.tmp)
+        if servers is not None:
+            settings = replace(settings, servers=tuple(servers))
+        return settings
+
+    async def table_tui(self, chunks, connection=None, servers=None):
+        settings = self.settings_with(servers)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        return await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F6, CTRL_S, "s", *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+            sql_factory=(lambda entry: connection) if connection is not None else None,
+            settle=1.0,
+        )
+
+    async def test_the_offer_names_the_sql_server_choice(self):
+        settings = self.settings_with()
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        tui = await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F6, CTRL_S],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+        )
+
+        self.assertIn("S SQL Server", row_text(tui._output_hint_text()))
+
+    async def test_s_without_a_server_says_so(self):
+        tui = await self.table_tui([])
+
+        self.assertEqual(tui.view, "output")
+        self.assertIn(
+            "no SQL Server is configured", row_text(tui._search_line_text())
+        )
+
+    async def test_choosing_a_server_loads_its_tables(self):
+        connection = FakeConnection(tables=[("dbo", "Orders")])
+
+        tui = await self.table_tui(
+            [ENTER], connection=connection, servers=[self.server()]
+        )
+
+        self.assertEqual(tui._sql_state, "tables")
+        self.assertIn("+ create a new table", tui._sql_items)
+        self.assertIn("dbo.Orders", tui._sql_items)
+
+    async def test_a_new_table_is_created_with_the_prefix_and_filled(self):
+        connection = FakeConnection(tables=[("dbo", "Orders")])
+
+        tui = await self.table_tui(
+            [ENTER, ENTER, "Orders", ENTER],
+            connection=connection,
+            servers=[self.server()],
+        )
+
+        self.assertEqual(tui.view, "output")
+        self.assertIn("CREATE TABLE [dbo].[SFEX_Orders]", connection.sql())
+        self.assertIn("INSERT INTO [dbo].[SFEX_Orders]", connection.sql())
+        self.assertTrue(connection.committed)
+        self.assertIn(
+            "sent 2 rows to dbo.SFEX_Orders", row_text(tui._search_line_text())
+        )
+
+    async def test_a_table_that_exists_is_verified_first(self):
+        connection = FakeConnection(
+            tables=[("dbo", "SFEX_Orders")],
+            columns=[("Id", "nvarchar"), ("Name", "nvarchar"), ("Active", "bit")],
+        )
+
+        tui = await self.table_tui(
+            [ENTER, DOWN, ENTER, "n"],
+            connection=connection,
+            servers=[self.server()],
+        )
+
+        self.assertEqual(tui._sql_state, "tables")
+        self.assertEqual(connection.batches, [])
+
+    async def test_saying_yes_goes_on_to_the_insert_choice(self):
+        connection = FakeConnection(
+            tables=[("dbo", "SFEX_Orders")],
+            columns=[("Id", "nvarchar"), ("Name", "nvarchar"), ("Active", "bit")],
+        )
+
+        tui = await self.table_tui(
+            [ENTER, DOWN, ENTER, "y"],
+            connection=connection,
+            servers=[self.server()],
+        )
+
+        self.assertEqual(tui._sql_state, "mode")
+
+    async def test_insert_as_is_does_not_truncate(self):
+        connection = FakeConnection(
+            tables=[("dbo", "SFEX_Orders")],
+            columns=[("Id", "nvarchar"), ("Name", "nvarchar"), ("Active", "bit")],
+        )
+
+        await self.table_tui(
+            [ENTER, DOWN, ENTER, "y", "i"],
+            connection=connection,
+            servers=[self.server()],
+        )
+
+        self.assertNotIn("TRUNCATE", connection.sql())
+        self.assertIn("INSERT INTO [dbo].[SFEX_Orders]", connection.sql())
+
+    async def test_truncate_first_clears_the_table(self):
+        connection = FakeConnection(
+            tables=[("dbo", "SFEX_Orders")],
+            columns=[("Id", "nvarchar"), ("Name", "nvarchar"), ("Active", "bit")],
+        )
+
+        await self.table_tui(
+            [ENTER, DOWN, ENTER, "y", "t"],
+            connection=connection,
+            servers=[self.server()],
+        )
+
+        self.assertIn("TRUNCATE TABLE [dbo].[SFEX_Orders]", connection.sql())
+
+    async def test_a_table_without_the_prefix_cannot_be_truncated(self):
+        connection = FakeConnection(
+            tables=[("dbo", "Orders")],
+            columns=[("Id", "nvarchar"), ("Name", "nvarchar"), ("Active", "bit")],
+        )
+
+        tui = await self.table_tui(
+            [ENTER, DOWN, ENTER, "y", "t"],
+            connection=connection,
+            servers=[self.server()],
+        )
+
+        self.assertEqual(tui._sql_state, "mode")
+        self.assertEqual(
+            tui._sql_message, "only tables starting with SFEX_ can be truncated"
+        )
+        self.assertEqual(connection.batches, [])
+
+    async def test_a_missing_column_stops_the_send(self):
+        connection = FakeConnection(
+            tables=[("dbo", "SFEX_Orders")],
+            columns=[("Id", "nvarchar"), ("Name", "nvarchar")],
+        )
+
+        tui = await self.table_tui(
+            [ENTER, DOWN, ENTER, "y", "i"],
+            connection=connection,
+            servers=[self.server()],
+        )
+
+        self.assertEqual(tui._sql_state, "failed")
+        self.assertIn("has no column Active", tui._sql_note)
+        self.assertEqual(connection.batches, [])
+
+    async def test_a_server_that_cannot_be_reached_says_why(self):
+        connection = FakeConnection(error="the server said no")
+
+        tui = await self.table_tui(
+            [ENTER], connection=connection, servers=[self.server()]
+        )
+
+        self.assertEqual(tui._sql_state, "failed")
+        self.assertIn("the server said no", tui._sql_note)
