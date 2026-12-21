@@ -439,3 +439,43 @@ trust_server_certificate = off
         config = self.write_config("[settings]\nsql_table_prefix =\n")
 
         self.assertEqual(settings.load_settings(config).sql_table_prefix, "")
+
+    def test_a_section_written_in_capitals_is_read(self):
+        config = self.write_config(
+            "[SQLSERVER:UAT]\n"
+            "SERVER   = usilg01-dwd203\n"
+            "DATABASE = WRBDI\n"
+            "USER     = \n"
+            "PASSWORD =\n"
+        )
+
+        result = settings.load_settings(config)
+
+        self.assertEqual([entry.name for entry in result.servers], ["UAT"])
+        entry = result.servers[0]
+        self.assertEqual(entry.server, "usilg01-dwd203")
+        self.assertEqual(entry.database, "WRBDI")
+        self.assertIsNone(entry.user)
+        self.assertIsNone(entry.password)
+
+    def test_the_keys_of_a_server_section_ignore_case(self):
+        config = self.write_config(
+            "[sqlserver:Mixed]\nServer = SQL01\nDataBase = D\nEncrypt = No\n"
+            "Trust_Server_Certificate = Off\n"
+        )
+
+        entry = settings.load_settings(config).servers[0]
+
+        self.assertEqual(entry.name, "Mixed")
+        self.assertEqual(entry.server, "SQL01")
+        self.assertEqual(entry.database, "D")
+        self.assertFalse(entry.encrypt)
+        self.assertFalse(entry.trust_server_certificate)
+
+    def test_a_capitals_section_without_a_server_is_still_an_error(self):
+        config = self.write_config("[SQLSERVER:UAT]\nDATABASE = WRBDI\n")
+
+        with self.assertRaises(settings.ConfigError) as caught:
+            settings.load_settings(config)
+
+        self.assertIn("has no 'server'", str(caught.exception))

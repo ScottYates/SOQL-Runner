@@ -282,7 +282,9 @@ password = secret
 ```
 
 One `[sqlserver:<name>]` section per server; the name is what the picker
-shows. `server` and `database` are required. Leave `user` and `password` out to
+shows. The section name and its keys may be written in any case, so
+`[SQLSERVER:UAT]` with `SERVER` and `DATABASE` works as it stands.
+`server` and `database` are required. Leave `user` and `password` out to
 connect with Windows authentication. `driver`, `encrypt` and
 `trust_server_certificate` are optional and default to
 `ODBC Driver 18 for SQL Server`, `yes` and `yes`. The password is stored in

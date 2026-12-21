@@ -229,6 +229,20 @@ def _read_objects(parser: configparser.ConfigParser, config_path: Path) -> Objec
     )
 
 
+def _option(parser: configparser.ConfigParser, section: str, key: str) -> str:
+    """An option of a section, whatever case its key was written in.
+
+    The parser keeps a key as it was written, so that a login name such as
+    Scott@Example.com keeps its case. A section written in capitals, as
+    [SQLSERVER:UAT] with SERVER and DATABASE, therefore has to be looked for
+    without regard to case here. Nothing else reads keys this way.
+    """
+    for name, value in parser.items(section):
+        if name.lower() == key:
+            return value
+    return ""
+
+
 def _read_flag(
     parser: configparser.ConfigParser,
     section: str,
@@ -237,7 +251,7 @@ def _read_flag(
     config_path: Path,
 ) -> bool:
     """A yes or no option, or the default when it is left out."""
-    raw = (parser.get(section, key, fallback="") or "").strip().lower()
+    raw = (_option(parser, section, key) or "").strip().lower()
     if not raw:
         return default
     if raw in ("yes", "true", "on", "1"):
@@ -252,26 +266,30 @@ def _read_sql_servers(
 ) -> tuple[SqlServerEntry, ...]:
     """The SQL Servers, in the order the file lists them.
 
+    The section name and its keys are read without regard to case, so a
+    section written as [SQLSERVER:UAT] with SERVER and DATABASE is used as
+    it stands; the name after the colon keeps the case it was written with.
+
     A section with no server or no database is a configuration error, so the
     problem shows up at startup rather than when the table is sent.
     """
     servers = []
     for section in parser.sections():
-        if not section.startswith("sqlserver:"):
+        if not section.lower().startswith("sqlserver:"):
             continue
         name = section.split(":", 1)[1].strip()
         if not name:
             continue
-        server = (parser.get(section, "server", fallback="") or "").strip()
+        server = (_option(parser, section, "server") or "").strip()
         if not server:
             raise ConfigError(config_path, f"section [{section}] has no 'server'")
-        database = (parser.get(section, "database", fallback="") or "").strip()
+        database = (_option(parser, section, "database") or "").strip()
         if not database:
             raise ConfigError(config_path, f"section [{section}] has no 'database'")
-        user = (parser.get(section, "user", fallback="") or "").strip() or None
+        user = (_option(parser, section, "user") or "").strip() or None
         # A password is taken as it is written, spaces included.
-        password = parser.get(section, "password", fallback="") or None
-        driver = (parser.get(section, "driver", fallback="") or "").strip()
+        password = _option(parser, section, "password") or None
+        driver = (_option(parser, section, "driver") or "").strip()
         servers.append(
             SqlServerEntry(
                 name=name,
