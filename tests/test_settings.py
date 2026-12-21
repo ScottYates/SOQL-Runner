@@ -354,3 +354,88 @@ class ObjectsSectionTest(SettingsTestCase):
         result = settings.load_settings(config)
 
         self.assertEqual(result.objects.python, "C:/Python312/python.exe")
+
+class SqlServerSettingsTest(SettingsTestCase):
+    CONFIG = """\
+[sqlserver:Reporting]
+server = SQL01\\SQLEXPRESS
+database = Reporting
+user = scott
+password = secret
+
+[sqlserver:Warehouse]
+server = SQL02
+database = Warehouse
+encrypt = no
+trust_server_certificate = off
+"""
+
+    def test_every_section_becomes_a_server(self):
+        config = self.write_config(self.CONFIG)
+
+        result = settings.load_settings(config)
+
+        self.assertEqual([entry.name for entry in result.servers], ["Reporting", "Warehouse"])
+
+    def test_a_full_section_is_read(self):
+        config = self.write_config(self.CONFIG)
+
+        entry = settings.load_settings(config).servers[0]
+
+        self.assertEqual(entry.server, "SQL01\\SQLEXPRESS")
+        self.assertEqual(entry.database, "Reporting")
+        self.assertEqual(entry.user, "scott")
+        self.assertEqual(entry.password, "secret")
+        self.assertEqual(entry.driver, settings.DEFAULT_SQL_DRIVER)
+        self.assertTrue(entry.encrypt)
+        self.assertTrue(entry.trust_server_certificate)
+
+    def test_a_section_with_no_user_is_windows_authentication(self):
+        config = self.write_config(self.CONFIG)
+
+        entry = settings.load_settings(config).servers[1]
+
+        self.assertIsNone(entry.user)
+        self.assertIsNone(entry.password)
+        self.assertFalse(entry.encrypt)
+        self.assertFalse(entry.trust_server_certificate)
+
+    def test_a_config_with_no_server_section_has_none(self):
+        config = self.write_config(CONFIG)
+
+        self.assertEqual(settings.load_settings(config).servers, ())
+
+    def test_a_section_without_a_server_is_an_error(self):
+        config = self.write_config("[sqlserver:Broken]\ndatabase = Reporting\n")
+
+        with self.assertRaises(settings.ConfigError):
+            settings.load_settings(config)
+
+    def test_a_section_without_a_database_is_an_error(self):
+        config = self.write_config("[sqlserver:Broken]\nserver = SQL01\n")
+
+        with self.assertRaises(settings.ConfigError):
+            settings.load_settings(config)
+
+    def test_a_flag_that_is_not_yes_or_no_is_an_error(self):
+        config = self.write_config(
+            "[sqlserver:Broken]\nserver = SQL01\ndatabase = D\nencrypt = maybe\n"
+        )
+
+        with self.assertRaises(settings.ConfigError):
+            settings.load_settings(config)
+
+    def test_the_table_prefix_defaults_to_sfex(self):
+        config = self.write_config(CONFIG)
+
+        self.assertEqual(settings.load_settings(config).sql_table_prefix, "SFEX_")
+
+    def test_the_table_prefix_can_be_set(self):
+        config = self.write_config("[settings]\nsql_table_prefix = STG_\n")
+
+        self.assertEqual(settings.load_settings(config).sql_table_prefix, "STG_")
+
+    def test_an_empty_table_prefix_turns_the_rule_off(self):
+        config = self.write_config("[settings]\nsql_table_prefix =\n")
+
+        self.assertEqual(settings.load_settings(config).sql_table_prefix, "")

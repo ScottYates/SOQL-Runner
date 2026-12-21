@@ -15,6 +15,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_NAME = "soql-runner.ini"
 DEFAULT_HISTORY_NAME = "query-history.ini"
 DEFAULT_HISTORY_LIMIT = 100
+DEFAULT_SQL_DRIVER = "ODBC Driver 18 for SQL Server"
+DEFAULT_SQL_TABLE_PREFIX = "SFEX_"
 
 
 class ConfigError(Exception):
@@ -59,6 +61,20 @@ class ObjectsEntry:
 
 
 @dataclass(frozen=True)
+class SqlServerEntry:
+    """One SQL Server the table can be sent to."""
+
+    name: str
+    server: str
+    database: str
+    user: str | None
+    password: str | None
+    driver: str
+    encrypt: bool
+    trust_server_certificate: bool
+
+
+@dataclass(frozen=True)
 class Settings:
     """Everything the tool needs to start."""
 
@@ -70,6 +86,8 @@ class Settings:
     output_dir: Path | None = None
     schema: SchemaEntry | None = None
     objects: ObjectsEntry | None = None
+    servers: tuple[SqlServerEntry, ...] = ()
+    sql_table_prefix: str = DEFAULT_SQL_TABLE_PREFIX
 
     @property
     def output_folder(self) -> Path:
@@ -211,6 +229,79 @@ def _read_objects(parser: configparser.ConfigParser, config_path: Path) -> Objec
     )
 
 
+def _read_flag(
+    parser: configparser.ConfigParser,
+    section: str,
+    key: str,
+    default: bool,
+    config_path: Path,
+) -> bool:
+    """A yes or no option, or the default when it is left out."""
+    raw = (parser.get(section, key, fallback="") or "").strip().lower()
+    if not raw:
+        return default
+    if raw in ("yes", "true", "on", "1"):
+        return True
+    if raw in ("no", "false", "off", "0"):
+        return False
+    raise ConfigError(config_path, f"section [{section}] has an unusable {key}: {raw!r}")
+
+
+def _read_sql_servers(
+    parser: configparser.ConfigParser, config_path: Path
+) -> tuple[SqlServerEntry, ...]:
+    """The SQL Servers, in the order the file lists them.
+
+    A section with no server or no database is a configuration error, so the
+    problem shows up at startup rather than when the table is sent.
+    """
+    servers = []
+    for section in parser.sections():
+        if not section.startswith("sqlserver:"):
+            continue
+        name = section.split(":", 1)[1].strip()
+        if not name:
+            continue
+        server = (parser.get(section, "server", fallback="") or "").strip()
+        if not server:
+            raise ConfigError(config_path, f"section [{section}] has no 'server'")
+        database = (parser.get(section, "database", fallback="") or "").strip()
+        if not database:
+            raise ConfigError(config_path, f"section [{section}] has no 'database'")
+        user = (parser.get(section, "user", fallback="") or "").strip() or None
+        # A password is taken as it is written, spaces included.
+        password = parser.get(section, "password", fallback="") or None
+        driver = (parser.get(section, "driver", fallback="") or "").strip()
+        servers.append(
+            SqlServerEntry(
+                name=name,
+                server=server,
+                database=database,
+                user=user,
+                password=password,
+                driver=driver or DEFAULT_SQL_DRIVER,
+                encrypt=_read_flag(parser, section, "encrypt", True, config_path),
+                trust_server_certificate=_read_flag(
+                    parser, section, "trust_server_certificate", True, config_path
+                ),
+            )
+        )
+    return tuple(servers)
+
+
+def _read_sql_table_prefix(parser: configparser.ConfigParser) -> str:
+    """The prefix every table the tool creates or clears has to start with.
+
+    A key that is left out means SFEX_; a key written with nothing after it
+    turns the rule off.
+    """
+    if not parser.has_section("settings") or not parser.has_option(
+        "settings", "sql_table_prefix"
+    ):
+        return DEFAULT_SQL_TABLE_PREFIX
+    return parser.get("settings", "sql_table_prefix").strip()
+
+
 def _read_history_limit(parser: configparser.ConfigParser, config_path: Path) -> int:
     if not parser.has_section("settings"):
         return DEFAULT_HISTORY_LIMIT
@@ -269,4 +360,6 @@ def load_settings(config_path: Path, history_path: Path | None = None) -> Settin
         output_dir=_read_output_dir(parser, config_path),
         schema=_read_schema(parser, config_path),
         objects=_read_objects(parser, config_path),
+        servers=_read_sql_servers(parser, config_path),
+        sql_table_prefix=_read_sql_table_prefix(parser),
     )
