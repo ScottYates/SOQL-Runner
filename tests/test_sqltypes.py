@@ -84,6 +84,11 @@ class ColumnTypeTest(unittest.TestCase):
         self.assertEqual(column_type(["x" * 4000]), "nvarchar(4000)")
         self.assertEqual(column_type(["x" * 4001]), NVARCHAR)
 
+    def test_the_step_the_length_is_rounded_up_to_can_be_given(self):
+        self.assertEqual(column_type(["x" * 12], step=10), "nvarchar(20)")
+        self.assertEqual(column_type(["x" * 12], step=100), "nvarchar(100)")
+        self.assertEqual(column_type(["x" * 12], step=1), "nvarchar(12)")
+
     def test_the_size_counts_what_is_stored(self):
         # The cell is sent as it stands, spaces included, and a character
         # outside the basic plane takes two units in SQL Server.

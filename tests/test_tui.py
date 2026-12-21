@@ -2855,3 +2855,35 @@ class SqlSaveTest(TuiTestCase):
             )
 
         self.assertTrue(any("2 of 2 rows" in text for text in seen), seen)
+
+    async def test_the_batch_size_comes_from_the_settings(self):
+        connection = FakeConnection(tables=[("dbo", "Orders")])
+        settings = replace(self.settings_with([self.server()]), sql_batch_size=1)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F6, CTRL_S, "s", ENTER, ENTER, "Orders", ENTER],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+            sql_factory=lambda entry: connection,
+            settle=1.0,
+        )
+
+        self.assertEqual(len(connection.batches), 2)
+
+    async def test_the_text_step_comes_from_the_settings(self):
+        connection = FakeConnection(tables=[("dbo", "Orders")])
+        settings = replace(self.settings_with([self.server()]), sql_text_step=10)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F6, CTRL_S, "s", ENTER, ENTER, "Orders", ENTER],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+            sql_factory=lambda entry: connection,
+            settle=1.0,
+        )
+
+        self.assertIn("nvarchar(10)", connection.sql())

@@ -157,6 +157,7 @@ def insert_rows(
     *,
     fast: bool = True,
     progress: Callable[[int, int], None] | None = None,
+    batch: int | None = None,
 ) -> None:
     """Insert the rows, a batch at a time.
 
@@ -180,11 +181,12 @@ def insert_rows(
         cursor.fast_executemany = fast
     except AttributeError:
         pass
+    size = BATCH if batch is None else batch
     total = len(rows)
-    for start in range(0, total, BATCH):
-        cursor.executemany(statement, rows[start : start + BATCH])
+    for start in range(0, total, size):
+        cursor.executemany(statement, rows[start : start + size])
         if progress is not None:
-            progress(min(start + BATCH, total), total)
+            progress(min(start + size, total), total)
 
 
 def _write(
@@ -199,13 +201,17 @@ def _write(
     drop: bool,
     fast: bool,
     progress: Callable[[int, int], None] | None = None,
+    batch: int | None = None,
 ) -> None:
     """Drop or create the table as asked, fill it and commit, as one piece."""
     if drop:
         drop_table(connection, schema, table)
     if build:
         create_table(connection, schema, table, list(zip(targets, kinds)))
-    insert_rows(connection, schema, table, targets, values, fast=fast, progress=progress)
+    insert_rows(
+        connection, schema, table, targets, values,
+        fast=fast, progress=progress, batch=batch,
+    )
     connection.commit()
 
 
@@ -220,6 +226,8 @@ def send(
     recreate: bool,
     prefix: str = "",
     progress: Callable[[int, int], None] | None = None,
+    batch: int | None = None,
+    step: int | None = None,
 ) -> Sent:
     """Create, replace or fill the table as asked, insert every row, commit once.
 
@@ -245,8 +253,9 @@ def send(
             table = sqltypes.prefixed_name(table, prefix)
             names, changed = sqltypes.unique_names(columns)
             renamed = tuple(changed)
+            step = sqltypes.TEXT_STEP if step is None else step
             kinds = [
-                sqltypes.column_type(row[index] for row in rows)
+                sqltypes.column_type((row[index] for row in rows), step)
                 for index in range(len(columns))
             ]
             targets = names
@@ -274,13 +283,13 @@ def send(
         try:
             _write(
                 connection, schema, table, targets, kinds, values,
-                build=build, drop=recreate, fast=True, progress=progress,
+                build=build, drop=recreate, fast=True, progress=progress, batch=batch,
             )
         except Exception:
             connection.rollback()
             _write(
                 connection, schema, table, targets, kinds, values,
-                build=build, drop=recreate, fast=False, progress=progress,
+                build=build, drop=recreate, fast=False, progress=progress, batch=batch,
             )
     except Exception:
         connection.rollback()

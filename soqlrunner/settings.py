@@ -17,6 +17,8 @@ DEFAULT_HISTORY_NAME = "query-history.ini"
 DEFAULT_HISTORY_LIMIT = 100
 DEFAULT_SQL_DRIVER = "ODBC Driver 18 for SQL Server"
 DEFAULT_SQL_TABLE_PREFIX = "SFEX_"
+DEFAULT_SQL_BATCH_SIZE = 1000
+DEFAULT_SQL_TEXT_STEP = 50
 
 
 class ConfigError(Exception):
@@ -91,6 +93,8 @@ class Settings:
     objects: ObjectsEntry | None = None
     servers: tuple[SqlServerEntry, ...] = ()
     sql_table_prefix: str = DEFAULT_SQL_TABLE_PREFIX
+    sql_batch_size: int = DEFAULT_SQL_BATCH_SIZE
+    sql_text_step: int = DEFAULT_SQL_TEXT_STEP
 
     @property
     def output_folder(self) -> Path:
@@ -324,6 +328,39 @@ def _read_sql_table_prefix(parser: configparser.ConfigParser) -> str:
     return parser.get("settings", "sql_table_prefix").strip()
 
 
+def _read_whole_number(
+    parser: configparser.ConfigParser, key: str, default: int, config_path: Path
+) -> int:
+    """A whole number of at least one from [settings], or the default.
+
+    The key is read whatever case it was written in. A value that is not a
+    number, or is below one, is a configuration error, so it shows up at
+    startup rather than when the table is sent.
+    """
+    if not parser.has_section("settings"):
+        return default
+    raw = (_option(parser, "settings", key) or "").strip()
+    if not raw:
+        return default
+    try:
+        number = int(raw)
+    except ValueError as exc:
+        raise ConfigError(config_path, f"{key} is not a number: {raw!r}") from exc
+    if number < 1:
+        raise ConfigError(config_path, f"{key} must be at least 1: {number}")
+    return number
+
+
+def _read_sql_batch_size(parser: configparser.ConfigParser, config_path: Path) -> int:
+    """How many rows go to the server in one batch."""
+    return _read_whole_number(parser, "sql_batch_size", DEFAULT_SQL_BATCH_SIZE, config_path)
+
+
+def _read_sql_text_step(parser: configparser.ConfigParser, config_path: Path) -> int:
+    """The step a text column's length is rounded up to."""
+    return _read_whole_number(parser, "sql_text_step", DEFAULT_SQL_TEXT_STEP, config_path)
+
+
 def _read_history_limit(parser: configparser.ConfigParser, config_path: Path) -> int:
     if not parser.has_section("settings"):
         return DEFAULT_HISTORY_LIMIT
@@ -384,4 +421,6 @@ def load_settings(config_path: Path, history_path: Path | None = None) -> Settin
         objects=_read_objects(parser, config_path),
         servers=_read_sql_servers(parser, config_path),
         sql_table_prefix=_read_sql_table_prefix(parser),
+        sql_batch_size=_read_sql_batch_size(parser, config_path),
+        sql_text_step=_read_sql_text_step(parser, config_path),
     )

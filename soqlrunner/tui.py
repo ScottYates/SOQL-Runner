@@ -2060,6 +2060,8 @@ class Tui:
                 recreate=self._sql_recreate,
                 prefix=self.settings.sql_table_prefix,
                 progress=self._sql_report_progress,
+                batch=self.settings.sql_batch_size,
+                step=self.settings.sql_text_step,
             )
         finally:
             connection.close()

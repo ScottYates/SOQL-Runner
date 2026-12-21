@@ -58,8 +58,8 @@ def _scale(text: str) -> int:
     return len(text.split(".", 1)[1]) if "." in text else 0
 
 
-def _text_type(values: Iterable[str]) -> str:
-    """nvarchar sized to the longest cell, rounded up to the nearest fifty.
+def _text_type(values: Iterable[str], step: int) -> str:
+    """nvarchar sized to the longest cell, rounded up to the step given.
 
     A column with no cell at all, or one longer than a sized column can
     hold, is nvarchar(max).
@@ -74,11 +74,11 @@ def _text_type(values: Iterable[str]) -> str:
         longest = max(longest, units)
     if not longest:
         return NVARCHAR
-    size = -(-longest // TEXT_STEP) * TEXT_STEP
+    size = -(-longest // step) * step
     return f"nvarchar({size})" if size <= MAX_NVARCHAR else NVARCHAR
 
 
-def column_type(values: Iterable[str]) -> str:
+def column_type(values: Iterable[str], step: int = TEXT_STEP) -> str:
     """The type a new column of these cells is created with.
 
     The first rule that fits every cell that is not empty wins, and a column
@@ -96,21 +96,21 @@ def column_type(values: Iterable[str]) -> str:
         if all(abs(int(cell)) < _INT64 for cell in cells):
             return BIGINT
         digits = max(_whole_digits(cell) for cell in cells)
-        return f"decimal({digits}, 0)" if digits <= 38 else _text_type(values)
+        return f"decimal({digits}, 0)" if digits <= 38 else _text_type(values, step)
     if all(_WHOLE.match(cell) or _FRACTION.match(cell) for cell in cells):
         digits = max(_whole_digits(cell) for cell in cells)
         scale = max(_scale(cell) for cell in cells)
         if digits + scale <= 38:
             return f"decimal({digits + scale}, {scale})"
-        return _text_type(values)
+        return _text_type(values, step)
     if all(_DATE.match(cell) or _DATETIME.match(cell) for cell in cells):
         try:
             for cell in cells:
                 datetime.fromisoformat(cell)
         except ValueError:
-            return _text_type(values)
+            return _text_type(values, step)
         return DATETIME2
-    return _text_type(values)
+    return _text_type(values, step)
 
 
 def to_python(value: str, sql_type: str) -> object:

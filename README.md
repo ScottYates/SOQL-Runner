@@ -263,17 +263,20 @@ nullable columns whose types are worked out from the data: `bit` for true and fa
 and times, and `nvarchar(n)` for anything else. A value with a leading zero
 keeps its column as text, so an Id is never turned into a number, and one odd
 value makes the whole column text rather than failing the insert. A text
-column is sized to its longest value, rounded up to the nearest 50; one that
-is too long for a sized column, or has nothing filled in, is `nvarchar(max)`.
+column is sized to its longest value, rounded up to `sql_text_step`, which
+defaults to 50; one that is too long for a sized column, or has nothing
+filled in, is `nvarchar(max)`.
 An empty cell is sent as NULL, and a column the data holds that the chosen
 table does not have stops the send and is named.
 
-The rows go in bulk, a thousand at a time, so a large table is a few round
-trips rather than one per row. Bulk mode binds every value exactly, so when
-the driver cannot take a batch that way the send is rolled back and done
-again one row at a time, and nothing is left half written. While a send runs
-the prompt says how many rows have gone in, and it ends with `sent <n> rows
-to <schema>.<table>`.
+The rows go in bulk, `sql_batch_size` rows at a time, which defaults to 1000,
+so a large table is a few round trips rather than one per row. That key and
+`sql_text_step` both sit in `[settings]`, may be written in any case, and
+have to be a whole number of at least 1, or the tool stops at startup and
+says so. Bulk mode binds every value exactly, so when the driver cannot take
+a batch that way the send is rolled back and done again one row at a time,
+and nothing is left half written. While a send runs the prompt says how many
+rows have gone in, and it ends with `sent <n> rows to <schema>.<table>`.
 
 Every table the tool creates starts with a prefix, `SFEX_` unless
 `sql_table_prefix` in `[settings]` says otherwise, and only a table that
@@ -288,6 +291,8 @@ that fails leaves the table as it was.
 ```ini
 [settings]
 sql_table_prefix = SFEX_
+sql_batch_size  = 1000
+sql_text_step   = 50
 
 [sqlserver:Reporting]
 server   = SQL01\SQLEXPRESS

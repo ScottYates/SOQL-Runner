@@ -494,3 +494,39 @@ class ProgressTest(unittest.TestCase):
         )
 
         self.assertEqual(seen, [])
+
+
+class BatchSizeTest(unittest.TestCase):
+    def test_the_batch_size_can_be_given(self):
+        connection = FakeConnection()
+        seen = []
+
+        sqlserver.insert_rows(
+            connection, "dbo", "Orders", ["Id"], [[1], [2], [3]],
+            batch=2, progress=lambda done, total: seen.append((done, total)),
+        )
+
+        self.assertEqual(connection.batches, [[[1], [2]], [[3]]])
+        self.assertEqual(seen, [(2, 3), (3, 3)])
+
+    def test_a_send_takes_the_batch_size(self):
+        connection = FakeConnection()
+
+        sqlserver.send(
+            connection, "dbo", "Orders", ["Id"], [["1"], ["2"], ["3"]],
+            create=True, recreate=False, batch=2,
+        )
+
+        self.assertEqual(connection.batches, [[[1], [2]], [[3]]])
+
+
+class TextStepTest(unittest.TestCase):
+    def test_a_send_takes_the_step_the_length_is_rounded_up_to(self):
+        connection = FakeConnection()
+
+        sqlserver.send(
+            connection, "dbo", "Orders", ["Id"], [["006"]],
+            create=True, recreate=False, step=10,
+        )
+
+        self.assertIn("[Id] nvarchar(10) NULL", connection.sql())

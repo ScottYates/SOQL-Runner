@@ -498,3 +498,67 @@ trust_server_certificate = off
 
         self.assertEqual(entry.driver, "ODBC Driver 17 for SQL Server")
         self.assertTrue(entry.driver_configured)
+
+    def test_the_batch_size_defaults_to_a_thousand(self):
+        config = self.write_config(CONFIG)
+
+        self.assertEqual(settings.DEFAULT_SQL_BATCH_SIZE, 1000)
+        self.assertEqual(settings.load_settings(config).sql_batch_size, 1000)
+
+    def test_the_batch_size_can_be_set(self):
+        config = self.write_config("[settings]\nsql_batch_size = 5000\n")
+
+        self.assertEqual(settings.load_settings(config).sql_batch_size, 5000)
+
+    def test_a_batch_size_written_in_capitals_is_read(self):
+        config = self.write_config("[settings]\nSQL_BATCH_SIZE = 250\n")
+
+        self.assertEqual(settings.load_settings(config).sql_batch_size, 250)
+
+    def test_a_batch_size_that_is_not_a_number_is_an_error(self):
+        config = self.write_config("[settings]\nsql_batch_size = many\n")
+
+        with self.assertRaises(settings.ConfigError) as caught:
+            settings.load_settings(config)
+
+        self.assertIn("sql_batch_size is not a number", str(caught.exception))
+
+    def test_a_batch_size_below_one_is_an_error(self):
+        config = self.write_config("[settings]\nsql_batch_size = 0\n")
+
+        with self.assertRaises(settings.ConfigError) as caught:
+            settings.load_settings(config)
+
+        self.assertIn("sql_batch_size must be at least 1", str(caught.exception))
+
+    def test_the_text_step_defaults_to_fifty(self):
+        config = self.write_config(CONFIG)
+
+        self.assertEqual(settings.DEFAULT_SQL_TEXT_STEP, 50)
+        self.assertEqual(settings.load_settings(config).sql_text_step, 50)
+
+    def test_the_text_step_can_be_set(self):
+        config = self.write_config("[settings]\nsql_text_step = 10\n")
+
+        self.assertEqual(settings.load_settings(config).sql_text_step, 10)
+
+    def test_a_text_step_written_in_capitals_is_read(self):
+        config = self.write_config("[settings]\nSQL_TEXT_STEP = 25\n")
+
+        self.assertEqual(settings.load_settings(config).sql_text_step, 25)
+
+    def test_a_text_step_that_is_not_a_number_is_an_error(self):
+        config = self.write_config("[settings]\nsql_text_step = round\n")
+
+        with self.assertRaises(settings.ConfigError) as caught:
+            settings.load_settings(config)
+
+        self.assertIn("sql_text_step is not a number", str(caught.exception))
+
+    def test_a_text_step_below_one_is_an_error(self):
+        config = self.write_config("[settings]\nsql_text_step = 0\n")
+
+        with self.assertRaises(settings.ConfigError) as caught:
+            settings.load_settings(config)
+
+        self.assertIn("sql_text_step must be at least 1", str(caught.exception))
