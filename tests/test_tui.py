@@ -2731,7 +2731,7 @@ class SqlSaveTest(TuiTestCase):
 
         self.assertEqual(tui._sql_state, "mode")
 
-    async def test_insert_as_is_does_not_truncate(self):
+    async def test_insert_as_is_does_not_drop(self):
         connection = FakeConnection(
             tables=[("dbo", "SFEX_Orders")],
             columns=[("Id", "nvarchar"), ("Name", "nvarchar"), ("Active", "bit")],
@@ -2743,40 +2743,56 @@ class SqlSaveTest(TuiTestCase):
             servers=[self.server()],
         )
 
-        self.assertNotIn("TRUNCATE", connection.sql())
+        self.assertNotIn("DROP", connection.sql())
         self.assertIn("INSERT INTO [dbo].[SFEX_Orders]", connection.sql())
 
-    async def test_truncate_first_clears_the_table(self):
+    async def test_drop_and_recreate_replaces_the_table(self):
         connection = FakeConnection(
             tables=[("dbo", "SFEX_Orders")],
             columns=[("Id", "nvarchar"), ("Name", "nvarchar"), ("Active", "bit")],
         )
 
         await self.table_tui(
-            [ENTER, DOWN, ENTER, "y", "t"],
+            [ENTER, DOWN, ENTER, "y", "d"],
             connection=connection,
             servers=[self.server()],
         )
 
-        self.assertIn("TRUNCATE TABLE [dbo].[SFEX_Orders]", connection.sql())
+        self.assertIn("DROP TABLE [dbo].[SFEX_Orders]", connection.sql())
+        self.assertIn("CREATE TABLE [dbo].[SFEX_Orders]", connection.sql())
+        self.assertIn("INSERT INTO [dbo].[SFEX_Orders]", connection.sql())
 
-    async def test_a_table_without_the_prefix_cannot_be_truncated(self):
+    async def test_a_table_without_the_prefix_cannot_be_dropped(self):
         connection = FakeConnection(
             tables=[("dbo", "Orders")],
             columns=[("Id", "nvarchar"), ("Name", "nvarchar"), ("Active", "bit")],
         )
 
         tui = await self.table_tui(
-            [ENTER, DOWN, ENTER, "y", "t"],
+            [ENTER, DOWN, ENTER, "y", "d"],
             connection=connection,
             servers=[self.server()],
         )
 
         self.assertEqual(tui._sql_state, "mode")
         self.assertEqual(
-            tui._sql_message, "only tables starting with SFEX_ can be truncated"
+            tui._sql_message, "only tables starting with SFEX_ can be dropped"
         )
         self.assertEqual(connection.batches, [])
+
+    async def test_the_insert_choice_offers_drop_and_recreate(self):
+        connection = FakeConnection(
+            tables=[("dbo", "SFEX_Orders")],
+            columns=[("Id", "nvarchar"), ("Name", "nvarchar"), ("Active", "bit")],
+        )
+
+        tui = await self.table_tui(
+            [ENTER, DOWN, ENTER, "y"],
+            connection=connection,
+            servers=[self.server()],
+        )
+
+        self.assertIn("D drop and recreate", " ".join(tui._sql_prompt_lines()))
 
     async def test_a_missing_column_stops_the_send(self):
         connection = FakeConnection(

@@ -313,7 +313,7 @@ class Tui:
         self._sql_entry: SqlServerEntry | None = None
         self._sql_table: tuple[str, str] | None = None
         self._sql_create = False
-        self._sql_truncate = False
+        self._sql_recreate = False
         self._sql_items: list[str] = []
         self._sql_by_text: dict[str, tuple] = {}
         self._sql_matches: list[FuzzyMatch] = []
@@ -2014,7 +2014,7 @@ class Tui:
                 return
         self._sql_table = (schema, table)
         self._sql_create = True
-        self._sql_start_send(truncate=False)
+        self._sql_start_send(recreate=False)
 
     def _sql_verify(self, yes: bool) -> None:
         """Y or N on the prompt that names a table that already exists."""
@@ -2026,17 +2026,17 @@ class Tui:
         self._sql_state = "mode"
         self._sql_message = ""
 
-    def _sql_choose_truncate(self) -> None:
-        """T on the insert choice; only a table with the prefix may be cleared."""
+    def _sql_choose_recreate(self) -> None:
+        """D on the insert choice; only a table with the prefix may be dropped."""
         table = self._sql_table
         prefix = self.settings.sql_table_prefix
         if table is not None and not has_prefix(table[1], prefix):
-            self._sql_message = f"only tables starting with {prefix} can be truncated"
+            self._sql_message = f"only tables starting with {prefix} can be dropped"
             return
-        self._sql_start_send(truncate=True)
+        self._sql_start_send(recreate=True)
 
-    def _sql_start_send(self, truncate: bool) -> None:
-        self._sql_truncate = truncate
+    def _sql_start_send(self, recreate: bool) -> None:
+        self._sql_recreate = recreate
         self._sql_state = "sending"
         self._sql_message = ""
         self._sql_progress = ""
@@ -2057,7 +2057,7 @@ class Tui:
                 columns,
                 rows,
                 create=self._sql_create,
-                truncate=self._sql_truncate,
+                recreate=self._sql_recreate,
                 prefix=self.settings.sql_table_prefix,
                 progress=self._sql_report_progress,
             )
@@ -2137,10 +2137,11 @@ class Tui:
         if self._sql_state == "mode" and table is not None:
             lines = ["How should the rows go in?", ""]
             if has_prefix(table[1], prefix):
-                lines.append("I insert as is   T truncate first   Esc cancel")
+                lines.append("I insert as is   D drop and recreate   Esc cancel")
+                lines.append("D removes the table and makes it again from these rows.")
             else:
                 lines.append("I insert as is   Esc cancel")
-                lines.append(f"only tables starting with {prefix} can be truncated")
+                lines.append(f"only tables starting with {prefix} can be dropped")
             return lines
         if self._sql_state == "sending" and table is not None:
             lines = [f"sending the rows to {table[0]}.{table[1]} ..."]
@@ -2183,7 +2184,7 @@ class Tui:
             return [("class:hint", " Y use it   N choose another   Esc cancel")]
         if self._sql_state == "mode":
             return [
-                ("class:hint", " I insert as is   T truncate first   Esc cancel")
+                ("class:hint", " I insert as is   D drop and recreate   Esc cancel")
             ]
         return [("class:hint", " Esc cancel   Ctrl+Q quit")]
 
@@ -2601,12 +2602,12 @@ class Tui:
         @bindings.add("i", filter=sql_mode)
         @bindings.add("I", filter=sql_mode)
         def _sql_insert(event):
-            self._sql_start_send(truncate=False)
+            self._sql_start_send(recreate=False)
 
-        @bindings.add("t", filter=sql_mode)
-        @bindings.add("T", filter=sql_mode)
-        def _sql_truncate(event):
-            self._sql_choose_truncate()
+        @bindings.add("d", filter=sql_mode)
+        @bindings.add("D", filter=sql_mode)
+        def _sql_recreate(event):
+            self._sql_choose_recreate()
 
         @bindings.add("escape", filter=sql)
         def _sql_cancel(event):

@@ -255,10 +255,10 @@ Any key other than R, T or S closes the offer.
 Ctrl+S then S sends the rows the pane is showing to a SQL Server named in the
 config. The tool asks which server, then lists the tables of that database
 with a filter and `+ create a new table` at the top; tables that already
-start with the prefix are listed first. A table that already
-exists is named in a prompt to verify it, and then the choice is between
-inserting as is and truncating first. A new table is created with nullable
-columns whose types are worked out from the data: `bit` for true and false,
+start with the prefix are listed first. A table that already exists is named
+in a prompt to verify it, and then the choice is between inserting as is and
+dropping it to make it again from these rows. A new table is created with
+nullable columns whose types are worked out from the data: `bit` for true and false,
 `bigint` for whole numbers, `decimal` for decimals, `datetime2` for ISO dates
 and times, and `nvarchar(n)` for anything else. A value with a leading zero
 keeps its column as text, so an Id is never turned into a number, and one odd
@@ -277,8 +277,13 @@ to <schema>.<table>`.
 
 Every table the tool creates starts with a prefix, `SFEX_` unless
 `sql_table_prefix` in `[settings]` says otherwise, and only a table that
-already has the prefix can be truncated. A prefix written with nothing after
-it turns the rule off.
+already has the prefix can be dropped and made again. A prefix written with
+nothing after it turns the rule off, which lets the tool drop any table you
+pick, so leave the prefix in place unless you mean it.
+
+Dropping a table and making it again replaces its columns and types with the
+ones worked out from the rows being sent. It is one transaction, so a send
+that fails leaves the table as it was.
 
 ```ini
 [settings]

@@ -140,11 +140,11 @@ def create_table(
     )
 
 
-def truncate_table(connection: Any, schema: str, table: str) -> None:
-    """Delete every row of a table, the fast way."""
+def drop_table(connection: Any, schema: str, table: str) -> None:
+    """Remove a table and everything in it."""
     cursor = connection.cursor()
     cursor.execute(
-        f"TRUNCATE TABLE {quote_identifier(schema)}.{quote_identifier(table)}"
+        f"DROP TABLE {quote_identifier(schema)}.{quote_identifier(table)}"
     )
 
 
@@ -195,16 +195,16 @@ def _write(
     kinds: list[str],
     values: list[list[Any]],
     *,
-    create: bool,
-    truncate: bool,
+    build: bool,
+    drop: bool,
     fast: bool,
     progress: Callable[[int, int], None] | None = None,
 ) -> None:
-    """Create or clear the table, fill it and commit, as one piece of work."""
-    if create:
+    """Drop or create the table as asked, fill it and commit, as one piece."""
+    if drop:
+        drop_table(connection, schema, table)
+    if build:
         create_table(connection, schema, table, list(zip(targets, kinds)))
-    if truncate:
-        truncate_table(connection, schema, table)
     insert_rows(connection, schema, table, targets, values, fast=fast, progress=progress)
     connection.commit()
 
@@ -217,15 +217,16 @@ def send(
     rows: list[list[str]],
     *,
     create: bool,
-    truncate: bool,
+    recreate: bool,
     prefix: str = "",
     progress: Callable[[int, int], None] | None = None,
 ) -> Sent:
-    """Create or clear the table as asked, insert every row, commit once.
+    """Create, replace or fill the table as asked, insert every row, commit once.
 
-    Returns what was done. A table the tool creates is given the prefix,
-    and a table it clears has to have it already. Any failure rolls the
-    whole thing back and is raised, so nothing half-written is left behind.
+    Returns what was done. A table the tool creates is given the prefix, and
+    a table it drops to make again has to have it already. Any failure rolls
+    the whole thing back and is raised, so nothing half-written is left
+    behind: a recreate that fails leaves the old table as it was.
 
     The rows go in bulk. Bulk mode binds every value exactly, so a column or
     a type the driver cannot take that way fails; nothing was committed, so
@@ -234,13 +235,14 @@ def send(
     """
     renamed: tuple[tuple[str, str], ...] = ()
     try:
-        if create:
-            table = sqltypes.prefixed_name(table, prefix)
-        elif truncate and not sqltypes.has_prefix(table, prefix):
+        if recreate and not sqltypes.has_prefix(table, prefix):
             raise SqlServerError(
-                f"only tables starting with {prefix} can be truncated"
+                f"only tables starting with {prefix} can be dropped"
             )
-        if create:
+        # A table made again is built from the rows, as a new one is.
+        build = create or recreate
+        if build:
+            table = sqltypes.prefixed_name(table, prefix)
             names, changed = sqltypes.unique_names(columns)
             renamed = tuple(changed)
             kinds = [
@@ -272,13 +274,13 @@ def send(
         try:
             _write(
                 connection, schema, table, targets, kinds, values,
-                create=create, truncate=truncate, fast=True, progress=progress,
+                build=build, drop=recreate, fast=True, progress=progress,
             )
         except Exception:
             connection.rollback()
             _write(
                 connection, schema, table, targets, kinds, values,
-                create=create, truncate=truncate, fast=False, progress=progress,
+                build=build, drop=recreate, fast=False, progress=progress,
             )
     except Exception:
         connection.rollback()

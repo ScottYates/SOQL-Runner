@@ -141,7 +141,7 @@ class SendTest(unittest.TestCase):
 
         sent = sqlserver.send(
             connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
-            create=True, truncate=False,
+            create=True, recreate=False,
         )
 
         self.assertEqual(sent.rows, 2)
@@ -160,7 +160,7 @@ class SendTest(unittest.TestCase):
 
         sent = sqlserver.send(
             connection, "dbo", "Orders", ["Name", "name"], [["a", "b"]],
-            create=True, truncate=False,
+            create=True, recreate=False,
         )
 
         self.assertEqual(sent.renamed, (("name", "name_2"),))
@@ -171,7 +171,7 @@ class SendTest(unittest.TestCase):
 
         sent = sqlserver.send(
             connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
-            create=False, truncate=False,
+            create=False, recreate=False,
         )
 
         self.assertNotIn("CREATE TABLE", connection.sql())
@@ -179,16 +179,17 @@ class SendTest(unittest.TestCase):
         self.assertEqual(connection.batches, [[["006", True], ["007", False]]])
         self.assertTrue(connection.committed)
 
-    def test_truncating_comes_before_the_insert(self):
-        connection = FakeConnection(columns=[("Id", "nvarchar"), ("Active", "bit")])
+    def test_dropping_comes_before_the_create_and_the_insert(self):
+        connection = FakeConnection()
 
         sqlserver.send(
-            connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
-            create=False, truncate=True,
+            connection, "dbo", "SFEX_Orders", self.COLUMNS, self.ROWS,
+            create=False, recreate=True, prefix="SFEX_",
         )
 
         statements = connection.sql()
-        self.assertLess(statements.index("TRUNCATE TABLE"), statements.index("INSERT INTO"))
+        self.assertLess(statements.index("DROP TABLE"), statements.index("CREATE TABLE"))
+        self.assertLess(statements.index("CREATE TABLE"), statements.index("INSERT INTO"))
 
     def test_a_missing_column_stops_the_send(self):
         connection = FakeConnection(columns=[("Id", "nvarchar")])
@@ -196,7 +197,7 @@ class SendTest(unittest.TestCase):
         with self.assertRaises(SqlServerError) as caught:
             sqlserver.send(
                 connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
-                create=False, truncate=False,
+                create=False, recreate=False,
             )
 
         self.assertEqual(str(caught.exception), "dbo.Orders has no column Active")
@@ -210,7 +211,7 @@ class SendTest(unittest.TestCase):
         with self.assertRaises(SqlServerError) as caught:
             sqlserver.send(
                 connection, "dbo", "Orders", self.COLUMNS, [["006", "maybe"]],
-                create=False, truncate=False,
+                create=False, recreate=False,
             )
 
         self.assertEqual(
@@ -224,7 +225,7 @@ class SendTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             sqlserver.send(
                 connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
-                create=True, truncate=False,
+                create=True, recreate=False,
             )
 
         self.assertTrue(connection.rolled_back)
@@ -235,7 +236,7 @@ class SendTest(unittest.TestCase):
 
         sqlserver.send(
             connection, "dbo", "Orders", ["Id", "Note"], [["1", ""]],
-            create=True, truncate=False,
+            create=True, recreate=False,
         )
 
         self.assertEqual(connection.batches, [[[1, None]]])
@@ -245,7 +246,7 @@ class SendTest(unittest.TestCase):
 
         sent = sqlserver.send(
             connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
-            create=True, truncate=False, prefix="SFEX_",
+            create=True, recreate=False, prefix="SFEX_",
         )
 
         self.assertEqual(sent.table, "SFEX_Orders")
@@ -256,43 +257,60 @@ class SendTest(unittest.TestCase):
 
         sent = sqlserver.send(
             connection, "dbo", "SFEX_Orders", self.COLUMNS, self.ROWS,
-            create=True, truncate=False, prefix="SFEX_",
+            create=True, recreate=False, prefix="SFEX_",
         )
 
         self.assertEqual(sent.table, "SFEX_Orders")
 
-    def test_a_table_without_the_prefix_cannot_be_truncated(self):
-        connection = FakeConnection(columns=[("Id", "nvarchar"), ("Active", "bit")])
+    def test_a_table_without_the_prefix_cannot_be_dropped(self):
+        connection = FakeConnection()
 
         with self.assertRaises(SqlServerError) as caught:
             sqlserver.send(
                 connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
-                create=False, truncate=True, prefix="SFEX_",
+                create=False, recreate=True, prefix="SFEX_",
             )
 
         self.assertEqual(
             str(caught.exception),
-            "only tables starting with SFEX_ can be truncated",
+            "only tables starting with SFEX_ can be dropped",
         )
+        self.assertNotIn("DROP TABLE", connection.sql())
         self.assertEqual(connection.batches, [])
         self.assertTrue(connection.rolled_back)
 
-    def test_a_table_with_the_prefix_can_be_truncated(self):
-        connection = FakeConnection(columns=[("Id", "nvarchar"), ("Active", "bit")])
+    def test_a_table_with_the_prefix_can_be_dropped_and_recreated(self):
+        connection = FakeConnection()
 
-        sqlserver.send(
+        sent = sqlserver.send(
             connection, "dbo", "SFEX_Orders", self.COLUMNS, self.ROWS,
-            create=False, truncate=True, prefix="SFEX_",
+            create=False, recreate=True, prefix="SFEX_",
         )
 
-        self.assertIn("TRUNCATE TABLE [dbo].[SFEX_Orders]", connection.sql())
+        self.assertEqual(sent.table, "SFEX_Orders")
+        self.assertIn("DROP TABLE [dbo].[SFEX_Orders]", connection.sql())
+        self.assertIn("CREATE TABLE [dbo].[SFEX_Orders]", connection.sql())
+        self.assertIn("INSERT INTO [dbo].[SFEX_Orders]", connection.sql())
+
+    def test_a_recreated_table_is_built_from_the_rows(self):
+        connection = FakeConnection(columns=[("Old", "int")])
+
+        sqlserver.send(
+            connection, "dbo", "SFEX_Orders", ["Id"], [["006"]],
+            create=False, recreate=True, prefix="SFEX_",
+        )
+
+        self.assertIn(
+            "CREATE TABLE [dbo].[SFEX_Orders] ([Id] nvarchar(50) NULL)",
+            connection.sql(),
+        )
 
     def test_no_rows_still_creates_the_table(self):
         connection = FakeConnection()
 
         sent = sqlserver.send(
             connection, "dbo", "Orders", self.COLUMNS, [],
-            create=True, truncate=False,
+            create=True, recreate=False,
         )
 
         self.assertEqual(sent.rows, 0)
@@ -398,7 +416,7 @@ class BulkSendTest(unittest.TestCase):
 
         sqlserver.send(
             connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
-            create=True, truncate=False,
+            create=True, recreate=False,
         )
 
         self.assertEqual(connection.fast_flags, [True])
@@ -419,7 +437,7 @@ class BulkSendTest(unittest.TestCase):
 
         sent = sqlserver.send(
             connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
-            create=True, truncate=False,
+            create=True, recreate=False,
         )
 
         self.assertEqual(sent.rows, 2)
@@ -434,7 +452,7 @@ class BulkSendTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             sqlserver.send(
                 connection, "dbo", "Orders", self.COLUMNS, self.ROWS,
-                create=True, truncate=False,
+                create=True, recreate=False,
             )
 
         self.assertFalse(connection.committed)
@@ -460,7 +478,7 @@ class ProgressTest(unittest.TestCase):
 
         sqlserver.send(
             connection, "dbo", "Orders", ["Id"], [["1"], ["2"]],
-            create=True, truncate=False,
+            create=True, recreate=False,
             progress=lambda done, total: seen.append((done, total)),
         )
 
