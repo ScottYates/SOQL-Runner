@@ -163,6 +163,8 @@ The output view is full screen while the script runs.
 | Left / Right | moves the bar between columns while the table is on |
 | Ctrl+Left / Ctrl+Right | narrows / widens the column under the bar while the table is on |
 | Ctrl+0 or F9 | puts the column under the bar back to its automatic width |
+| F10 | cycles a true/false filter on the column under the bar: both, true, false |
+| F12 | clears every true/false filter |
 
 The table shows one column per top-level field that is not an object or a
 list, so a Salesforce record's `attributes` block is left out. A column starts
@@ -186,6 +188,17 @@ puts it back to its automatic width, and F9 does the same job. A width you set
 belongs to the login and the column name, so it comes back for any query on
 that login that returns that column, and it is saved in the history file when
 the tool exits.
+
+F10 filters a true/false column. Press it on a column whose cells all read
+`true` or `false`, in any case, and the pane shows the true rows; press it
+again for the false rows, and again to show both. An empty cell does not stop
+a column being a true/false one, and it passes neither filter. Filters on
+several columns stack, so a row is shown only when it passes every one of
+them, and F12 clears them all. The search line names the filters that are on,
+as `filter Active=true, Deleted=false`. A filter belongs to the column name,
+so it stays while more output arrives and while the table is turned off and on
+with F6; a filter whose column is no longer a true/false one is dropped. A new
+run starts with no filters.
 
 Windows Terminal binds Ctrl+0 to its own *Reset font size* action and never
 passes the key on, so there Ctrl+0 does nothing at all. F9 always arrives. To
@@ -225,7 +238,8 @@ the rows.
 Ctrl+S saves into the output folder (`output_dir`). R writes the raw output as
 `soql-output-<stamp>.txt`. T writes the table as `soql-output-<stamp>.csv`: one
 header row of column names, then the rows the pane is showing, so with F4 hide
-on and a search only the matching records are written. The CSV is UTF-8 with a
+on, a search or a true/false filter only the records on screen are written.
+The CSV is UTF-8 with a
 BOM, so Excel reads accented characters. When the output holds no JSON list of
 records, T writes nothing and the flags line says `not a JSON list of records`.
 Any key other than R or T closes the offer.
