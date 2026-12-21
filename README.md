@@ -213,6 +213,12 @@ and PageDown, and Ctrl+Home and Ctrl+End take it to the top and the bottom.
 Enter or Esc closes it and leaves the bar where it was. An empty
 cell shows `(empty)`.
 
+Every character of the value is shown: a line is broken at the width of the
+box, after a space where it can be, and nothing is dropped. Spaces and tabs
+are drawn on a slightly lighter grey background and every character outside
+ASCII on an amber one, so a trailing space or an accented letter cannot hide.
+The line under the box says which mark is which.
+
 F3 moves to the next match and Shift+F3 to the previous one, and the bar lands
 on the cell holding it; a match hidden past column 30 is still found. The
 column names are not searched. With no search running F3 and Shift+F3 do
