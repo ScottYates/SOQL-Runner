@@ -1,1 +1,2 @@
 prompt_toolkit>=3.0.53,<4
+pyodbc>=5.1,<6

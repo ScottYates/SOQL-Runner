@@ -290,9 +290,12 @@ connect with Windows authentication. `driver`, `encrypt` and
 `ODBC Driver 18 for SQL Server`, `yes` and `yes`. The password is stored in
 plain text, so keep the file out of shared repositories.
 
-The tool needs `pyodbc` and the Microsoft ODBC driver for SQL Server, neither
-of which is in `requirements.txt`: `pip install pyodbc`. Without it the tool
-runs as usual and says `pyodbc is not installed` when S is pressed.
+`pyodbc` is in `requirements.txt`, so `pip install -r requirements.txt`
+installs the Python side of it. The Microsoft ODBC driver for SQL Server is
+not a Python package and has to be installed on its own: on Windows run the
+installer from [Download ODBC Driver for SQL Server](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server).
+The tool still starts when `pyodbc` is missing and says `pyodbc is not
+installed` when S is pressed.
 
 Ctrl+Enter needs a terminal that reports it. On Windows the tool reads the
 console's key records so the key is seen; in other terminals F5 always works.
