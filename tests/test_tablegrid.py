@@ -574,3 +574,138 @@ class ManualWidthTest(unittest.TestCase):
         grid.grow_column()
 
         self.assertEqual(grid.manual_widths(), {})
+
+class BooleanFilterTest(unittest.TestCase):
+    def grid(self):
+        return TableGrid(
+            ["Name", "Active"],
+            [["a", "true"], ["b", "false"], ["c", ""], ["d", "True"]],
+        )
+
+    def test_a_column_of_true_and_false_is_a_boolean_one(self):
+        grid = self.grid()
+
+        self.assertTrue(grid.column_is_boolean(1))
+        self.assertFalse(grid.column_is_boolean(0))
+
+    def test_the_cycle_is_both_true_false_both(self):
+        grid = self.grid()
+        grid.move_column(1)
+
+        self.assertEqual(grid.cycle_filter(), (True, "true"))
+        self.assertEqual(grid.cycle_filter(), (True, "false"))
+        self.assertEqual(grid.cycle_filter(), (True, None))
+        self.assertEqual(grid.filters, {})
+
+    def test_a_filter_shows_only_the_rows_that_pass(self):
+        grid = self.grid()
+        grid.move_column(1)
+
+        grid.cycle_filter()
+
+        self.assertEqual(grid.shown_rows(), [0, 3])
+
+    def test_false_shows_the_false_rows(self):
+        grid = self.grid()
+        grid.move_column(1)
+        grid.cycle_filter()
+
+        grid.cycle_filter()
+
+        self.assertEqual(grid.shown_rows(), [1])
+
+    def test_a_blank_passes_neither(self):
+        grid = self.grid()
+        grid.move_column(1)
+
+        grid.cycle_filter()
+        self.assertNotIn(2, grid.shown_rows())
+
+        grid.cycle_filter()
+        self.assertNotIn(2, grid.shown_rows())
+
+    def test_two_columns_stack(self):
+        grid = TableGrid(
+            ["Active", "Deleted"],
+            [["true", "false"], ["true", "true"], ["false", "false"]],
+        )
+        grid.cycle_filter()
+        grid.move_column(1)
+        grid.cycle_filter()
+
+        self.assertEqual(grid.shown_rows(), [1])
+
+    def test_a_column_that_is_not_boolean_is_left_alone(self):
+        grid = self.grid()
+
+        self.assertEqual(grid.cycle_filter(), (False, None))
+        self.assertEqual(grid.filters, {})
+
+    def test_the_bar_is_kept_inside_the_rows_left(self):
+        grid = self.grid()
+        grid.move_column(1)
+        grid.move_row(3)
+
+        grid.cycle_filter()
+
+        self.assertEqual(grid.shown_rows(), [0, 3])
+        self.assertEqual(grid.row_index, 1)
+
+    def test_a_filter_that_leaves_no_rows_shows_none(self):
+        grid = TableGrid(["Active"], [["true"]])
+        grid.cycle_filter()
+
+        grid.cycle_filter()
+
+        self.assertEqual(grid.shown_rows(), [])
+        self.assertFalse(grid.has_selection())
+
+    def test_a_filter_still_works_when_no_row_is_shown(self):
+        grid = TableGrid(["Active"], [["true"]])
+        grid.cycle_filter()
+        grid.cycle_filter()
+
+        self.assertEqual(grid.cycle_filter(), (True, None))
+        self.assertEqual(grid.shown_rows(), [0])
+
+    def test_clearing_takes_every_filter_off(self):
+        grid = self.grid()
+        grid.move_column(1)
+        grid.cycle_filter()
+
+        self.assertTrue(grid.clear_filters())
+        self.assertEqual(grid.filters, {})
+        self.assertEqual(len(grid.shown_rows()), 4)
+        self.assertFalse(grid.clear_filters())
+
+    def test_pruning_drops_a_filter_whose_column_has_gone(self):
+        filters = {"Active": "true"}
+        grid = TableGrid(["Name"], [["a"], ["b"]])
+        grid.set_filters(filters)
+
+        self.assertTrue(grid.prune_filters())
+        self.assertEqual(filters, {})
+
+    def test_pruning_keeps_a_filter_whose_column_is_still_boolean(self):
+        filters = {"Active": "true"}
+        grid = TableGrid(["Active"], [["true"], ["false"]])
+        grid.set_filters(filters)
+
+        self.assertFalse(grid.prune_filters())
+        self.assertEqual(filters, {"Active": "true"})
+
+    def test_the_csv_rows_follow_the_filters(self):
+        grid = self.grid()
+        grid.move_column(1)
+        grid.cycle_filter()
+
+        self.assertEqual(grid.csv_rows(), [["a", "true"], ["d", "True"]])
+
+    def test_a_filter_and_a_hiding_search_stack(self):
+        grid = self.grid()
+        grid.move_column(1)
+        grid.cycle_filter()
+
+        grid.set_search("d", False, False, True)
+
+        self.assertEqual(grid.shown_rows(), [3])

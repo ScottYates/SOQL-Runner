@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 
 from .output import compile_needle
+from .truefalse import cell_value, column_is_boolean, next_filter
 
 # The widest a column is drawn, however long its name or its cells are.
 MAX_WIDTH = 30
@@ -127,6 +128,11 @@ class TableGrid:
         self.use_regex = False
         self.hide_non_matching = False
         self.error = ""
+        # The true/false filters, by column name. The mapping is the one the
+        # owner handed in, so every change made here is seen by the owner too.
+        self.filters: dict[str, str] = {}
+        # Which columns are true/false ones, worked out once.
+        self._boolean: list[bool] | None = None
         # The first row and the first column drawn. The pane's size is known
         # only once it has been drawn.
         self.top = 0
@@ -217,18 +223,98 @@ class TableGrid:
     def shown_rows(self) -> list[int]:
         """The data rows the pane shows: all of them, or the ones that match.
 
-        The list is built once per change and handed out again, so treat it as
-        read-only.
+        A row has to pass the search when the search hides the rest, and then
+        every true/false filter. The list is built once per change and handed
+        out again, so treat it as read-only.
         """
         if self._shown is None:
+            rows = list(range(self.row_count))
             if self.needle and self.hide_non_matching:
                 matched = {match.row for match in self._matches}
-                self._shown = [
-                    index for index in range(self.row_count) if index in matched
+                rows = [index for index in rows if index in matched]
+            for name, state in self.filters.items():
+                if name not in self.columns:
+                    continue
+                column = self.columns.index(name)
+                rows = [
+                    index
+                    for index in rows
+                    if cell_value(self._rows[index][column]) == state
                 ]
-            else:
-                self._shown = list(range(self.row_count))
+            self._shown = rows
         return self._shown
+
+    def set_filters(self, filters: dict[str, str]) -> None:
+        """Take the true/false filters, by column name.
+
+        The mapping itself is kept rather than copied, so whoever owns it sees
+        every change made here.
+        """
+        self.filters = filters
+        self._shown = None
+
+    def boolean_columns(self) -> list[bool]:
+        """For every column, whether it is a true/false column."""
+        if self._boolean is None:
+            self._boolean = [
+                column_is_boolean(
+                    self._rows[row][column] for row in range(self.row_count)
+                )
+                for column in range(self.column_count)
+            ]
+        return self._boolean
+
+    def column_is_boolean(self, column: int) -> bool:
+        """Whether a column holds nothing but true, false and empty cells."""
+        if not self.columns:
+            return False
+        return self.boolean_columns()[column]
+
+    def cycle_filter(self) -> tuple[bool, str | None]:
+        """Put the column under the bar on its next filter: both, true, false.
+
+        Returns whether the column is a true/false one, and the state it is on
+        now: 'true', 'false', or None when the filter is off.
+        """
+        if not self.columns or not self.column_is_boolean(self.column_index):
+            return (False, None)
+        name = self.columns[self.column_index]
+        state = next_filter(self.filters.get(name))
+        if state is None:
+            self.filters.pop(name, None)
+        else:
+            self.filters[name] = state
+        self._after_filter_change()
+        return (True, state)
+
+    def clear_filters(self) -> bool:
+        """Take every filter off; False when there was none to take off."""
+        if not self.filters:
+            return False
+        self.filters.clear()
+        self._after_filter_change()
+        return True
+
+    def prune_filters(self) -> bool:
+        """Drop the filters whose column has gone or is no longer true/false."""
+        keep = {
+            name: state
+            for name, state in self.filters.items()
+            if name in self.columns
+            and self.column_is_boolean(self.columns.index(name))
+        }
+        if len(keep) == len(self.filters):
+            return False
+        self.filters.clear()
+        self.filters.update(keep)
+        self._after_filter_change()
+        return True
+
+    def _after_filter_change(self) -> None:
+        """Show the rows the filters leave, with the bar inside them."""
+        self._shown = None
+        self._clamp()
+        self.reveal()
 
     def has_selection(self) -> bool:
         """Whether there is a cell for the bar to sit on."""
