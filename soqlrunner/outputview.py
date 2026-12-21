@@ -79,6 +79,9 @@ class OutputView:
         # The widths set by hand, by column name. Every grid built here is
         # handed this mapping, so a rebuild keeps them.
         self.widths: dict[str, int] = {}
+        # The true/false filters, by column name. Every grid built here is
+        # handed this mapping, so a rebuild keeps them.
+        self.filters: dict[str, str] = {}
         self.message = ""
 
     @property
@@ -111,6 +114,7 @@ class OutputView:
             return False
         grid = TableGrid(*data)
         grid.set_widths(self.widths)
+        grid.set_filters(self.filters)
         if self.grid is not None:
             # More output arrived while the table was on, so the bar and the
             # search carry over to the new grid.
@@ -119,6 +123,9 @@ class OutputView:
             grid.set_search(
                 self.needle, self.match_case, self.use_regex, self.hide_non_matching
             )
+        # A filter whose column has gone, or is no longer a true/false one,
+        # cannot be kept.
+        grid.prune_filters()
         self.grid = grid
         self.table = True
         return True
@@ -231,6 +238,29 @@ class OutputView:
         if self.grid is not None:
             self.grid.reset_column()
 
+    def cycle_filter(self) -> None:
+        """Put the column under the bar on its next true/false filter."""
+        if self.grid is None or not self.grid.columns:
+            return
+        name = self.grid.columns[self.grid.column_index]
+        applied, state = self.grid.cycle_filter()
+        if not applied:
+            self.message = "not a true/false column"
+            return
+        self.message = f"{name} = {state or 'both'}"
+
+    def clear_filters(self) -> None:
+        """Take every true/false filter off."""
+        if self.grid is None:
+            return
+        self.message = (
+            "filters cleared" if self.grid.clear_filters() else "no filters to clear"
+        )
+
+    def filter_summary(self) -> str:
+        """'Active=true, Deleted=false' for the filters on, or ''."""
+        return ", ".join(f"{name}={state}" for name, state in self.filters.items())
+
     def selected_cell(self) -> tuple[str, str] | None:
         """The title and the whole value of the cell the bar is on, or None."""
         if self.grid is None or not self.grid.has_selection():
@@ -342,6 +372,7 @@ class OutputView:
         grid.set_search(
             self.needle, self.match_case, self.use_regex, self.hide_non_matching
         )
+        grid.set_filters(self.filters)
         path = self._new_output_path(folder, ".csv")
         if path is None:
             return

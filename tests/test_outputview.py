@@ -698,3 +698,108 @@ class TableWidthTest(unittest.TestCase):
         view.reset_column()
 
         self.assertIsNone(view.grid)
+
+class BooleanFilterTest(unittest.TestCase):
+    RECORDS = [
+        '[{"Id": "1", "Name": "a", "Active": true},',
+        ' {"Id": "2", "Name": "b", "Active": false},',
+        ' {"Id": "3", "Name": "c", "Active": true}]',
+    ]
+
+    def setUp(self):
+        TMP_ROOT.mkdir(parents=True, exist_ok=True)
+        self._scratch = TemporaryDirectory(dir=TMP_ROOT)
+        self.addCleanup(self._scratch.cleanup)
+        self.tmp = Path(self._scratch.name)
+
+    def view(self):
+        view = OutputView()
+        view.append_lines(self.RECORDS)
+        view.toggle_table()
+        return view
+
+    def test_a_filter_shows_only_the_rows_that_pass(self):
+        view = self.view()
+        view.select_column(2)
+
+        view.cycle_filter()
+
+        self.assertEqual(view.grid.shown_rows(), [0, 2])
+        self.assertEqual(view.message, "Active = true")
+
+    def test_the_message_says_when_the_column_is_not_true_false(self):
+        view = self.view()
+
+        view.cycle_filter()
+
+        self.assertEqual(view.message, "not a true/false column")
+        self.assertEqual(view.filters, {})
+
+    def test_a_filter_survives_more_output(self):
+        view = self.view()
+        view.select_column(2)
+        view.cycle_filter()
+
+        view.append_lines(["done"])
+
+        self.assertEqual(view.filters, {"Active": "true"})
+        self.assertEqual(view.grid.shown_rows(), [0, 2])
+
+    def test_a_filter_survives_turning_the_table_off_and_on(self):
+        view = self.view()
+        view.select_column(2)
+        view.cycle_filter()
+
+        view.toggle_table()
+        view.toggle_table()
+
+        self.assertEqual(view.filters, {"Active": "true"})
+        self.assertEqual(view.grid.shown_rows(), [0, 2])
+
+    def test_a_filter_whose_column_has_gone_is_dropped_on_a_rebuild(self):
+        view = self.view()
+        view.filters["Gone"] = "true"
+
+        view.append_lines(["done"])
+
+        self.assertEqual(view.filters, {})
+
+    def test_clearing_the_filters_says_what_happened(self):
+        view = self.view()
+        view.select_column(2)
+        view.cycle_filter()
+
+        view.clear_filters()
+
+        self.assertEqual(view.filters, {})
+        self.assertEqual(view.message, "filters cleared")
+
+        view.clear_filters()
+
+        self.assertEqual(view.message, "no filters to clear")
+
+    def test_the_summary_names_every_filter(self):
+        view = self.view()
+        view.select_column(2)
+        view.cycle_filter()
+
+        self.assertEqual(view.filter_summary(), "Active=true")
+
+    def test_the_csv_holds_the_rows_the_pane_shows(self):
+        view = self.view()
+        view.select_column(2)
+        view.cycle_filter()
+
+        view.save_table_csv(self.tmp)
+
+        path = next(self.tmp.glob("soql-output-*.csv"))
+        with path.open(encoding="utf-8-sig", newline="") as handle:
+            rows = list(csv.reader(handle))
+        self.assertEqual(
+            rows,
+            [
+                ["Id", "Name", "Active"],
+                ["1", "a", "True"],
+                ["3", "c", "True"],
+            ],
+        )
