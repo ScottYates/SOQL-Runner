@@ -2,6 +2,7 @@
 
 import sys
 import unittest
+from datetime import datetime
 from unittest import mock
 
 from soqlrunner import sqlserver
@@ -530,3 +531,40 @@ class TextStepTest(unittest.TestCase):
         )
 
         self.assertIn("[Id] nvarchar(10) NULL", connection.sql())
+
+
+class DateNameSendTest(unittest.TestCase):
+    def test_a_date_named_column_is_created_as_a_datetime2(self):
+        connection = FakeConnection()
+
+        sqlserver.send(
+            connection, "dbo", "Orders", ["Id", "CreatedDate"],
+            [["006", "2024-01-31T10:00:00.000+0000"]],
+            create=True, recreate=False,
+        )
+
+        self.assertIn(
+            "CREATE TABLE [dbo].[Orders] "
+            "([Id] nvarchar(50) NULL, [CreatedDate] datetime2 NULL)",
+            connection.sql(),
+        )
+        self.assertEqual(
+            connection.batches,
+            [[["006", datetime(2024, 1, 31, 10, 0, 0)]]],
+        )
+
+    def test_a_renamed_column_is_judged_by_the_name_the_query_gave(self):
+        connection = FakeConnection()
+
+        sqlserver.send(
+            connection, "dbo", "Orders", ["CreatedDate", "createddate"],
+            [
+                [
+                    "2024-01-31T10:00:00.000+0000",
+                    "2024-01-31T11:00:00.000+0000",
+                ]
+            ],
+            create=True, recreate=False,
+        )
+
+        self.assertIn("[createddate_2] datetime2 NULL", connection.sql())

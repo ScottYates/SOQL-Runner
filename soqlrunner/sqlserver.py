@@ -255,7 +255,9 @@ def send(
             renamed = tuple(changed)
             step = sqltypes.TEXT_STEP if step is None else step
             kinds = [
-                sqltypes.column_type((row[index] for row in rows), step)
+                sqltypes.column_type(
+                    (row[index] for row in rows), step, name=columns[index]
+                )
                 for index in range(len(columns))
             ]
             targets = names
