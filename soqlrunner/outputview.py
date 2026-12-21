@@ -362,17 +362,29 @@ class OutputView:
             return
         self.message = f"saved {path}"
 
-    def save_table_csv(self, folder: Path) -> None:
-        """Write the table rows the pane is showing as CSV, and say what happened."""
+    def export_table(self) -> tuple[list[str], list[list[str]]] | None:
+        """The columns and the rows the pane is showing, or None without a table.
+
+        The search, F4 hide and the true/false filters all apply, exactly as
+        they do for the CSV.
+        """
         data = table_data("\n".join(self.buffer.lines()))
         if data is None:
-            self.message = "not a JSON list of records"
-            return
+            return None
         grid = TableGrid(*data)
         grid.set_search(
             self.needle, self.match_case, self.use_regex, self.hide_non_matching
         )
         grid.set_filters(self.filters)
+        return grid.columns, grid.csv_rows()
+
+    def save_table_csv(self, folder: Path) -> None:
+        """Write the table rows the pane is showing as CSV, and say what happened."""
+        data = self.export_table()
+        if data is None:
+            self.message = "not a JSON list of records"
+            return
+        columns, rows = data
         path = self._new_output_path(folder, ".csv")
         if path is None:
             return
@@ -381,8 +393,8 @@ class OutputView:
             # and newline="" leaves the line endings to the csv writer.
             with path.open("w", encoding="utf-8-sig", newline="") as handle:
                 writer = csv.writer(handle)
-                writer.writerow(grid.columns)
-                for row in grid.csv_rows():
+                writer.writerow(columns)
+                for row in rows:
                     writer.writerow(row)
         except OSError as exc:
             self.message = f"could not save: {exc}"

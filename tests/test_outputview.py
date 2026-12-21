@@ -803,3 +803,49 @@ class BooleanFilterTest(unittest.TestCase):
                 ["3", "c", "True"],
             ],
         )
+
+class ExportTableTest(unittest.TestCase):
+    RECORDS = [
+        '[{"Id": "1", "Name": "a", "Active": true},',
+        ' {"Id": "2", "Name": "b", "Active": false},',
+        ' {"Id": "3", "Name": "c", "Active": true}]',
+    ]
+
+    def view(self):
+        view = OutputView()
+        view.append_lines(self.RECORDS)
+        view.toggle_table()
+        return view
+
+    def test_the_columns_and_every_row(self):
+        view = self.view()
+
+        columns, rows = view.export_table()
+
+        self.assertEqual(columns, ["Id", "Name", "Active"])
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows[0], ["1", "a", "True"])
+
+    def test_a_hiding_search_leaves_only_the_matching_rows(self):
+        view = self.view()
+        view.apply_search("b")
+        view.toggle_hide()
+
+        _columns, rows = view.export_table()
+
+        self.assertEqual(rows, [["2", "b", "False"]])
+
+    def test_a_true_false_filter_leaves_only_the_rows_that_pass(self):
+        view = self.view()
+        view.select_column(2)
+        view.cycle_filter()
+
+        _columns, rows = view.export_table()
+
+        self.assertEqual([row[0] for row in rows], ["1", "3"])
+
+    def test_output_that_is_not_a_table_gives_nothing(self):
+        view = OutputView()
+        view.append_lines(["one", "two"])
+
+        self.assertIsNone(view.export_table())
