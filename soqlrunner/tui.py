@@ -33,7 +33,7 @@ from .objects import Object, object_table, parse_objects
 from .outputview import OutputView
 from . import sqlserver
 from .sqltypes import has_prefix, prefixed_name, quote_identifier, split_table_name
-from .tablegrid import TableGrid
+from .tablegrid import TableGrid, describe_sort
 from .celltext import NON_ASCII, SPACE, marked_line, wrap_value
 from .runner import ScriptRunner
 from .schema import Field, parse_schema
@@ -372,6 +372,10 @@ class Tui:
         # The table the list is drawn with; None while the request is loading
         # or has failed.
         self._objects_grid: TableGrid | None = None
+        # The sort of the objects table, by column name. Every grid built here
+        # is handed it, so a rebuild keeps it.
+        self._objects_sort_column: str | None = None
+        self._objects_sort_descending = False
         # The results the tools returned, kept for a day in a file beside the
         # config; it replaces the dictionaries that held them for the session.
         self._cache = ResultCache(default_cache_path(settings.config_path))
@@ -1007,6 +1011,10 @@ class Tui:
                 # The whole value, so a cell cut short in the table can still
                 # be read.
                 parts.append(self._objects_grid.selected_value())
+            if self._objects_grid is not None:
+                summary = describe_sort(self._objects_grid.sort_state())
+                if summary:
+                    parts.append(summary)
         if self._objects_message:
             parts.append(self._objects_message)
         return [("", " " + "   ".join(parts))]
@@ -1016,7 +1024,8 @@ class Tui:
             (
                 "class:hint",
                 " Enter use table   Esc cancel   Arrows move   PgUp/PgDn page   "
-                "Home/End column   Ctrl+Home/End row   F5 refresh   Ctrl+Q quit",
+                "Home/End column   Ctrl+Home/End row   F1 sort   F5 refresh   "
+                "Ctrl+Q quit",
             )
         ]
 
@@ -1622,6 +1631,13 @@ class Tui:
                     ]
                 )
             )
+            self._objects_grid.set_sort(
+                self._objects_sort_column, self._objects_sort_descending
+            )
+            # A sort by a column this table does not hold cannot be kept.
+            self._objects_sort_column, self._objects_sort_descending = (
+                self._objects_grid.sort_state()
+            )
         else:
             self._objects_grid = None
 
@@ -1661,11 +1677,21 @@ class Tui:
             return
         self._objects_grid.jump_column(last)
 
+    def _cycle_object_sort(self) -> None:
+        """F1: put the column under the bar on its next sort."""
+        grid = self._objects_grid
+        if grid is None or not grid.columns:
+            return
+        self._objects_sort_column, self._objects_sort_descending = grid.cycle_sort()
+
     def _choose_object(self) -> None:
         """Enter: put the object under the bar in the query as its table."""
-        if self._objects_state != "ready" or not self._objects_matches:
+        grid = self._objects_grid
+        if self._objects_state != "ready" or grid is None or not grid.has_selection():
             return
-        name = self._objects_matches[self.objects_index].text
+        # The bar's place among the rows shown is not the row it came from
+        # once a sort has moved them, so the row is asked of the grid.
+        name = self._objects_matches[grid.shown_rows()[grid.row_index]].text
         query = self.editor.text
         if not query.strip():
             # Nothing to put the table into, so a query is started from it.
@@ -2609,6 +2635,10 @@ class Tui:
         @bindings.add("f5", filter=objects)
         def _objects_refresh(event):
             self.refresh_objects()
+
+        @bindings.add("f1", filter=objects)
+        def _objects_sort(event):
+            self._cycle_object_sort()
 
         # The cell dialog. The catch-all keeps every other key out of the
         # Find line while the dialog is open; the named keys below still win.

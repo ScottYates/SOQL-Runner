@@ -3434,6 +3434,114 @@ class ResultCacheTest(TuiTestCase):
         self.assertEqual(tui.fields_state, "loading")
 
 
+class ObjectsSortTest(TuiTestCase):
+    """F1 sorts the objects table, and Enter follows the bar."""
+
+    def objects_settings(self):
+        return make_settings(self.tmp, objects=True)
+
+    async def open_objects(self, chunks=()):
+        return await self.drive(
+            [ENTER, F8, *chunks],
+            settings=self.objects_settings(),
+            runner_factory=self.factory(lambda: FakeRunner(lines=OBJECTS_ROWS)),
+        )
+
+    async def test_f1_sorts_the_column_under_the_bar(self):
+        tui = await self.open_objects([F1])
+
+        self.assertEqual(tui._objects_grid.sort_state(), ("API Name", False))
+        self.assertEqual(tui._objects_grid.shown_rows(), [0, 1, 2])
+
+    async def test_f1_cycles_to_descending_and_back_to_unsorted(self):
+        tui = await self.open_objects([F1, F1])
+
+        self.assertEqual(tui._objects_grid.sort_state(), ("API Name", True))
+        self.assertEqual(tui._objects_grid.shown_rows(), [2, 1, 0])
+
+        tui = await self.open_objects([F1, F1, F1])
+
+        self.assertEqual(tui._objects_grid.sort_state(), (None, False))
+        self.assertEqual(tui._objects_grid.shown_rows(), [0, 1, 2])
+
+    async def test_the_sort_survives_typing_in_the_filter(self):
+        tui = await self.open_objects([F1, F1, "acc"])
+
+        grid = tui._objects_grid
+        names = [grid.cell(row, 0) for row in grid.shown_rows()]
+
+        self.assertEqual(grid.sort_state(), ("API Name", True))
+        self.assertEqual(len(names), 2)
+        self.assertEqual(names, sorted(names, reverse=True))
+
+    async def test_a_sort_by_a_column_that_is_gone_is_dropped(self):
+        tui = await self.open_objects()
+        tui._objects_sort_column = "Gone"
+
+        tui._refresh_objects_matches()
+
+        self.assertEqual(tui._objects_grid.sort_state(), (None, False))
+        self.assertIsNone(tui._objects_sort_column)
+
+    async def test_enter_uses_the_object_under_the_bar_after_a_sort(self):
+        tui = await self.open_objects([F1, F1, CTRL_HOME, ENTER])
+
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Custom_Object__c")
+        self.assertEqual(tui.view, "main")
+
+    async def test_the_status_line_names_the_sort(self):
+        tui = await self.open_objects([F1])
+
+        self.assertIn("sorted API Name asc", row_text(tui._objects_status_text()))
+
+    async def test_the_hint_line_names_the_sort_key(self):
+        tui = await self.open_objects()
+
+        self.assertIn("F1 sort", row_text(tui._objects_hint_text()))
+
+    async def test_the_sorted_column_is_marked_in_the_header(self):
+        tui = await self.open_objects([F1])
+
+        header = row_text(tui._objects_rows(4, 120)[0])
+
+        self.assertIn("API Name", header)
+        self.assertEqual(header.count("▲"), 1)
+
+
+class SortMarkerTest(TuiTestCase):
+    """The output table marks the column it is sorted by."""
+
+    RECORDS = (
+        '[{"Id": "1", "Name": "Widget"},'
+        ' {"Id": "2", "Name": "Gadget"},'
+        ' {"Id": "3", "Name": "Doodad"}]'
+    )
+
+    async def table(self, chunks):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        return await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F6, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+        )
+
+    async def test_the_header_marks_the_column_sorted_ascending(self):
+        tui = await self.table([RIGHT, F1])
+
+        header = row_text(tui._output_rows(10, 80)[0])
+
+        self.assertEqual(header.count("▲"), 1)
+
+    async def test_the_header_marks_the_column_sorted_descending(self):
+        tui = await self.table([RIGHT, F1, F1])
+
+        header = row_text(tui._output_rows(10, 80)[0])
+
+        self.assertEqual(header.count("▼"), 1)
+
+
 class SortKeysTest(TuiTestCase):
     """F1 sorts the column under the bar in the table view."""
 
