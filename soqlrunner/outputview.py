@@ -82,6 +82,10 @@ class OutputView:
         # The true/false filters, by column name. Every grid built here is
         # handed this mapping, so a rebuild keeps them.
         self.filters: dict[str, str] = {}
+        # The sort, by column name. Every grid built here is handed it, so a
+        # rebuild keeps it.
+        self.sort_column: str | None = None
+        self.sort_descending = False
         self.message = ""
 
     @property
@@ -115,6 +119,11 @@ class OutputView:
         grid = TableGrid(*data)
         grid.set_widths(self.widths)
         grid.set_filters(self.filters)
+        if self.sort_column is not None and self.sort_column not in grid.columns:
+            # A sort whose column has gone cannot be kept.
+            self.sort_column = None
+            self.sort_descending = False
+        grid.set_sort(self.sort_column, self.sort_descending)
         if self.grid is not None:
             # More output arrived while the table was on, so the bar and the
             # search carry over to the new grid.
@@ -261,6 +270,25 @@ class OutputView:
         """'Active=true, Deleted=false' for the filters on, or ''."""
         return ", ".join(f"{name}={state}" for name, state in self.filters.items())
 
+    def cycle_sort(self) -> None:
+        """Put the column under the bar on its next sort and say what happened."""
+        if self.grid is None or not self.grid.columns:
+            return
+        name = self.grid.columns[self.grid.column_index]
+        self.sort_column, self.sort_descending = self.grid.cycle_sort()
+        if self.sort_column is None:
+            self.message = f"{name} unsorted"
+        elif self.sort_descending:
+            self.message = f"{name} sorted descending"
+        else:
+            self.message = f"{name} sorted ascending"
+
+    def sort_summary(self) -> str:
+        """'sorted Name asc' while a sort is on, or ''."""
+        if self.sort_column is None:
+            return ""
+        return f"sorted {self.sort_column} {'desc' if self.sort_descending else 'asc'}"
+
     def selected_cell(self) -> tuple[str, str] | None:
         """The title and the whole value of the cell the bar is on, or None."""
         if self.grid is None or not self.grid.has_selection():
@@ -376,6 +404,7 @@ class OutputView:
             self.needle, self.match_case, self.use_regex, self.hide_non_matching
         )
         grid.set_filters(self.filters)
+        grid.set_sort(self.sort_column, self.sort_descending)
         return grid.columns, grid.csv_rows()
 
     def save_table_csv(self, folder: Path) -> None:

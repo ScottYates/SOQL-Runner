@@ -849,3 +849,92 @@ class ExportTableTest(unittest.TestCase):
         view.append_lines(["one", "two"])
 
         self.assertIsNone(view.export_table())
+
+
+class SortTest(unittest.TestCase):
+    RECORDS = [
+        '[{"Id": "1", "Name": "b"},',
+        ' {"Id": "2", "Name": "a"},',
+        ' {"Id": "3", "Name": "c"}]',
+    ]
+
+    def view(self):
+        view = OutputView()
+        view.append_lines(self.RECORDS)
+        view.toggle_table()
+        # The bar starts on Id; these tests sort by Name.
+        view.select_column(1)
+        return view
+
+    def test_the_message_names_the_column_and_the_state(self):
+        view = self.view()
+
+        view.cycle_sort()
+
+        self.assertEqual(view.message, "Name sorted ascending")
+        self.assertEqual((view.sort_column, view.sort_descending), ("Name", False))
+
+        view.cycle_sort()
+
+        self.assertEqual(view.message, "Name sorted descending")
+
+        view.cycle_sort()
+
+        self.assertEqual(view.message, "Name unsorted")
+        self.assertIsNone(view.sort_column)
+
+    def test_the_rows_come_out_in_the_sorted_order(self):
+        view = self.view()
+
+        view.cycle_sort()
+
+        self.assertEqual(view.grid.shown_rows(), [1, 0, 2])
+
+    def test_the_summary_names_the_sort(self):
+        view = self.view()
+
+        self.assertEqual(view.sort_summary(), "")
+
+        view.cycle_sort()
+
+        self.assertEqual(view.sort_summary(), "sorted Name asc")
+
+        view.cycle_sort()
+
+        self.assertEqual(view.sort_summary(), "sorted Name desc")
+
+    def test_the_sort_survives_more_output(self):
+        view = self.view()
+        view.cycle_sort()
+
+        view.append_lines(["done"])
+
+        self.assertEqual(view.sort_column, "Name")
+        self.assertEqual(view.grid.shown_rows(), [1, 0, 2])
+
+    def test_the_sort_survives_turning_the_table_off_and_on(self):
+        view = self.view()
+        view.cycle_sort()
+
+        view.toggle_table()
+        view.toggle_table()
+
+        self.assertEqual(view.sort_column, "Name")
+        self.assertEqual(view.grid.shown_rows(), [1, 0, 2])
+
+    def test_a_sort_whose_column_has_gone_is_dropped_on_a_rebuild(self):
+        view = self.view()
+        view.sort_column = "Gone"
+
+        view.append_lines(["done"])
+
+        self.assertIsNone(view.sort_column)
+        self.assertEqual(view.grid.shown_rows(), [0, 1, 2])
+
+    def test_the_export_follows_the_sort(self):
+        view = self.view()
+        view.cycle_sort()
+
+        _columns, rows = view.export_table()
+
+        self.assertEqual([row[1] for row in rows], ["a", "b", "c"])
