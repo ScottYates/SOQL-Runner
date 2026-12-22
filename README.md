@@ -96,6 +96,9 @@ written by the tool and can be edited by hand.
 One section per login, numbered in order, oldest first. A query is stored
 on one line with `\n` for a line break.
 
+Ctrl+Delete in the history box deletes the query under the bar and rewrites the
+file at once. Delete on its own still edits the filter line.
+
 Before a query is saved it is tidied: carriage returns are removed, trailing
 spaces and tabs go from every line, runs of blank lines collapse to one, and
 blank lines at the start and the end are removed. Leading spaces stay, so
@@ -123,6 +126,7 @@ rows.
 | Ctrl+Home / Ctrl+End | editor | start or end of the whole query |
 | Enter | login | picks the highlighted login and moves to its history |
 | Enter | history | puts the highlighted query in the editor |
+| Ctrl+Delete | history | deletes the highlighted saved query and rewrites the history file |
 | Enter | editor | new line |
 | Ctrl+Enter | editor | runs |
 | F5 | three boxes | runs |

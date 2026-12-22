@@ -707,6 +707,7 @@ class Tui:
             "F5 run",
             "F7 fields",
             "F8 objects",
+            "Ctrl+Delete delete",
         ]
         if len(self.settings.scripts) > 1:
             hints.append("F2 next script")

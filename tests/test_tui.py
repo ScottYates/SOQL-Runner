@@ -3041,3 +3041,8 @@ class HistoryDeleteTest(TuiTestCase):
 
         self.assertIn("Could not save the history file", tui.message)
         self.assertEqual([match.text for match in tui.history_matches], ["SELECT 1"])
+
+    async def test_the_hint_line_names_ctrl_delete(self):
+        tui = await self.drive([])
+
+        self.assertIn("Ctrl+Delete delete", row_text(tui._hint_text()))
