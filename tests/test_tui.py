@@ -64,6 +64,8 @@ END = "\x1b[F"
 CTRL_HOME = "\x1b[1;5H"
 CTRL_END = "\x1b[1;5F"
 CTRL_LEFT = "\x1b[1;5D"
+DELETE = "\x1b[3~"
+CTRL_DELETE = "\x1b[3;5~"
 CTRL_RIGHT = "\x1b[1;5C"
 CTRL_0 = "\x1b[1;5p"
 
@@ -2887,3 +2889,155 @@ class SqlSaveTest(TuiTestCase):
         )
 
         self.assertIn("nvarchar(10)", connection.sql())
+
+
+class HistoryDeleteTest(TuiTestCase):
+    """Ctrl+Delete takes the query under the history bar out of the file."""
+
+    def settings_and_history(self, *queries):
+        settings = make_settings(self.tmp)
+        return settings, self.history_with(settings, "ABC-DEV-UAT", *queries)
+
+    def reloaded(self, settings):
+        store = History(settings.history_path, settings.history_limit)
+        store.load()
+        return store
+
+    async def test_ctrl_delete_removes_the_row_under_the_bar(self):
+        settings, history = self.settings_and_history(
+            "SELECT 1", "SELECT 2", "SELECT 3"
+        )
+
+        tui = await self.drive(
+            [ENTER, CTRL_DELETE], settings=settings, history=history
+        )
+
+        # The list shows the newest first, so SELECT 3 was under the bar.
+        self.assertEqual(
+            [match.text for match in tui.history_matches], ["SELECT 2", "SELECT 1"]
+        )
+        self.assertEqual(tui.message, "Deleted 1 saved query from ABC-DEV-UAT.")
+        self.assertEqual(
+            self.reloaded(settings).queries("ABC-DEV-UAT"), ["SELECT 1", "SELECT 2"]
+        )
+
+    async def test_the_bar_stays_on_the_row_that_takes_its_place(self):
+        settings, history = self.settings_and_history(
+            "SELECT 1", "SELECT 2", "SELECT 3"
+        )
+
+        tui = await self.drive(
+            [ENTER, DOWN, CTRL_DELETE], settings=settings, history=history
+        )
+
+        self.assertEqual(tui.history_index, 1)
+        self.assertEqual(tui.history_matches[1].text, "SELECT 1")
+
+    async def test_the_bar_moves_up_when_the_last_row_goes(self):
+        settings, history = self.settings_and_history("SELECT 1", "SELECT 2")
+
+        tui = await self.drive(
+            [ENTER, DOWN, CTRL_DELETE], settings=settings, history=history
+        )
+
+        self.assertEqual([match.text for match in tui.history_matches], ["SELECT 2"])
+        self.assertEqual(tui.history_index, 0)
+
+    async def test_the_preview_follows_the_bar(self):
+        settings, history = self.settings_and_history("SELECT 1", "SELECT 2")
+
+        tui = await self.drive(
+            [ENTER, CTRL_DELETE], settings=settings, history=history
+        )
+
+        self.assertEqual(tui.editor.text, "SELECT 1")
+
+    async def test_the_editor_keeps_its_text_when_the_last_row_goes(self):
+        settings, history = self.settings_and_history("SELECT 1")
+
+        tui = await self.drive(
+            [ENTER, CTRL_DELETE], settings=settings, history=history
+        )
+
+        self.assertEqual(tui.history_matches, [])
+        self.assertEqual(tui.editor.text, "SELECT 1")
+
+    async def test_with_a_filter_only_the_visible_row_goes(self):
+        settings, history = self.settings_and_history(
+            "SELECT Alpha", "SELECT Beta", "SELECT Gamma"
+        )
+
+        tui = await self.drive(
+            [ENTER, "gam", CTRL_DELETE], settings=settings, history=history
+        )
+
+        self.assertEqual(tui.history_matches, [])
+        self.assertEqual(
+            self.reloaded(settings).queries("ABC-DEV-UAT"),
+            ["SELECT Alpha", "SELECT Beta"],
+        )
+
+    async def test_a_filter_that_matches_nothing_does_nothing(self):
+        settings, history = self.settings_and_history("SELECT 1")
+
+        tui = await self.drive(
+            [ENTER, "zzz", CTRL_DELETE], settings=settings, history=history
+        )
+
+        self.assertEqual(tui.message, "")
+        self.assertEqual(history.queries("ABC-DEV-UAT"), ["SELECT 1"])
+        self.assertFalse(settings.history_path.exists())
+
+    async def test_delete_on_its_own_still_edits_the_filter_line(self):
+        settings, history = self.settings_and_history("SELECT 1")
+
+        tui = await self.drive(
+            [ENTER, "abc", LEFT, DELETE], settings=settings, history=history
+        )
+
+        self.assertEqual(tui.history_filter.text, "ab")
+
+    async def test_ctrl_delete_does_nothing_in_the_login_box(self):
+        settings, history = self.settings_and_history("SELECT 1")
+
+        tui = await self.drive([CTRL_DELETE], settings=settings, history=history)
+
+        self.assertEqual(tui.message, "")
+        self.assertEqual(history.queries("ABC-DEV-UAT"), ["SELECT 1"])
+        self.assertFalse(settings.history_path.exists())
+
+    async def test_ctrl_delete_does_nothing_in_the_editor(self):
+        settings, history = self.settings_and_history("SELECT 1", "SELECT 2")
+
+        tui = await self.drive(
+            [ENTER, ENTER, CTRL_DELETE], settings=settings, history=history
+        )
+
+        self.assertTrue(tui.app.layout.has_focus(tui.editor))
+        self.assertEqual(history.queries("ABC-DEV-UAT"), ["SELECT 1", "SELECT 2"])
+        self.assertFalse(settings.history_path.exists())
+
+    async def test_an_empty_history_does_nothing(self):
+        settings = make_settings(self.tmp)
+        history = History(settings.history_path, settings.history_limit)
+
+        tui = await self.drive([ENTER], settings=settings, history=history)
+        tui._delete_history_entry()
+
+        self.assertEqual(tui.history_matches, [])
+        self.assertEqual(tui.message, "")
+
+    async def test_a_file_that_cannot_be_written_says_so(self):
+        blocker = self.tmp / "blocker"
+        blocker.write_text("not a folder\n", encoding="utf-8")
+        settings = replace(
+            make_settings(self.tmp), history_path=blocker / "query-history.ini"
+        )
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT 1", "SELECT 2")
+
+        tui = await self.drive(
+            [ENTER, CTRL_DELETE], settings=settings, history=history
+        )
+
+        self.assertIn("Could not save the history file", tui.message)
+        self.assertEqual([match.text for match in tui.history_matches], ["SELECT 1"])

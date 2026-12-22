@@ -1226,6 +1226,30 @@ class Tui:
         self.app.layout.focus(self.editor)
         self._refresh_status()
 
+    def _delete_history_entry(self) -> None:
+        """Ctrl+Delete: take the query under the history bar out of the file."""
+        if self._login is None or not self._history_matches:
+            return
+        query = self._history_matches[self._history_index].text
+        if not self.history.remove(self._login, query):
+            return
+        index = self._history_index
+        top = self._history_top
+        self._reload_history()
+        # The bar stays on the row that slid up into its place.
+        self._history_index = min(index, max(len(self._history_matches) - 1, 0))
+        self._history_top = _reveal(
+            len(self._history_matches), self._history_index, top, self._history_height
+        )
+        self._preview_history()
+        try:
+            self.history.save()
+        except OSError as exc:
+            self._message = f"Could not save the history file: {exc}"
+            self._refresh_status()
+            return
+        self._message = f"Deleted 1 saved query from {self._login}."
+
     def run_query(self) -> None:
         """Run the configured script with the selected login and the query."""
         if not self.settings.logins:
@@ -2225,6 +2249,12 @@ class Tui:
         @bindings.add("enter", filter=main & history)
         def _enter_history(event):
             self._select_history()
+
+        # Ctrl+Delete takes the query under the bar out of the history file;
+        # Delete on its own still edits the filter line.
+        @bindings.add("c-delete", filter=main & history)
+        def _delete_history(event):
+            self._delete_history_entry()
 
         @bindings.add("escape", filter=main & history)
         def _escape_history(event):
