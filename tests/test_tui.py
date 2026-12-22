@@ -10,6 +10,7 @@ import asyncio
 import sys
 import unittest
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,6 +22,7 @@ from prompt_toolkit.output.base import DummyOutput
 from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from soqlrunner import celltext
+from soqlrunner.cache import ResultCache, default_cache_path
 from soqlrunner.history import History
 from soqlrunner.runner import RunResult, ScriptRunner
 from soqlrunner.settings import (
@@ -3183,3 +3185,90 @@ class TextEditingKeysTest(TuiTestCase):
         )
 
         self.assertEqual(tui.objects_filter.buffer.cursor_position, 4)
+
+
+class ResultCacheTest(TuiTestCase):
+    """The results kept for a day in soql-cache.txt."""
+
+    async def test_f7_with_a_fresh_entry_does_not_run_the_tool(self):
+        settings = make_settings(self.tmp, schema=True)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+        cache = ResultCache(default_cache_path(settings.config_path))
+        cache.put_fields("ABC-DEV-UAT", "Account", SCHEMA_ROWS)
+        cache.save()
+
+        tui = await self.drive([ENTER, ENTER, F7], settings=settings, history=history)
+
+        self.assertEqual(self.runners, [])
+        self.assertEqual(tui.view, "fields")
+        self.assertEqual(tui.fields_state, "ready")
+        self.assertIn("cached just now", row_text(tui._fields_status_text()))
+
+    async def test_f8_with_a_fresh_entry_does_not_run_the_tool(self):
+        settings = make_settings(self.tmp, objects=True)
+        cache = ResultCache(default_cache_path(settings.config_path))
+        cache.put_objects("ABC-DEV-UAT", OBJECTS_ROWS)
+        cache.save()
+
+        tui = await self.drive([ENTER, F8], settings=settings)
+
+        self.assertEqual(self.runners, [])
+        self.assertEqual(tui.objects_state, "ready")
+        self.assertIn("cached just now", row_text(tui._objects_status_text()))
+
+    async def test_a_successful_fetch_is_kept_in_the_file(self):
+        settings = make_settings(self.tmp, schema=True)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+
+        await self.drive(
+            [ENTER, ENTER, F7],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=SCHEMA_ROWS)),
+        )
+
+        cache = ResultCache(default_cache_path(settings.config_path))
+        cache.load()
+        self.assertEqual(
+            [field.api_name for field in cache.fields("ABC-DEV-UAT", "Account")],
+            ["Id", "Name", "Amount__c", "Region__c"],
+        )
+
+    async def test_a_failed_fetch_is_not_kept(self):
+        settings = make_settings(self.tmp, schema=True)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+
+        tui = await self.drive(
+            [ENTER, ENTER, F7],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(
+                lambda: FakeRunner(lines=SCHEMA_ROWS, exit_code=1)
+            ),
+        )
+
+        self.assertEqual(tui.fields_state, "failed")
+        cache = ResultCache(default_cache_path(settings.config_path))
+        cache.load()
+        self.assertIsNone(cache.fields("ABC-DEV-UAT", "Account"))
+
+    async def test_an_expired_entry_runs_the_tool(self):
+        settings = make_settings(self.tmp, schema=True)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+        two_days_ago = datetime.now(timezone.utc) - timedelta(days=2)
+        cache = ResultCache(
+            default_cache_path(settings.config_path), now=lambda: two_days_ago
+        )
+        cache.put_fields("ABC-DEV-UAT", "Account", SCHEMA_ROWS)
+        cache.save()
+
+        tui = await self.drive(
+            [ENTER, ENTER, F7],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=SCHEMA_ROWS)),
+        )
+
+        self.assertEqual(len(self.runners), 1)
+        self.assertEqual(tui.fields_state, "ready")
+        self.assertNotIn("cached", row_text(tui._fields_status_text()))

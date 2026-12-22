@@ -23,6 +23,7 @@ from prompt_toolkit.styles import Style
 from prompt_toolkit.utils import get_cwidth
 from prompt_toolkit.widgets import TextArea
 
+from .cache import ResultCache, age_note, default_cache_path
 from .console_input import create_key_input
 from .desktop import open_folder
 from .editing import move_word, move_wrapped_line
@@ -337,7 +338,6 @@ class Tui:
         self._schema_note = ""
         self._schema_table = ""
         self._schema_key: tuple[str, str] | None = None
-        self._schema_cache: dict[tuple[str, str], tuple[Field, ...]] = {}
         self._schema_ticks: set[str] = set()
         # The fields in the query that Space has marked for removal.
         self._schema_removed: set[str] = set()
@@ -360,7 +360,6 @@ class Tui:
         self._objects_state = "idle"
         self._objects_note = ""
         self._objects_login: str | None = None
-        self._objects_cache: dict[str, tuple[Object, ...]] = {}
         self._objects_matches: list[FuzzyMatch] = []
         self._objects_index = 0
         self._objects_top = 0
@@ -369,6 +368,10 @@ class Tui:
         # The table the list is drawn with; None while the request is loading
         # or has failed.
         self._objects_grid: TableGrid | None = None
+        # The results the tools returned, kept for a day in a file beside the
+        # config; it replaces the dictionaries that held them for the session.
+        self._cache = ResultCache(default_cache_path(settings.config_path))
+        self._cache.load()
 
         self.login_filter = TextArea(
             multiline=False, prompt=[("class:label", " filter ")]
@@ -1435,9 +1438,11 @@ class Tui:
         self._view = "fields"
         self.app.layout.focus(self.fields_filter)
 
-        cached = self._schema_cache.get(key)
+        cached = self._cache.fields(self._login, table)
         if cached is not None:
             self._show_fields(cached)
+            age = self._cache.age(self._login, table)
+            self._schema_message = f"cached {age_note(age)}"
             return
         if running:
             # The same request is still in flight; its drain fills the view in.
@@ -1480,7 +1485,8 @@ class Tui:
         else:
             note = ""
         if not note:
-            self._schema_cache[key] = tuple(fields)
+            self._cache.put_fields(key[0], key[1], lines)
+            self._cache.save()
         if self._schema_key != key:
             # The picker has moved on to another table, so this result only
             # stays in the cache.
@@ -1774,9 +1780,11 @@ class Tui:
         self._view = "objects"
         self.app.layout.focus(self.objects_filter)
 
-        cached = self._objects_cache.get(key)
+        cached = self._cache.objects(key)
         if cached is not None:
             self._show_objects(cached)
+            age = self._cache.age(key)
+            self._objects_message = f"cached {age_note(age)}"
             return
         if running:
             # The same request is still in flight; its drain fills the view in.
@@ -1819,7 +1827,8 @@ class Tui:
         else:
             note = ""
         if not note:
-            self._objects_cache[key] = tuple(objects)
+            self._cache.put_objects(key, lines)
+            self._cache.save()
         if self._objects_login != key:
             # The picker has moved on to another login, so this result only
             # stays in the cache.
