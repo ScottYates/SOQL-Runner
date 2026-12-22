@@ -789,6 +789,9 @@ class Tui:
             summary = view.filter_summary()
             if summary:
                 parts += f"   filter {summary}"
+            summary = view.sort_summary()
+            if summary:
+                parts += f"   {summary}"
         note = view.error or view.message
         if note:
             parts += f"   {note}"
@@ -810,7 +813,7 @@ class Tui:
                     " Enter cell   F3 next   Shift+F3 previous   F2 case   "
                     "Ctrl+R regex   F4 hide   F6 table   Ctrl+S save   "
                     "Ctrl+X stop   Ctrl+Left/Right width   Ctrl+0/F9 auto   "
-                    "F10 true/false   F12 clear filters   Esc back",
+                    "F10 true/false   F1 sort   F12 clear filters   Esc back",
                 )
             ]
         return [
@@ -2425,6 +2428,10 @@ class Tui:
         @bindings.add("f10", filter=output & table)
         def _cycle_filter(event):
             self._output_view.cycle_filter()
+
+        @bindings.add("f1", filter=output & table)
+        def _cycle_sort(event):
+            self._output_view.cycle_sort()
 
         @bindings.add("f12", filter=output & table)
         def _clear_filters(event):

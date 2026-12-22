@@ -46,6 +46,7 @@ UP = "\x1b[A"
 DOWN = "\x1b[B"
 LEFT = "\x1b[D"
 RIGHT = "\x1b[C"
+F1 = "\x1bOP"
 F2 = "\x1bOQ"
 F4 = "\x1bOS"
 F5 = "\x1b[15~"
@@ -3431,3 +3432,66 @@ class ResultCacheTest(TuiTestCase):
 
         self.assertEqual(len(self.runners), 1)
         self.assertEqual(tui.fields_state, "loading")
+
+
+class SortKeysTest(TuiTestCase):
+    """F1 sorts the column under the bar in the table view."""
+
+    RECORDS = (
+        '[{"Id": "1", "Name": "b"},'
+        ' {"Id": "2", "Name": "a"},'
+        ' {"Id": "3", "Name": "c"}]'
+    )
+
+    async def table(self, chunks):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        return await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F6, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+        )
+
+    async def test_f1_sorts_the_column_under_the_bar(self):
+        tui = await self.table([F1])
+
+        self.assertEqual(tui.output_view.sort_column, "Id")
+        self.assertFalse(tui.output_view.sort_descending)
+        self.assertEqual(tui.output_view.grid.shown_rows(), [0, 1, 2])
+
+    async def test_f1_cycles_through_descending_and_back_to_unsorted(self):
+        tui = await self.table([RIGHT, F1, F1])
+
+        self.assertEqual(tui.output_view.sort_column, "Name")
+        self.assertTrue(tui.output_view.sort_descending)
+        self.assertEqual(tui.output_view.grid.shown_rows(), [2, 0, 1])
+
+        tui = await self.table([RIGHT, F1, F1, F1])
+
+        self.assertIsNone(tui.output_view.sort_column)
+        self.assertEqual(tui.output_view.grid.shown_rows(), [0, 1, 2])
+
+    async def test_f1_does_nothing_in_the_text_view(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F1],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+        )
+
+        self.assertFalse(tui.output_view.table)
+        self.assertIsNone(tui.output_view.sort_column)
+
+    async def test_the_search_line_names_the_sort(self):
+        tui = await self.table([F1])
+
+        self.assertIn("sorted Id asc", row_text(tui._search_line_text()))
+
+    async def test_the_hint_line_names_the_sort_key(self):
+        tui = await self.table([])
+
+        self.assertIn("F1 sort", row_text(tui._output_hint_text()))
