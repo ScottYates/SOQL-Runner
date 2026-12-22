@@ -2,7 +2,7 @@
 
 import unittest
 
-from soqlrunner.tablegrid import MAX_WIDTH, TableGrid, wrap_text
+from soqlrunner.tablegrid import MAX_WIDTH, TableGrid, describe_sort, wrap_text
 
 
 def row_text(row):
@@ -899,3 +899,12 @@ class SortTest(unittest.TestCase):
         grid.cycle_sort()
 
         self.assertEqual(grid.display_width(0), before)
+
+
+class DescribeSortTest(unittest.TestCase):
+    def test_no_sort_says_nothing(self):
+        self.assertEqual(describe_sort((None, False)), "")
+
+    def test_it_names_the_column_and_the_direction(self):
+        self.assertEqual(describe_sort(("Name", False)), "sorted Name asc")
+        self.assertEqual(describe_sort(("Name", True)), "sorted Name desc")

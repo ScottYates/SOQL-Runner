@@ -95,6 +95,14 @@ def _sort_key(value: str) -> tuple[int, float | str]:
     return (1, text.casefold())
 
 
+def describe_sort(state: tuple[str | None, bool]) -> str:
+    """'sorted Name asc' for a sort state, or '' when no sort is on."""
+    name, descending = state
+    if name is None:
+        return ""
+    return f"sorted {name} {'desc' if descending else 'asc'}"
+
+
 def _cell_fragments(
     value: str,
     matches: list[CellMatch],

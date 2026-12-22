@@ -15,7 +15,7 @@ from prompt_toolkit.formatted_text import StyleAndTextTuples
 
 from .jsontable import table_data
 from .output import Match, OutputBuffer
-from .tablegrid import TableGrid
+from .tablegrid import TableGrid, describe_sort
 
 @dataclass(frozen=True)
 class Position:
@@ -285,9 +285,7 @@ class OutputView:
 
     def sort_summary(self) -> str:
         """'sorted Name asc' while a sort is on, or ''."""
-        if self.sort_column is None:
-            return ""
-        return f"sorted {self.sort_column} {'desc' if self.sort_descending else 'asc'}"
+        return describe_sort((self.sort_column, self.sort_descending))
 
     def selected_cell(self) -> tuple[str, str] | None:
         """The title and the whole value of the cell the bar is on, or None."""
