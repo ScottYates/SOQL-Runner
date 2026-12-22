@@ -33,7 +33,7 @@ from soqlrunner.settings import (
     SqlServerEntry,
 )
 from tests.test_sqlserver import FakeConnection
-from soqlrunner.tui import Tui, ask_config_action
+from soqlrunner.tui import Tui, _wrap_hint, ask_config_action
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 TMP_ROOT = PROJECT_ROOT / "tests" / ".tmp"
@@ -3540,6 +3540,49 @@ class SortMarkerTest(TuiTestCase):
         header = row_text(tui._output_rows(10, 80)[0])
 
         self.assertEqual(header.count("▼"), 1)
+
+
+class WrapHintTest(unittest.TestCase):
+    """A hint is broken into lines that fit the pane."""
+
+    TABLE_HINT = (
+        " Enter cell   F3 next   Shift+F3 previous   F2 case   "
+        "Ctrl+R regex   F4 hide   F6 table   Ctrl+S save   "
+        "Ctrl+X stop   Ctrl+Left/Right width   Ctrl+0/F9 auto   "
+        "F10 true/false   F1 sort   F12 clear filters   Esc back"
+    )
+
+    def test_a_short_hint_stays_on_one_line(self):
+        self.assertEqual(_wrap_hint(" Enter   Esc", 80), [" Enter   Esc"])
+
+    def test_the_parts_are_kept_whole(self):
+        self.assertEqual(
+            _wrap_hint(" A one   B two   C three", 12),
+            [" A one", " B two", " C three"],
+        )
+
+    def test_a_part_too_long_for_a_line_is_cut_short(self):
+        self.assertEqual(_wrap_hint(" A very long part indeed", 10), [" A very..."])
+
+    def test_no_line_is_wider_than_the_pane(self):
+        for width in (40, 60, 80, 100, 120):
+            for line in _wrap_hint(self.TABLE_HINT, width):
+                self.assertLessEqual(len(line), width)
+
+    def test_the_sort_key_is_kept_at_eighty_columns(self):
+        lines = _wrap_hint(self.TABLE_HINT, 80)
+
+        self.assertLessEqual(len(lines), 3)
+        self.assertIn("F1 sort", " ".join(lines))
+
+    def test_a_hint_that_needs_more_lines_is_cut_short(self):
+        text = "   ".join(f"part {index}" for index in range(10))
+
+        lines = _wrap_hint(text, 20)
+
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[-1].endswith("..."))
+        self.assertLessEqual(len(lines[-1]), 20)
 
 
 class SortKeysTest(TuiTestCase):

@@ -95,6 +95,9 @@ STYLE = Style.from_dict(
     }
 )
 
+# The most rows a hint may take; a longer one has its last line cut short.
+HINT_ROWS = 3
+
 
 class SlicedLines(UIControl):
     """Draws the rows a callable builds for the height and width it is given."""
@@ -240,6 +243,31 @@ def _clip(text: str, width: int) -> str:
     if width <= 3 or len(text) <= width:
         return text
     return text[: width - 3] + "..."
+
+
+def _wrap_hint(text: str, width: int) -> list[str]:
+    """A hint broken into lines of at most width columns, at most HINT_ROWS.
+
+    The parts are the ones the three spaces between them mark out, so a key
+    and what it does stay together. Every line starts with a space, the way
+    the one line did. A hint that needs more lines than that has its last
+    line cut short with an ellipsis.
+    """
+    parts = text.strip().split("   ")
+    lines: list[str] = []
+    current: list[str] = []
+    for part in parts:
+        if current and get_cwidth(" " + "   ".join([*current, part])) > width:
+            lines.append(" " + "   ".join(current))
+            current = [part]
+        else:
+            current.append(part)
+    if current:
+        lines.append(" " + "   ".join(current))
+    if len(lines) > HINT_ROWS:
+        rest = "   ".join(line.strip() for line in lines[HINT_ROWS - 1 :])
+        lines = [*lines[: HINT_ROWS - 1], _clip(" " + rest, width)]
+    return [_clip(line, width) for line in lines]
 
 
 def _reveal(count: int, index: int, top: int, height: int) -> int:

@@ -67,7 +67,7 @@ class WrapHintTest(unittest.TestCase):
         )
 
     def test_a_part_too_long_for_a_line_is_cut_short(self):
-        self.assertEqual(_wrap_hint(" A very long part indeed", 10), [" A very ..."])
+        self.assertEqual(_wrap_hint(" A very long part indeed", 10), [" A very..."])
 
     def test_no_line_is_wider_than_the_pane(self):
         for width in (40, 60, 80, 100, 120):
