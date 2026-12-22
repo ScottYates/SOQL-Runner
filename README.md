@@ -107,6 +107,33 @@ entries already in the file are tidied and deduped when it is loaded, keeping
 the newest copy of each, and the file is rewritten the next time a query is
 saved. The script still runs with the query as you typed it.
 
+## The cache file
+
+`soql-cache.txt`, next to the config file. It is written by the tool and can be
+edited by hand.
+
+```ini
+[objects ABC-DEV-UAT]
+fetched = 2026-12-22T09:15:00+00:00
+1 = API Name   Label    Custom  Queryable  Createable  Updateable  Deletable
+2 = ------------------------------------------------------------------------------
+3 = Account    Account  False   True       True        True        True
+
+[fields ABC-DEV-UAT Account]
+fetched = 2026-12-22T09:15:04+00:00
+1 = API Name   Type  Length  Required  Custom  Label
+2 = -----------------------------------------------
+3 = Id         id    18      False     False   Record ID
+```
+
+One section per entry: the objects of a login, and the fields of a login and a
+table. The login and the table are percent-encoded, so any name round-trips.
+`fetched` is the moment the entry was made, in UTC, and the numbered keys hold
+the lines the tool printed, with `\n` for a line break. An entry is used while
+it is younger than a day; an older one is fetched again and dropped the next
+time the file is written. A file that cannot be read counts as empty and is
+replaced by the next save.
+
 ## Using it
 
 The screen has three boxed areas, each with its own colour; the focused one
@@ -346,8 +373,10 @@ F7 reads the table name from the query, the word after the first `FROM` that is
 not inside a quoted string or a subquery, and runs the tool named in `[schema]`
 with the selected login and that table. The tool runs in the background and the
 picker opens at once, showing `loading the schema of Account ...` until the tool
-ends. The result is kept for each login and table, so pressing F7 again on the
-same table opens instantly. A failed request is not kept, so F7 tries again.
+ends. The result is kept for each login and table in `soql-cache.txt` for a day, so
+pressing F7 again on the same table opens instantly and the status line says
+how old the entry is. F5 fetches it again before the day is up. A failed
+request is not kept, so F7 tries again.
 
 The tool's output is searched for a table like this one:
 
@@ -374,6 +403,7 @@ tool prints before or after the table is ignored.
 | Ctrl+A | ticks every field shown, or unticks them when they are all ticked; with a filter it covers the matching rows only, fields in the query included |
 | Enter | takes the fields marked for removal out of the query, adds every ticked field, and returns to the editor |
 | Esc | cancels and returns to the editor, leaving the query alone |
+| F5 | fetches the fields of this table again, before the day is up |
 
 A row reads `[x] AccountId  reference  Account ID`; required fields are bold. A
 field already in the query's field list opens ticked and keeps its dim name, and Space unticks it,
@@ -396,8 +426,9 @@ line.
 F8 runs the tool named in `[objects]` with the selected login and opens a list
 of the objects it prints. The tool runs in the background and the picker opens
 at once, showing `loading the objects of ABC-DEV-UAT ...` until the tool ends.
-The result is kept for the login, so pressing F8 again opens instantly. A
-failed request is not kept, so F8 tries again.
+The result is kept for the login in `soql-cache.txt` for a day, so pressing F8
+again opens instantly and the status line says how old the entry is. F5 fetches
+it again before the day is up. A failed request is not kept, so F8 tries again.
 
 The tool's output is searched for a table like this one:
 
@@ -423,6 +454,7 @@ the tool prints before or after the table is ignored.
 | PageUp / PageDown | moves the bar one screen of rows, up or down |
 | Enter | puts the object on the bar's row in the query as its table |
 | Esc | cancels and returns to the editor, leaving the query alone |
+| F5 | fetches the objects of this login again, before the day is up |
 
 The list is drawn as a table by the same code that draws the output table: the
 seven column names sit above a rule, a bar sits on one cell, and the head of
