@@ -114,6 +114,40 @@ class SlicedLines(UIControl):
         )
 
 
+class HintLines(UIControl):
+    """Draws a hint wrapped to the width it is given.
+
+    The rows the hint needs are asked for by the window, so a hint that does
+    not fit on one line takes the rows it needs, up to HINT_ROWS.
+    """
+
+    def __init__(self, hint: Callable[[], StyleAndTextTuples]) -> None:
+        self._hint = hint
+
+    def _text(self) -> tuple[str, str]:
+        fragments = self._hint()
+        style = fragments[0][0] if fragments else "class:hint"
+        return style, "".join(part for _style, part in fragments)
+
+    def preferred_height(
+        self,
+        width: int,
+        max_available_height: int,
+        wrap_lines: bool,
+        get_line_prefix,
+    ) -> int:
+        return len(_wrap_hint(self._text()[1], width))
+
+    def create_content(self, width: int, height: int) -> UIContent:
+        style, text = self._text()
+        rows = [[(style, line)] for line in _wrap_hint(text, width)]
+        return UIContent(
+            get_line=lambda index: rows[index] if index < len(rows) else [],
+            line_count=len(rows),
+            show_cursor=False,
+        )
+
+
 def _every_row(dimension: Dimension) -> Dimension:
     """The same dimension, preferring every row it is offered."""
     return Dimension(
@@ -515,7 +549,7 @@ class Tui:
                 OneThirdRow([self.login_box, self.history_box]),
                 self.editor_box,
                 Window(FormattedTextControl(self._status_text), height=1),
-                Window(FormattedTextControl(self._hint_text), height=1),
+                Window(HintLines(self._hint_text), height=1),
             ]
         )
         output_view = HSplit(
@@ -523,7 +557,11 @@ class Tui:
                 self.output_box,
                 self.search_field,
                 Window(FormattedTextControl(self._search_line_text), height=1),
-                Window(FormattedTextControl(self._output_hint_text), height=1),
+                Window(
+                    HintLines(self._output_hint_text),
+                    height=Dimension(min=1, max=HINT_ROWS),
+                    dont_extend_height=True,
+                ),
             ]
         )
         fields_view = HSplit(
@@ -531,14 +569,22 @@ class Tui:
                 self.fields_box,
                 self.fields_filter,
                 Window(FormattedTextControl(self._fields_status_text), height=1),
-                Window(FormattedTextControl(self._fields_hint_text), height=1),
+                Window(
+                    HintLines(self._fields_hint_text),
+                    height=Dimension(min=1, max=HINT_ROWS),
+                    dont_extend_height=True,
+                ),
             ]
         )
         cell_view = HSplit(
             [
                 self.cell_box,
                 Window(FormattedTextControl(self._cell_legend_text), height=1),
-                Window(FormattedTextControl(self._cell_hint_text), height=1),
+                Window(
+                    HintLines(self._cell_hint_text),
+                    height=Dimension(min=1, max=HINT_ROWS),
+                    dont_extend_height=True,
+                ),
             ]
         )
         objects_view = HSplit(
@@ -546,7 +592,11 @@ class Tui:
                 self.objects_box,
                 self.objects_filter,
                 Window(FormattedTextControl(self._objects_status_text), height=1),
-                Window(FormattedTextControl(self._objects_hint_text), height=1),
+                Window(
+                    HintLines(self._objects_hint_text),
+                    height=Dimension(min=1, max=HINT_ROWS),
+                    dont_extend_height=True,
+                ),
             ]
         )
         sql_view = HSplit(
@@ -557,7 +607,11 @@ class Tui:
                     self.sql_name, filter=Condition(lambda: self._sql_state == "name")
                 ),
                 Window(FormattedTextControl(self._sql_status_text), height=1),
-                Window(FormattedTextControl(self._sql_hint_text), height=1),
+                Window(
+                    HintLines(self._sql_hint_text),
+                    height=Dimension(min=1, max=HINT_ROWS),
+                    dont_extend_height=True,
+                ),
             ]
         )
         root = HSplit(

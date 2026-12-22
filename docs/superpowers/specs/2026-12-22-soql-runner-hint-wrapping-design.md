@@ -27,7 +27,8 @@ The output table's hint is 214 columns wide and `F1 sort` starts at column 176, 
 
 - `_wrap_hint(text, width)` in `soqlrunner/tui.py` returns the lines, at most `HINT_ROWS` of them.
 - `HintLines`, a control beside `SlicedLines`, draws those lines and tells the window how many rows it needs through `preferred_height`, so the window sizes itself: `Window(HintLines(self._output_hint_text), height=Dimension(min=1, max=HINT_ROWS))`.
-- The six hint windows, of the main view, the output view, the fields picker, the cell dialog, the objects picker and the SQL Server picker, all use it.
+- The hint windows of the output view, the fields picker, the cell dialog, the objects picker and the SQL Server picker use it and take the rows their hint needs.
+- The main view's hint stays one row. That view's layout is fixed at three rows above the boxes, the title, the status line and the hint, and the editor keeps its lines on a short terminal; its hint is 115 columns, so wrapping it would take a row from the boxes. It is still drawn through `HintLines`, so what shows is cut at a whole key rather than in the middle of one.
 
 ## Tests
 

@@ -241,7 +241,7 @@ class HintLines(UIControl):
         )
 ```
 
-Then replace each of the six hint windows. In the main view:
+Then replace the hint windows. In the main view, whose layout is pinned to one hint row:
 
 ```python
                 Window(FormattedTextControl(self._hint_text), height=1),
@@ -250,12 +250,24 @@ Then replace each of the six hint windows. In the main view:
 becomes:
 
 ```python
-                Window(
-                    HintLines(self._hint_text), height=Dimension(min=1, max=HINT_ROWS)
-                ),
+                Window(HintLines(self._hint_text), height=1),
 ```
 
-and the same for `self._output_hint_text`, `self._fields_hint_text`, `self._cell_hint_text`, `self._objects_hint_text` and `self._sql_hint_text`, each in its own view.
+In the output view, the fields picker, the cell dialog, the objects picker and the SQL Server picker, each of these:
+
+```python
+                Window(FormattedTextControl(self._output_hint_text), height=1),
+```
+
+becomes, with the method of its own view:
+
+```python
+                Window(
+                    HintLines(self._output_hint_text),
+                    height=Dimension(min=1, max=HINT_ROWS),
+                    dont_extend_height=True,
+                ),
+```
 
 - [ ] **Step 4: Run the interface tests**
 

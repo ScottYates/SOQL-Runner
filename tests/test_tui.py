@@ -3585,6 +3585,39 @@ class WrapHintTest(unittest.TestCase):
         self.assertLessEqual(len(lines[-1]), 20)
 
 
+class HintOnScreenTest(TuiTestCase):
+    """The keys are on screen in a terminal 80 columns wide."""
+
+    RECORDS = '[{"Id": "1", "Name": "b"}, {"Id": "2", "Name": "a"}]'
+
+    async def test_the_sort_key_is_on_screen_in_the_table_view(self):
+        buffer = StringIO()
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F6],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+            output=PlainTextOutput(buffer),
+        )
+
+        self.assertIn("F1 sort", buffer.getvalue())
+
+    async def test_the_sort_key_is_on_screen_in_the_objects_picker(self):
+        buffer = StringIO()
+
+        await self.drive(
+            [ENTER, F8],
+            settings=make_settings(self.tmp, objects=True),
+            runner_factory=self.factory(lambda: FakeRunner(lines=OBJECTS_ROWS)),
+            output=PlainTextOutput(buffer),
+        )
+
+        self.assertIn("F1 sort", buffer.getvalue())
+
+
 class SortKeysTest(TuiTestCase):
     """F1 sorts the column under the bar in the table view."""
 
