@@ -199,6 +199,7 @@ The output view is full screen while the script runs.
 | Ctrl+Left / Ctrl+Right | narrows / widens the column under the bar while the table is on |
 | Ctrl+0 or F9 | puts the column under the bar back to its automatic width |
 | F10 | cycles a true/false filter on the column under the bar: both, true, false |
+| F1 | sorts the column under the bar: ascending, descending, then the order the tool printed |
 | F12 | clears every true/false filter |
 
 The table shows one column per top-level field that is not an object or a
