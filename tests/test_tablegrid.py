@@ -851,3 +851,51 @@ class SortTest(unittest.TestCase):
         grid.cycle_sort()
 
         self.assertEqual(grid.shown_rows(), [2, 4, 3, 1, 0])
+
+    def test_the_sorted_header_shows_the_direction(self):
+        grid = TableGrid(["Name"], [["bbbbbb"], ["a"]])
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.shown_header(0), "Name ▲")
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.shown_header(0), "Name ▼")
+
+    def test_an_unsorted_header_is_the_name_alone(self):
+        grid = TableGrid(["Name"], [["bbbbbb"], ["a"]])
+
+        self.assertEqual(grid.shown_header(0), "Name  ")
+
+    def test_a_name_that_does_not_fit_is_cut_short_and_the_mark_stays(self):
+        grid = TableGrid(["Name"], [["b"], ["a"]])
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.shown_header(0), "N> ▲")
+
+    def test_only_the_sorted_column_is_marked(self):
+        grid = self.grid()
+        grid.move_column(1)
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.shown_header(0), "Name")
+        self.assertEqual(grid.shown_header(1), "Amo> ▲")
+
+    def test_a_column_too_narrow_for_the_name_shows_the_mark_alone(self):
+        grid = TableGrid(["Name"], [["a"], ["b"]])
+        grid.set_widths({"Name": 2})
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.shown_header(0), "▲ ")
+
+    def test_a_sort_does_not_change_the_widths(self):
+        grid = TableGrid(["Name"], [["bbbbbb"], ["a"]])
+        before = grid.display_width(0)
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.display_width(0), before)

@@ -26,6 +26,9 @@ EMPTY_CELL = "(empty)"
 # Drawn between two columns, and between the two halves of the rule.
 SEPARATOR = " | "
 RULE = "-+-"
+# Drawn after the name of the column sorted by, in its header.
+SORT_ASCENDING = "▲"
+SORT_DESCENDING = "▼"
 # A cell that reads as a plain number: an optional sign, digits, and an
 # optional decimal part. Nothing else counts, so "1,234" and "$5" are text.
 _NUMBER = re.compile(r"[+-]?\d+(?:\.\d+)?\Z")
@@ -231,8 +234,19 @@ class TableGrid:
         return fit(self._rows[row][column], self.display_width(column))
 
     def shown_header(self, column: int) -> str:
-        """A column name as it is drawn, cut short the same way as a cell."""
-        return fit(self.columns[column], self.display_width(column))
+        """A column name as it is drawn, cut short the same way as a cell.
+
+        The column sorted by carries its direction after the name, inside the
+        width the column already has, so the mark is always there to be seen.
+        """
+        width = self.display_width(column)
+        name = self.columns[column]
+        if self._sort_column != column:
+            return fit(name, width)
+        mark = SORT_DESCENDING if self._sort_descending else SORT_ASCENDING
+        if width < 3:
+            return mark.ljust(width)
+        return fit(name, width - 2) + " " + mark
 
     def shown_rows(self) -> list[int]:
         """The data rows the pane shows: all of them, or the ones that match.
