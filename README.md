@@ -199,7 +199,7 @@ The output view is full screen while the script runs.
 | Ctrl+Left / Ctrl+Right | narrows / widens the column under the bar while the table is on |
 | Ctrl+0 or F9 | puts the column under the bar back to its automatic width |
 | F10 | cycles a true/false filter on the column under the bar: both, true, false |
-| F1 | sorts the column under the bar: ascending, descending, then the order the tool printed |
+| F1 | sorts the column under the bar: ascending, descending, then the order the tool printed; the sorted column's header carries ▲ or ▼ and blank cells sort above everything else |
 | F12 | clears every true/false filter |
 
 The table shows one column per top-level field that is not an object or a
@@ -454,6 +454,7 @@ the tool prints before or after the table is ignored.
 | Home / End | puts the bar on the first or last column of the row |
 | Ctrl+Home / Ctrl+End | puts the bar on the first or last row, the column unchanged |
 | PageUp / PageDown | moves the bar one screen of rows, up or down |
+| F1 | sorts the column under the bar: ascending, descending, then the order the tool printed |
 | Enter | puts the object on the bar's row in the query as its table |
 | Esc | cancels and returns to the editor, leaving the query alone |
 | F5 | fetches the objects of this login again, before the day is up |
@@ -462,8 +463,10 @@ The list is drawn as a table by the same code that draws the output table: the
 seven column names sit above a rule, a bar sits on one cell, and the head of
 the bar's column is marked. The status line under the list shows the whole
 value of the cell under the bar, so a name or a label that is cut short with
-`>` can still be read. Left and Right move the bar, so they no longer move the
-cursor inside the filter line; Ctrl+Left and Ctrl+Right still move it by word.
+`>` can still be read. F1 sorts the column under the bar, the sorted column's
+header carries `▲` or `▼`, and the status line says `sorted API Name asc`.
+Left and Right move the bar, so they no longer move the cursor inside the
+filter line; Ctrl+Left and Ctrl+Right still move it by word.
 When the request failed, Ctrl+Home and Ctrl+End still take the tool's output to
 the top and the bottom.
 
