@@ -262,14 +262,16 @@ class TableGrid:
     def _ordered(self, rows: list[int]) -> list[int]:
         """The rows in the order they are shown: sorted, or as they came.
 
-        Rows whose values compare equal keep the order they came in, in both
-        directions.
+        Blank cells sit above everything else, whichever way the sort runs;
+        rows whose values compare equal keep the order they came in.
         """
         if self._sort_column is None:
             return rows
         column = self._sort_column
-        return sorted(
-            rows,
+        blank = [row for row in rows if not self._rows[row][column].strip()]
+        rest = [row for row in rows if self._rows[row][column].strip()]
+        return blank + sorted(
+            rest,
             key=lambda row: _sort_key(self._rows[row][column]),
             reverse=self._sort_descending,
         )

@@ -740,13 +740,13 @@ class SortTest(unittest.TestCase):
 
         self.assertEqual(grid.shown_rows(), [3, 0, 2, 1])
 
-    def test_numbers_sort_as_numbers_and_before_text(self):
+    def test_numbers_sort_as_numbers_and_before_text_with_blanks_first(self):
         grid = self.grid()
         grid.move_column(1)
 
         grid.cycle_sort()
 
-        self.assertEqual(grid.shown_rows(), [1, 2, 0, 3])
+        self.assertEqual(grid.shown_rows(), [3, 1, 2, 0])
 
     def test_descending_numbers_keep_equal_values_in_the_printed_order(self):
         grid = self.grid()
@@ -813,3 +813,41 @@ class SortTest(unittest.TestCase):
 
         self.assertEqual(grid.sort_state(), (None, False))
         self.assertEqual(grid.shown_rows(), [0, 1, 2, 3])
+
+    def test_a_blank_cell_sorts_above_everything(self):
+        grid = self.grid()
+        grid.move_column(1)
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.shown_rows(), [3, 1, 2, 0])
+
+    def test_a_blank_cell_stays_on_top_when_descending(self):
+        grid = self.grid()
+        grid.move_column(1)
+        grid.cycle_sort()
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.shown_rows(), [3, 0, 1, 2])
+
+    def test_a_cell_of_spaces_counts_as_blank(self):
+        grid = TableGrid(["Name"], [["b"], ["   "], ["a"]])
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.shown_rows(), [1, 2, 0])
+
+    def test_blank_cells_keep_the_printed_order(self):
+        grid = TableGrid(["Name"], [["b"], [""], ["  "], ["a"]])
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.shown_rows(), [1, 2, 3, 0])
+
+    def test_a_column_mixing_blanks_numbers_and_text(self):
+        grid = TableGrid(["Amount"], [["b"], ["10"], [""], ["9"], ["  "]])
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.shown_rows(), [2, 4, 3, 1, 0])
