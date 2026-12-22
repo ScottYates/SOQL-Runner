@@ -9,3 +9,4 @@ config/soql-runner.ini
 config/soql-output*.*
 config/query-history.ini
 soql-output-*.txt
+soql-cache.txt
