@@ -38,6 +38,7 @@
 
 - The query box: Up and Down move by wrapped line, Left and Right by character, Ctrl+Left and Ctrl+Right by word.
 - Every text box: Ctrl+Left and Ctrl+Right move by word, bound in the app so no view can take them.
+- The output view keeps every key it has today: the table's arrows and Ctrl+arrows still move the bar and the column widths, the Find line is left as it is, and so are the cell dialog and the Ctrl+S offer. The new keys do not apply in that view, nor in the SQL prompts that swallow every key.
 - Left and Right move the cursor in every text box except the objects filter, where they keep moving the column bar.
 - The single-line boxes keep what they do today: Up and Down move the list, and Home, End, Ctrl+Home and Ctrl+End keep their list roles.
 
@@ -46,18 +47,18 @@
 - A long query is one line of text that the box wraps over several display lines. Moving by line of text does nothing in that case, which is why Up and Down do nothing today.
 - After every render prompt_toolkit records where each display line starts in the text. Up finds the display line the cursor is on, steps to the one above and puts the cursor at the same column, clamped to the end of that line. Down does the same downwards. Up on the first display line does nothing, and Down on the last does nothing.
 - The column kept is the character column, so a wide character cannot push the cursor past the end of the line.
-- Before the first render there is nothing to read, and the same is true when the cursor's display line is not in the record, so Up and Down fall back to moving by line of text.
+- Before the first render there is nothing to read, and the same is true when the cursor's display line is not in the record, so Up and Down fall back to moving by line of text. They do the same when the display line above or below is not in the record, which happens only when the box has scrolled.
 
 ## How word movement works
 
 - Ctrl+Left puts the cursor at the start of the previous word and Ctrl+Right at the start of the next word, the way Windows does it.
 - `soqlrunner/editing.py` (new) holds the two rules that can be wrong: `move_wrapped_line(buffer, window, step)` and `move_word(buffer, step)`. Both take the prompt_toolkit buffer and change its cursor position; neither knows about keys or views.
-- `soqlrunner/tui.py` binds the four keys. The word keys apply whenever one of the app's text boxes has the focus; the wrapped-line keys apply only in the query box.
+- `soqlrunner/tui.py` binds the four keys. The word keys apply whenever one of the app's text boxes has the focus, outside the output view, the cell dialog and the SQL prompts that swallow every key; the wrapped-line keys apply only in the query box.
 
 ## Editing tests
 
 - `tests/test_editing.py` (new) covers the helpers: a word step in both directions on a line with several words, at the start and at the end; a wrapped-line step up and down, at the first and last display line, and with a column past the end of the target line.
-- `tests/test_tui.py` gains cases driven headless: in a long single line that wraps, Up moves the cursor to the display line above and Down brings it back; Left and Right move by character; Ctrl+Left and Ctrl+Right move by word in the query box, the login filter, the history filter, the Find line, the fields filter, the objects filter, the SQL filter and the table-name box; the objects column bar still moves with Left and Right; the lists still move with Up and Down.
+- `tests/test_tui.py` gains cases driven headless: in a long single line that wraps, Up moves the cursor to the display line above and Down brings it back; Left and Right move by character; Ctrl+Left and Ctrl+Right move by word in the query box, the login filter, the history filter, the fields filter, the objects filter, the SQL filter and the table-name box; the objects column bar still moves with Left and Right; the lists still move with Up and Down.
 
 ## What does not change
 
