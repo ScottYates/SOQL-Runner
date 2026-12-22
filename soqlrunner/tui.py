@@ -290,6 +290,10 @@ class Tui:
         # The query the history preview last wrote into the editor, or None
         # when the editor holds text that is the user's own.
         self._preview: str | None = None
+        # The editor text and the place of its cursor, kept while the history
+        # box is browsed so that leaving the box without picking a query puts
+        # them back. None when there is nothing to put back.
+        self._browsing: tuple[str, int] | None = None
         self._status = ""
         self._last_result = ""
         self._output_view = OutputView()
@@ -1166,19 +1170,35 @@ class Tui:
     def _preview_history(self) -> None:
         """Show the query under the history bar in the editor.
 
-        The preview starts when the editor is empty and carries on for as long
-        as the editor holds exactly the text it last wrote. Text typed in the
-        editor, or a query picked with Enter, ends it until the editor is empty
-        again.
+        It writes while the history box has the focus, whatever the editor
+        holds. The first time it writes over text that is the user's own it
+        keeps that text and the place of the cursor, so that leaving the box
+        without picking a query can put them back.
         """
-        if self._preview is None and self.editor.text:
+        if not self.app.layout.has_focus(self.history_filter):
             return
         if not self._history_matches:
             return
+        if self._preview is None and self.editor.text and self._browsing is None:
+            self._browsing = (self.editor.text, self.editor.buffer.cursor_position)
         text = self._history_matches[self._history_index].text
         self._preview = text
         self.editor.text = text
         self.editor.buffer.cursor_position = 0
+
+    def _leave_history(self) -> None:
+        """The focus has left the history box without a query being picked.
+
+        Text kept on the way in goes back, with the cursor where it was. It is
+        the user's own again, so the preview stops here.
+        """
+        if self._browsing is None:
+            return
+        text, position = self._browsing
+        self._browsing = None
+        self._preview = None
+        self.editor.text = text
+        self.editor.buffer.cursor_position = position
 
     def _select_login(self) -> None:
         if not self._login_matches:
@@ -1200,6 +1220,7 @@ class Tui:
         # With nothing saved there is no row to pick, so the editor is next.
         if self._history_items:
             self.app.layout.focus(self.history_filter)
+            self._preview_history()
         else:
             self.app.layout.focus(self.editor)
         self._refresh_status()
@@ -1226,6 +1247,7 @@ class Tui:
             return
         # Enter takes the query, so from here on the text is the user's own.
         self._preview = None
+        self._browsing = None
         self.editor.text = self._history_matches[self._history_index].text
         self.editor.buffer.cursor_position = len(self.editor.text)
         self._message = ""
@@ -1436,6 +1458,7 @@ class Tui:
         # it comes after them.
         self.fields_filter.text = ""
         self._message = ""
+        self._leave_history()
         self._view = "fields"
         self.app.layout.focus(self.fields_filter)
 
@@ -1784,6 +1807,7 @@ class Tui:
         # comes after them.
         self.objects_filter.text = ""
         self._message = ""
+        self._leave_history()
         self._view = "objects"
         self.app.layout.focus(self.objects_filter)
 
@@ -2282,6 +2306,7 @@ class Tui:
 
         @bindings.add("escape", filter=main & history)
         def _escape_history(event):
+            self._leave_history()
             self.app.layout.focus(self.login_filter)
 
         @bindings.add("escape", filter=main & editor)
@@ -2290,6 +2315,7 @@ class Tui:
             # the login box instead of into it.
             if self._history_items:
                 self.app.layout.focus(self.history_filter)
+                self._preview_history()
             else:
                 self.app.layout.focus(self.login_filter)
 

@@ -1358,12 +1358,18 @@ class HistoryPreviewTest(TuiTestCase):
         self.assertEqual(tui.history_matches, [])
         self.assertEqual(tui.editor.text, "SELECT Name FROM Contact")
 
-    async def test_a_query_typed_in_the_editor_is_left_alone(self):
+    async def test_a_query_typed_in_the_editor_comes_back(self):
         settings, history = self.settings_and_history()
 
         tui = await self.drive([ENTER], settings=settings, history=history)
         tui.editor.text = "SELECT Id FROM Contact"
         tui._move_highlight(1)
+
+        # The bar is in the box, so the row under it shows whatever the editor
+        # held.
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account")
+
+        tui._leave_history()
 
         self.assertEqual(tui.editor.text, "SELECT Id FROM Contact")
 
@@ -1376,13 +1382,18 @@ class HistoryPreviewTest(TuiTestCase):
 
         self.assertEqual(tui.editor.text, "SELECT Id FROM Account")
 
-    async def test_a_query_picked_with_enter_is_left_alone(self):
+    async def test_enter_keeps_the_row_that_was_picked(self):
         settings, history = self.settings_and_history()
 
-        tui = await self.drive([ENTER, ENTER, DOWN], settings=settings, history=history)
+        tui = await self.drive(
+            [ENTER, DOWN, ENTER, ESCAPE, UP, ESCAPE],
+            settings=settings,
+            history=history,
+        )
 
-        # Enter took the newest query, so the bar moving on must not replace it.
-        self.assertEqual(tui.editor.text, "SELECT Name FROM Contact")
+        # Enter took the second row; back in the box the bar showed the first,
+        # and leaving without picking brought the picked query back.
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account")
 
     async def test_leaving_the_history_box_keeps_the_preview(self):
         settings, history = self.settings_and_history()
@@ -1418,6 +1429,62 @@ class HistoryPreviewTest(TuiTestCase):
         self.assertEqual(tui.editor.text, query)
         frame = "".join(buffer.getvalue().split())
         self.assertIn("".join(query.split()), frame)
+
+    async def test_esc_from_the_editor_shows_the_row_at_once(self):
+        settings, history = self.settings_and_history()
+
+        tui = await self.drive(
+            [ENTER, ENTER, "typed", ESCAPE], settings=settings, history=history
+        )
+
+        self.assertTrue(tui.app.layout.has_focus(tui.history_filter))
+        self.assertEqual(tui.editor.text, "SELECT Name FROM Contact")
+
+    async def test_leaving_the_box_brings_the_text_and_the_cursor_back(self):
+        settings, history = self.settings_and_history()
+
+        tui = await self.drive(
+            [ENTER, ENTER, "typed", ESCAPE, ESCAPE],
+            settings=settings,
+            history=history,
+        )
+
+        self.assertTrue(tui.app.layout.has_focus(tui.login_filter))
+        self.assertEqual(tui.editor.text, "SELECT Name FROM Contacttyped")
+        self.assertEqual(
+            tui.editor.buffer.cursor_position, len("SELECT Name FROM Contacttyped")
+        )
+
+    async def test_a_filter_that_matches_nothing_writes_nothing_and_still_restores(self):
+        settings, history = self.settings_and_history()
+
+        tui = await self.drive(
+            [ENTER, ENTER, "typed", ESCAPE, "zzz", ESCAPE],
+            settings=settings,
+            history=history,
+        )
+
+        self.assertEqual(tui.history_matches, [])
+        self.assertEqual(tui.editor.text, "SELECT Name FROM Contacttyped")
+
+    async def test_f7_brings_the_text_back(self):
+        settings = make_settings(self.tmp, schema=True)
+        history = self.history_with(
+            settings,
+            "ABC-DEV-UAT",
+            "SELECT Id FROM Account",
+            "SELECT Name FROM Contact",
+        )
+
+        tui = await self.drive(
+            [ENTER, ENTER, "typed", ESCAPE, F7],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=SCHEMA_ROWS)),
+        )
+
+        self.assertEqual(tui.view, "fields")
+        self.assertEqual(tui.editor.text, "SELECT Name FROM Contacttyped")
 
 
 # What the example schema tool prints: a header, a rule, then one row per
