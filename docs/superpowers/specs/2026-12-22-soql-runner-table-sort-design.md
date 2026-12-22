@@ -14,7 +14,7 @@
 - A cell that reads as a plain number sorts as a number, so 9 comes before 10; a minus sign and a decimal point are part of the number. Nothing else is parsed: `1,234` and `$5` are text.
 - Every other cell compares as text, ignoring case.
 - Rows whose values compare equal keep the order the tool printed, in both directions.
-- Numbers sort before text, so in a column that mixes them the numbers come first when ascending; among text an empty cell comes first.
+- Numbers sort before text, so in a column that mixes them the numbers come first when ascending; among text an empty cell comes first. Superseded on 2026-12-22: blank cells now sort above everything else in both directions, see `2026-12-22-soql-runner-sort-everywhere-design.md`.
 
 ## What follows the sort
 
