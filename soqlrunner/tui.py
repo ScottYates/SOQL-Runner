@@ -901,7 +901,8 @@ class Tui:
             (
                 "class:hint",
                 " Space tick / untick   Ctrl+A all   Enter apply   Esc cancel   "
-                "Up/Down move   PgUp/PgDn page   Home/End jump   Ctrl+Q quit",
+                "Up/Down move   PgUp/PgDn page   Home/End jump   F5 refresh   "
+                "Ctrl+Q quit",
             )
         ]
 
@@ -1008,7 +1009,7 @@ class Tui:
             (
                 "class:hint",
                 " Enter use table   Esc cancel   Arrows move   PgUp/PgDn page   "
-                "Home/End column   Ctrl+Home/End row   Ctrl+Q quit",
+                "Home/End column   Ctrl+Home/End row   F5 refresh   Ctrl+Q quit",
             )
         ]
 
@@ -1391,7 +1392,7 @@ class Tui:
             return f"[warning] not a python script: {entry.resolved_path}"
         return None
 
-    def open_fields(self) -> None:
+    def open_fields(self, refresh: bool = False) -> None:
         """F7: ask the schema tool about the query's table and open the picker.
 
         The tool runs in the background and the picker opens at once, so the
@@ -1438,7 +1439,7 @@ class Tui:
         self._view = "fields"
         self.app.layout.focus(self.fields_filter)
 
-        cached = self._cache.fields(self._login, table)
+        cached = None if refresh else self._cache.fields(self._login, table)
         if cached is not None:
             self._show_fields(cached)
             age = self._cache.age(self._login, table)
@@ -1463,6 +1464,12 @@ class Tui:
         self._schema_runner = runner
         self._schema_state = "loading"
         self.app.create_background_task(self._drain_schema())
+
+    def refresh_fields(self) -> None:
+        """F5 in the fields view: fetch the fields of this table again."""
+        if self._schema_runner is not None and self._schema_runner.is_running:
+            return
+        self.open_fields(refresh=True)
 
     async def _drain_schema(self) -> None:
         """Collect the schema tool's output and turn it into fields."""
@@ -1740,7 +1747,7 @@ class Tui:
             return f"[warning] not a python script: {entry.resolved_path}"
         return None
 
-    def open_objects(self) -> None:
+    def open_objects(self, refresh: bool = False) -> None:
         """F8: ask the objects tool for the list of objects and open the picker.
 
         The tool runs in the background and the picker opens at once, so the
@@ -1780,7 +1787,7 @@ class Tui:
         self._view = "objects"
         self.app.layout.focus(self.objects_filter)
 
-        cached = self._cache.objects(key)
+        cached = None if refresh else self._cache.objects(key)
         if cached is not None:
             self._show_objects(cached)
             age = self._cache.age(key)
@@ -1805,6 +1812,12 @@ class Tui:
         self._objects_runner = runner
         self._objects_state = "loading"
         self.app.create_background_task(self._drain_objects())
+
+    def refresh_objects(self) -> None:
+        """F5 in the objects view: fetch the objects of this login again."""
+        if self._objects_runner is not None and self._objects_runner.is_running:
+            return
+        self.open_objects(refresh=True)
 
     async def _drain_objects(self) -> None:
         """Collect the objects tool's output and turn it into objects."""
@@ -2497,6 +2510,10 @@ class Tui:
         def _fields_cancel(event):
             self._leave_fields()
 
+        @bindings.add("f5", filter=fields)
+        def _fields_refresh(event):
+            self.refresh_fields()
+
         # The objects picker. The application-level keys win over the filter
         # line's own, so the keys below move the bar instead of being typed.
         objects = Condition(lambda: self._view == "objects")
@@ -2550,6 +2567,10 @@ class Tui:
         @bindings.add("escape", filter=objects)
         def _objects_cancel(event):
             self._leave_objects()
+
+        @bindings.add("f5", filter=objects)
+        def _objects_refresh(event):
+            self.refresh_objects()
 
         # The cell dialog. The catch-all keeps every other key out of the
         # Find line while the dialog is open; the named keys below still win.

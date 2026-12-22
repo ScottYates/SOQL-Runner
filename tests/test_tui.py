@@ -3272,3 +3272,65 @@ class ResultCacheTest(TuiTestCase):
         self.assertEqual(len(self.runners), 1)
         self.assertEqual(tui.fields_state, "ready")
         self.assertNotIn("cached", row_text(tui._fields_status_text()))
+
+    async def test_the_hint_lines_name_f5(self):
+        settings = make_settings(self.tmp, schema=True, objects=True)
+
+        tui = await self.drive([], settings=settings)
+
+        self.assertIn("F5 refresh", row_text(tui._fields_hint_text()))
+        self.assertIn("F5 refresh", row_text(tui._objects_hint_text()))
+
+    async def test_f5_fetches_the_fields_again_and_replaces_the_entry(self):
+        settings = make_settings(self.tmp, schema=True)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+        cache = ResultCache(default_cache_path(settings.config_path))
+        cache.put_fields("ABC-DEV-UAT", "Account", SCHEMA_ROWS)
+        cache.save()
+
+        tui = await self.drive(
+            [ENTER, ENTER, F7, F5],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=schema_rows(3))),
+        )
+
+        self.assertEqual(len(self.runners), 1)
+        self.assertEqual(tui.fields_state, "ready")
+        kept = ResultCache(default_cache_path(settings.config_path))
+        kept.load()
+        self.assertEqual(
+            [field.api_name for field in kept.fields("ABC-DEV-UAT", "Account")],
+            ["Id", "Field_01", "Field_02"],
+        )
+
+    async def test_f5_fetches_the_objects_again(self):
+        settings = make_settings(self.tmp, objects=True)
+        cache = ResultCache(default_cache_path(settings.config_path))
+        cache.put_objects("ABC-DEV-UAT", OBJECTS_ROWS)
+        cache.save()
+
+        tui = await self.drive(
+            [ENTER, F8, F5],
+            settings=settings,
+            runner_factory=self.factory(lambda: FakeRunner(lines=OBJECTS_ROWS)),
+        )
+
+        self.assertEqual(len(self.runners), 1)
+        self.assertEqual(tui.objects_state, "ready")
+
+    async def test_f5_while_a_request_runs_changes_nothing(self):
+        settings = make_settings(self.tmp, schema=True)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+
+        tui = await self.drive(
+            [ENTER, ENTER, F7, F5],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(
+                lambda: FakeRunner(lines=SCHEMA_ROWS, blocking=True)
+            ),
+        )
+
+        self.assertEqual(len(self.runners), 1)
+        self.assertEqual(tui.fields_state, "loading")
