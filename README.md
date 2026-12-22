@@ -170,10 +170,11 @@ A login with no saved queries puts you straight in the editor, and the
 history box says `(no queries yet)`. The query you run is saved to that
 login's history as usual.
 
-While the bar is on a history row and the editor is empty, the whole query under the bar shows in
-the editor, wrapped, and it follows every move of the bar. Text you type in the editor, or a query
-you pick with Enter, ends the preview; it starts again when the editor is empty. Leaving the
-history box with Esc leaves the previewed query in the editor.
+While the history box has the focus, the whole query under the bar shows in the editor, wrapped,
+and it follows every move of the bar; it is there as soon as the box is entered, whether a login
+was just picked or Esc came from the editor. A query you typed or picked with Enter is put back,
+with the cursor where it was, when you leave the box without picking: Esc, F7 or F8. Enter keeps
+the row you picked, and F5 in the box runs the row on show and keeps it.
 
 A filter matches when the letters you typed appear in order, ignoring case
 and spaces, so `adu` finds `ABC-DEV-UAT` and `sel acc` finds
