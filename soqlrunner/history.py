@@ -233,3 +233,16 @@ class History:
         """Forget the saved queries and the column widths for one login."""
         self._data[login] = []
         self._widths.pop(login, None)
+
+    def remove(self, login: str, query: str) -> bool:
+        """Take one saved query out of a login's list.
+
+        The query is matched as it is stored, which is exact because a login
+        never holds the same query twice. Returns whether the query was there.
+        The column widths and the other logins are left alone.
+        """
+        entries = self._data.get(login)
+        if not entries or query not in entries:
+            return False
+        entries.remove(query)
+        return True

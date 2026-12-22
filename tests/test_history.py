@@ -432,3 +432,48 @@ class WidthTest(HistoryTestCase):
         store.load()
 
         self.assertEqual(store.widths("a@b.com"), {})
+
+
+class RemoveTest(HistoryTestCase):
+    def test_an_entry_that_is_there_goes(self):
+        store = history.History(self.path, limit=10)
+        store.add("a@b.com", "one")
+        store.add("a@b.com", "two")
+
+        self.assertTrue(store.remove("a@b.com", "one"))
+
+        self.assertEqual(store.queries("a@b.com"), ["two"])
+
+    def test_an_entry_that_is_not_there_leaves_the_list_alone(self):
+        store = history.History(self.path, limit=10)
+        store.add("a@b.com", "one")
+
+        self.assertFalse(store.remove("a@b.com", "two"))
+        self.assertFalse(store.remove("nobody", "one"))
+
+        self.assertEqual(store.queries("a@b.com"), ["one"])
+
+    def test_only_that_login_goes_and_the_widths_stay(self):
+        store = history.History(self.path, limit=10)
+        store.add("a@b.com", "one")
+        store.add("c@d.com", "one")
+        store.set_widths("a@b.com", {"Id": 12})
+
+        store.remove("a@b.com", "one")
+
+        self.assertEqual(store.queries("a@b.com"), [])
+        self.assertEqual(store.queries("c@d.com"), ["one"])
+        self.assertEqual(store.widths("a@b.com"), {"Id": 12})
+
+    def test_the_entry_is_gone_from_the_file_after_a_save(self):
+        store = history.History(self.path, limit=10)
+        store.add("a@b.com", "one")
+        store.add("a@b.com", "two")
+        store.save()
+
+        store.remove("a@b.com", "one")
+        store.save()
+
+        reloaded = history.History(self.path, limit=10)
+        reloaded.load()
+        self.assertEqual(reloaded.queries("a@b.com"), ["two"])
