@@ -25,6 +25,7 @@ from prompt_toolkit.widgets import TextArea
 
 from .console_input import create_key_input
 from .desktop import open_folder
+from .editing import move_word, move_wrapped_line
 from .fuzzy import FuzzyMatch, fuzzy_filter
 from .history import History
 from .objects import Object, object_table, parse_objects
@@ -2645,6 +2646,43 @@ class Tui:
         @bindings.add("escape", filter=sql)
         def _sql_cancel(event):
             self._leave_sql()
+
+        # The cursor keys of the text boxes. A binding with fewer <any> parts
+        # beats a catch-all whatever order they were added in, so the views and
+        # the prompts that must keep a key are left out by the filter here.
+        text_boxes = (
+            self.login_filter,
+            self.history_filter,
+            self.editor,
+            self.search_field,
+            self.fields_filter,
+            self.objects_filter,
+            self.sql_filter,
+            self.sql_name,
+        )
+        in_text_box = Condition(
+            lambda: any(self.app.layout.has_focus(box) for box in text_boxes)
+        )
+        text_keys = in_text_box & Condition(
+            lambda: self._view not in ("output", "cell")
+            and not (self._view == "sql" and self._sql_state in ("verify", "mode"))
+        )
+
+        @bindings.add("c-left", filter=text_keys)
+        def _word_left(event):
+            move_word(event.current_buffer, -1)
+
+        @bindings.add("c-right", filter=text_keys)
+        def _word_right(event):
+            move_word(event.current_buffer, 1)
+
+        @bindings.add("up", filter=main & editor)
+        def _editor_up(event):
+            move_wrapped_line(self.editor.buffer, self.editor.window, -1)
+
+        @bindings.add("down", filter=main & editor)
+        def _editor_down(event):
+            move_wrapped_line(self.editor.buffer, self.editor.window, 1)
 
         # The save offer. These come last on purpose: of two bindings for the
         # same key the later one wins, so while the offer is open Esc cancels

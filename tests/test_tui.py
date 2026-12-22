@@ -2890,6 +2890,34 @@ class SqlSaveTest(TuiTestCase):
 
         self.assertIn("nvarchar(10)", connection.sql())
 
+    async def test_ctrl_arrows_move_by_word_in_the_sql_filter(self):
+        tui = await self.table_tui(["abc def", CTRL_LEFT], servers=[self.server()])
+
+        self.assertEqual(tui.sql_filter.buffer.cursor_position, 4)
+
+    async def test_ctrl_arrows_move_by_word_in_the_table_name_box(self):
+        connection = FakeConnection(tables=[])
+
+        tui = await self.table_tui(
+            [ENTER, ENTER, "abc def", CTRL_LEFT],
+            connection=connection,
+            servers=[self.server()],
+        )
+
+        self.assertEqual(tui.sql_name.buffer.cursor_position, 4)
+
+    async def test_ctrl_arrows_leave_the_sql_prompt_alone(self):
+        connection = FakeConnection(tables=[("dbo", "Orders")])
+
+        tui = await self.table_tui(
+            [ENTER, "Orders", ENTER, CTRL_LEFT],
+            connection=connection,
+            servers=[self.server()],
+        )
+
+        self.assertEqual(tui._sql_state, "verify")
+        self.assertEqual(tui.sql_filter.text, "Orders")
+
 
 class HistoryDeleteTest(TuiTestCase):
     """Ctrl+Delete takes the query under the history bar out of the file."""
@@ -3046,3 +3074,112 @@ class HistoryDeleteTest(TuiTestCase):
         tui = await self.drive([])
 
         self.assertIn("Ctrl+Delete delete", row_text(tui._hint_text()))
+
+
+class TextEditingKeysTest(TuiTestCase):
+    """The cursor keys of the text boxes, driven headless."""
+
+    LONG = (
+        "SELECT Id, Name, Phone, BillingStreet, BillingCity, BillingState "
+        "FROM Account WHERE Name LIKE 'x'"
+    )
+
+    def starts(self, tui):
+        """Where each display line of the query box starts in the text."""
+        info = tui.editor.window.render_info
+        return [
+            info.visible_line_to_row_col[key]
+            for key in sorted(info.visible_line_to_row_col)
+        ]
+
+    async def editor_tui(self, chunks):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", self.LONG)
+        return await self.drive(
+            [ENTER, ENTER, *chunks], settings=settings, history=history
+        )
+
+    async def test_up_moves_to_the_same_column_on_the_line_above(self):
+        tui = await self.editor_tui([UP])
+
+        starts = self.starts(tui)
+        self.assertEqual(len(starts), 2)
+        column = len(self.LONG) - starts[1][1]
+        self.assertEqual(tui.editor.buffer.cursor_position, starts[0][1] + column)
+
+    async def test_down_brings_the_cursor_back(self):
+        tui = await self.editor_tui([UP, DOWN])
+
+        self.assertEqual(tui.editor.buffer.cursor_position, len(self.LONG))
+
+    async def test_up_on_the_first_display_line_does_nothing(self):
+        tui = await self.editor_tui([UP, UP])
+
+        starts = self.starts(tui)
+        column = len(self.LONG) - starts[1][1]
+        self.assertEqual(tui.editor.buffer.cursor_position, starts[0][1] + column)
+
+    async def test_left_and_right_move_by_character(self):
+        tui = await self.editor_tui([LEFT, LEFT, RIGHT])
+
+        self.assertEqual(tui.editor.buffer.cursor_position, len(self.LONG) - 1)
+
+    async def test_ctrl_right_moves_to_the_start_of_the_next_word(self):
+        tui = await self.editor_tui([CTRL_HOME, CTRL_RIGHT])
+
+        self.assertEqual(tui.editor.buffer.cursor_position, self.LONG.index("Id"))
+
+    async def test_ctrl_left_stops_at_the_closing_quote(self):
+        tui = await self.editor_tui([CTRL_LEFT])
+
+        # A run of punctuation is a word of its own, the way a comma is in
+        # tests/test_editing.py, so the closing quote is the previous word.
+        self.assertEqual(tui.editor.buffer.cursor_position, len(self.LONG) - 1)
+
+    async def test_ctrl_left_moves_to_the_start_of_the_previous_word(self):
+        tui = await self.editor_tui([CTRL_LEFT, CTRL_LEFT, CTRL_LEFT])
+
+        self.assertEqual(tui.editor.buffer.cursor_position, self.LONG.rindex("'x'"))
+
+    async def test_ctrl_arrows_move_by_word_in_the_login_filter(self):
+        tui = await self.drive(["ABC DEF", CTRL_LEFT])
+
+        self.assertEqual(tui.login_filter.buffer.cursor_position, 4)
+
+    async def test_ctrl_arrows_move_by_word_in_the_history_filter(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+
+        tui = await self.drive(
+            [ENTER, "abc def", CTRL_LEFT], settings=settings, history=history
+        )
+
+        self.assertEqual(tui.history_filter.buffer.cursor_position, 4)
+
+    async def test_ctrl_arrows_move_by_word_in_the_fields_filter(self):
+        settings = make_settings(self.tmp, schema=True)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+
+        # Space ticks a field in the picker, so the filter line takes a dash
+        # where the other boxes take a space.
+        tui = await self.drive(
+            [ENTER, ENTER, F7, "abc-def", CTRL_LEFT],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=SCHEMA_ROWS)),
+        )
+
+        self.assertEqual(
+            tui.fields_filter.buffer.cursor_position, "abc-def".index("def")
+        )
+
+    async def test_ctrl_arrows_move_by_word_in_the_objects_filter(self):
+        settings = make_settings(self.tmp, objects=True)
+
+        tui = await self.drive(
+            [ENTER, F8, "abc def", CTRL_LEFT],
+            settings=settings,
+            runner_factory=self.factory(lambda: FakeRunner(lines=OBJECTS_ROWS)),
+        )
+
+        self.assertEqual(tui.objects_filter.buffer.cursor_position, 4)
