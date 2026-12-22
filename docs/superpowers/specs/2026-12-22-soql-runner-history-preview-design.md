@@ -18,11 +18,12 @@ This supersedes the history preview rules of `2026-12-17-soql-runner-main-screen
 ## How it is built
 
 - `soqlrunner/tui.py` keeps `_preview`, the text the preview last wrote, and gains `_browsing`: the editor text and cursor position to put back, or `None` when there is nothing to put back.
-- `_preview_history()` loses the rule that the editor must be empty or already hold a preview. It writes the row under the bar whenever it is called; every caller is a moment the history box has the focus, or is about to.
-- `_enter_history()` runs where the focus lands in the history box (`_select_login` with saved queries, `_escape_editor`). It remembers the editor's text and cursor when the text is the user's own — `_preview` is `None` and the editor is not empty — and then previews.
+- `_preview_history()` loses the rule that the editor must be empty or already hold a preview, and gains one: it writes only while the history box has the focus. That keeps a run started from the editor from writing the newest history row over the query that was just run.
+- The first time the preview writes over text that is the user's own — `_preview` is `None` and the editor is not empty — it keeps that text and the place of the cursor in `_browsing`. Later writes leave it alone.
+- Entering the box shows the row at once: `_select_login` and `_escape_editor` preview after they move the focus to the history filter.
 - `_leave_history()` runs where the focus leaves the box without a pick (`_escape_history`, `open_fields`, `open_objects`). It puts the remembered text and cursor back and clears `_preview`, because the text is the user's own again.
 - `_select_history()` clears `_browsing` and `_preview` and takes the row, as it does today.
-- `run_query()` clears `_browsing` and `_preview` when the history box has the focus, so the row that ran stays in the editor.
+- `run_query()` clears `_browsing` and `_preview` when the history box has the focus, just before the output view opens, so the row that ran stays in the editor. A run refused before that leaves the box as it was.
 - No hook is added to prompt_toolkit: it has no focus-changed callback, and the places that move the focus in and out of the history box are few and known.
 
 ## The README
