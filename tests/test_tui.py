@@ -1486,6 +1486,36 @@ class HistoryPreviewTest(TuiTestCase):
         self.assertEqual(tui.view, "fields")
         self.assertEqual(tui.editor.text, "SELECT Name FROM Contacttyped")
 
+    async def test_f5_in_the_box_keeps_the_row_that_ran(self):
+        settings, history = self.settings_and_history()
+
+        tui = await self.drive(
+            [ENTER, ENTER, "typed", ESCAPE, F5, ESCAPE, ESCAPE, ESCAPE],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=["one", "two"])),
+        )
+
+        # F5 ran the row on show, so that row is the user's own now: browsing
+        # again and leaving the box does not bring the typed text back.
+        self.assertTrue(tui.app.layout.has_focus(tui.login_filter))
+        self.assertEqual(tui.editor.text, "SELECT Name FROM Contact")
+
+    async def test_f5_in_the_editor_leaves_the_text_alone(self):
+        settings, history = self.settings_and_history()
+
+        tui = await self.drive(
+            [ENTER, ENTER, "typed", F5, ESCAPE],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=["one", "two"])),
+        )
+
+        self.assertEqual(tui.editor.text, "SELECT Name FROM Contacttyped")
+        self.assertEqual(
+            tui.editor.buffer.cursor_position, len("SELECT Name FROM Contacttyped")
+        )
+
 
 # What the example schema tool prints: a header, a rule, then one row per
 # field. Id is already in the query used by most of the tests below.

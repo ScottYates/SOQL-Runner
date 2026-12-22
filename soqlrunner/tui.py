@@ -1303,6 +1303,11 @@ class Tui:
             self._message = f"The parameter template cannot be used: {exc}"
             return
 
+        if self.app.layout.has_focus(self.history_filter):
+            # F5 in the history box ran the row on show, so that row stays in
+            # the editor and nothing is put back over it.
+            self._browsing = None
+            self._preview = None
         self._open_output_view()
         problem = self._script_problem(script)
         if problem is not None:
