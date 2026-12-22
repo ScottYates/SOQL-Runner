@@ -709,3 +709,107 @@ class BooleanFilterTest(unittest.TestCase):
         grid.set_search("d", False, False, True)
 
         self.assertEqual(grid.shown_rows(), [3])
+
+
+class SortTest(unittest.TestCase):
+    def grid(self):
+        return TableGrid(
+            ["Name", "Amount"],
+            [["b", "10"], ["a", "9"], ["B", "9"], ["c", ""]],
+        )
+
+    def test_the_cycle_is_ascending_descending_unsorted(self):
+        grid = self.grid()
+
+        self.assertEqual(grid.cycle_sort(), ("Name", False))
+        self.assertEqual(grid.cycle_sort(), ("Name", True))
+        self.assertEqual(grid.cycle_sort(), (None, False))
+
+    def test_ascending_puts_text_in_order_ignoring_case(self):
+        grid = self.grid()
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.shown_rows(), [1, 0, 2, 3])
+
+    def test_descending_keeps_equal_values_in_the_printed_order(self):
+        grid = self.grid()
+        grid.cycle_sort()
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.shown_rows(), [3, 0, 2, 1])
+
+    def test_numbers_sort_as_numbers_and_before_text(self):
+        grid = self.grid()
+        grid.move_column(1)
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.shown_rows(), [1, 2, 0, 3])
+
+    def test_descending_numbers_keep_equal_values_in_the_printed_order(self):
+        grid = self.grid()
+        grid.move_column(1)
+        grid.cycle_sort()
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.shown_rows(), [3, 0, 1, 2])
+
+    def test_a_second_column_starts_at_ascending_and_replaces_the_first(self):
+        grid = self.grid()
+        grid.cycle_sort()
+        grid.move_column(1)
+
+        self.assertEqual(grid.cycle_sort(), ("Amount", False))
+        self.assertEqual(grid.sort_state(), ("Amount", False))
+
+    def test_the_bar_stays_on_the_record_it_was_on(self):
+        grid = self.grid()
+
+        grid.cycle_sort()
+
+        # The bar was on the row "b", which is now the second row shown.
+        self.assertEqual(grid.shown_rows()[grid.row_index], 0)
+
+    def test_the_sort_orders_the_rows_the_filters_leave(self):
+        grid = TableGrid(
+            ["Name", "Active"],
+            [["c", "true"], ["a", "false"], ["b", "true"]],
+        )
+        grid.move_column(1)
+        grid.cycle_filter()
+        grid.move_column(-1)
+
+        grid.cycle_sort()
+
+        self.assertEqual(grid.shown_rows(), [2, 0])
+
+    def test_the_csv_rows_follow_the_sort(self):
+        grid = self.grid()
+
+        grid.cycle_sort()
+
+        self.assertEqual([row[0] for row in grid.csv_rows()], ["a", "b", "B", "c"])
+
+    def test_a_sort_can_be_set_by_name_and_taken_off(self):
+        grid = self.grid()
+
+        grid.set_sort("Amount", True)
+
+        self.assertEqual(grid.sort_state(), ("Amount", True))
+        self.assertEqual(grid.shown_rows(), [3, 0, 1, 2])
+
+        grid.set_sort(None)
+
+        self.assertEqual(grid.sort_state(), (None, False))
+        self.assertEqual(grid.shown_rows(), [0, 1, 2, 3])
+
+    def test_a_sort_on_a_column_that_is_not_there_is_off(self):
+        grid = self.grid()
+
+        grid.set_sort("Gone")
+
+        self.assertEqual(grid.sort_state(), (None, False))
+        self.assertEqual(grid.shown_rows(), [0, 1, 2, 3])

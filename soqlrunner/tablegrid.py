@@ -26,6 +26,9 @@ EMPTY_CELL = "(empty)"
 # Drawn between two columns, and between the two halves of the rule.
 SEPARATOR = " | "
 RULE = "-+-"
+# A cell that reads as a plain number: an optional sign, digits, and an
+# optional decimal part. Nothing else counts, so "1,234" and "$5" are text.
+_NUMBER = re.compile(r"[+-]?\d+(?:\.\d+)?\Z")
 
 
 @dataclass(frozen=True)
@@ -79,6 +82,14 @@ def wrap_text(text: str, width: int) -> list[str]:
                 current = word
         lines.append(current)
     return lines
+
+
+def _sort_key(value: str) -> tuple[int, float | str]:
+    """How a cell compares: a plain number as a number, anything else as text."""
+    text = value.strip()
+    if _NUMBER.match(text):
+        return (0, float(text))
+    return (1, text.casefold())
 
 
 def _cell_fragments(
@@ -147,6 +158,9 @@ class TableGrid:
         self._by_cell: dict[tuple[int, int], list[CellMatch]] = {}
         self._current = -1
         self._shown: list[int] | None = None
+        # The sort: the column sorted by, or None, and whether it is descending.
+        self._sort_column: int | None = None
+        self._sort_descending = False
 
     @property
     def row_count(self) -> int:
@@ -224,8 +238,9 @@ class TableGrid:
         """The data rows the pane shows: all of them, or the ones that match.
 
         A row has to pass the search when the search hides the rest, and then
-        every true/false filter. The list is built once per change and handed
-        out again, so treat it as read-only.
+        every true/false filter. What is left is ordered by the sort when one
+        is on. The list is built once per change and handed out again, so
+        treat it as read-only.
         """
         if self._shown is None:
             rows = list(range(self.row_count))
@@ -241,8 +256,23 @@ class TableGrid:
                     for index in rows
                     if cell_value(self._rows[index][column]) == state
                 ]
-            self._shown = rows
+            self._shown = self._ordered(rows)
         return self._shown
+
+    def _ordered(self, rows: list[int]) -> list[int]:
+        """The rows in the order they are shown: sorted, or as they came.
+
+        Rows whose values compare equal keep the order they came in, in both
+        directions.
+        """
+        if self._sort_column is None:
+            return rows
+        column = self._sort_column
+        return sorted(
+            rows,
+            key=lambda row: _sort_key(self._rows[row][column]),
+            reverse=self._sort_descending,
+        )
 
     def set_filters(self, filters: dict[str, str]) -> None:
         """Take the true/false filters, by column name.
@@ -309,6 +339,66 @@ class TableGrid:
         self.filters.update(keep)
         self._after_filter_change()
         return True
+
+    def _bar_row(self) -> int | None:
+        """The data row the bar is on, or None when nothing is shown."""
+        shown = self.shown_rows()
+        if 0 <= self.row_index < len(shown):
+            return shown[self.row_index]
+        return None
+
+    def set_sort(self, name: str | None, descending: bool = False) -> None:
+        """Sort by a column, by name; None takes the sort off.
+
+        A name this grid does not hold takes the sort off as well.
+        """
+        row = self._bar_row()
+        if name is None or name not in self.columns:
+            self._sort_column = None
+            self._sort_descending = False
+        else:
+            self._sort_column = self.columns.index(name)
+            self._sort_descending = bool(descending)
+        self._after_sort_change(row)
+
+    def sort_state(self) -> tuple[str | None, bool]:
+        """The column sorted by and whether it is descending."""
+        if self._sort_column is None:
+            return (None, False)
+        return (self.columns[self._sort_column], self._sort_descending)
+
+    def cycle_sort(self) -> tuple[str | None, bool]:
+        """Put the column under the bar on its next sort.
+
+        The cycle is ascending, descending, unsorted; a column that is not
+        the one sorted by starts at ascending. Returns the column sorted by
+        and whether it is descending, with None when the sort is off.
+        """
+        if not self.columns:
+            return self.sort_state()
+        # Remembered before the sort changes, so the bar follows the record
+        # it is on rather than the place it sits at.
+        row = self._bar_row()
+        column = self.column_index
+        if self._sort_column != column:
+            self._sort_column = column
+            self._sort_descending = False
+        elif not self._sort_descending:
+            self._sort_descending = True
+        else:
+            self._sort_column = None
+            self._sort_descending = False
+        self._after_sort_change(row)
+        return self.sort_state()
+
+    def _after_sort_change(self, row: int | None) -> None:
+        """Reorder the rows shown, with the bar on the record it was on."""
+        self._shown = None
+        shown = self.shown_rows()
+        if row is not None and row in shown:
+            self.row_index = shown.index(row)
+        self._clamp()
+        self.reveal()
 
     def _after_filter_change(self) -> None:
         """Show the rows the filters leave, with the bar inside them."""
