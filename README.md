@@ -124,6 +124,9 @@ rows.
 | Ctrl+Home / Ctrl+End | login or history filter | jumps the highlight to the first or the last match |
 | Home / End | editor | start or end of the line |
 | Ctrl+Home / Ctrl+End | editor | start or end of the whole query |
+| Up / Down | editor | moves by display line, so a long line that wraps moves too |
+| Left / Right | editor | moves by character |
+| Ctrl+Left / Ctrl+Right | any text box | moves to the start of the previous or the next word |
 | Enter | login | picks the highlighted login and moves to its history |
 | Enter | history | puts the highlighted query in the editor |
 | Ctrl+Delete | history | deletes the highlighted saved query and rewrites the history file |
@@ -385,7 +388,8 @@ only `*` is replaced. When Enter would neither add nor remove anything the picke
 tool's own output, which Up and Down scroll.
 
 While the picker is open Ctrl+A ticks fields instead of moving to the start of
-the filter line.
+the filter line. Ctrl+Left and Ctrl+Right move the cursor by word in the filter
+line.
 
 ## The objects picker
 
