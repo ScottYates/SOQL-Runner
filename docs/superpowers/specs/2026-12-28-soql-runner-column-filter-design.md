@@ -40,6 +40,7 @@ Out: the login, history and SQL Server lists, which have no columns; the output 
 - **F4 hide** keeps the rows whose cell matches in the scope: the bar's column in column scope, anywhere in the row in all-columns scope.
 - Moving the column with an active filter re-runs the search for the new column. The current match becomes the first match at or after the bar's row, wrapping to the first match when there is none below, so F3 carries on from where the bar is.
 - `inherit` takes the scope and the bar's column from the grid it is built from, so a rebuild keeps both. The column is clamped to what the new grid holds.
+- **Saving and exporting follow the table on screen.** The CSV and `export_table` use the bar's column and the scope of the table that is on. With the table off there is no column for the bar to be on, so they search every column, as they do today.
 - The search line gains `[x] all columns` while the table is on, beside the case, regex, hide and table flags.
 - The table hint gains `F7 all columns`.
 
