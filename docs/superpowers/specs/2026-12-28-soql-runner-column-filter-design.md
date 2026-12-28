@@ -27,7 +27,7 @@ Out: the login, history and SQL Server lists, which have no columns; the output 
 ## All columns again (F7)
 
 - **F7** toggles a view between *the bar's column* and *all columns*. The bar's column is the default, and the default is what a view opens with.
-- Each view keeps **its own switch for the session**: nothing is written to disk, and the switch survives closing and reopening the view. A view starts the session on the bar's column.
+- Each view keeps **its own switch while it stays open**; nothing is written to disk. **Every view opens column-limited**: an F7 switch does not carry into the next time that view opens, and F5 counts as opening it again. A run of a query builds a fresh output view, so the output table opens column-limited as well.
 - With all columns on, moving the bar does not change what the filter matches, and a match may sit in any column. The bar and the fields cursor still move; the scope simply stops following them.
 - F7 does nothing in the output view's text mode, where there are no columns.
 - The prompt says so: ` Find in all columns: ` in the output table, ` filter all columns ` in the pickers.

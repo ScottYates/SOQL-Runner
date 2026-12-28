@@ -3726,6 +3726,12 @@ class OutputScopeKeysTest(TuiTestCase):
 
         self.assertIn("F7 all columns", row_text(tui._output_hint_text()))
 
+    async def test_a_new_run_opens_column_limited(self):
+        tui = await self.table([F7, ESCAPE, CTRL_ENTER, F6])
+
+        self.assertFalse(tui.output_view.search_all_columns)
+        self.assertEqual(row_text(tui._search_prompt()), " Find in Id: ")
+
 
 class ObjectsColumnFilterTest(TuiTestCase):
     """The objects filter looks at the column the bar is on."""
@@ -3806,6 +3812,18 @@ class ObjectsColumnFilterTest(TuiTestCase):
 
         self.assertIn("F7 all columns", row_text(tui._objects_hint_text()))
 
+    async def test_the_picker_opens_column_limited_after_f7(self):
+        tui = await self.open_objects([F7, ESCAPE, F8])
+
+        self.assertFalse(tui._objects_all_columns)
+        self.assertEqual(row_text(tui._objects_filter_prompt()), " filter API Name ")
+
+    async def test_the_filter_is_column_limited_again_when_the_picker_reopens(self):
+        tui = await self.open_objects([F7, ESCAPE, F8, "true"])
+
+        # Every column would match "true" in a flag; the API name holds none.
+        self.assertEqual([item.api_name for item in tui.objects_shown], [])
+
 
 class FieldsColumnFilterTest(TuiTestCase):
     """The fields filter looks at the column the cursor is on."""
@@ -3866,3 +3884,16 @@ class FieldsColumnFilterTest(TuiTestCase):
         hint = row_text(tui._fields_hint_text())
         self.assertIn("Left/Right column", hint)
         self.assertIn("F7 all columns", hint)
+
+    async def test_the_picker_opens_column_limited_after_f7(self):
+        tui = await self.open_fields([F7, ESCAPE, F7])
+
+        self.assertFalse(tui._schema_all_columns)
+        self.assertEqual(row_text(tui._fields_filter_prompt()), " filter API Name ")
+
+    async def test_the_filter_is_column_limited_again_when_the_picker_reopens(self):
+        tui = await self.open_fields([F7, ESCAPE, F7, "record"])
+
+        # Every column would match "record" in the label of Id; the API name
+        # of no field holds it.
+        self.assertEqual([field.api_name for field in tui._schema_shown], [])

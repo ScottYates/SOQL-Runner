@@ -1616,3 +1616,95 @@ git rev-list --left-right --count origin/main...HEAD
 ```
 
 Expected: `0<TAB>0`.
+
+---
+
+### Task 8: every view opens column-limited
+
+**Files:**
+- Modify: `soqlrunner/tui.py`
+- Test: `tests/test_tui.py`
+
+**Interfaces:**
+- Consumes: `Tui._objects_all_columns` and `Tui._schema_all_columns` from Tasks 5 and 6.
+- Produces: nothing other modules use. The output table needs no change: `_open_output_view` builds a fresh `OutputView`, whose scope already starts column-limited.
+
+- [ ] **Step 1: Write the failing tests**
+
+In `tests/test_tui.py`, add to `OutputScopeKeysTest`:
+
+```python
+    async def test_a_new_run_opens_column_limited(self):
+        tui = await self.table([F7, ESCAPE, CTRL_ENTER, F6])
+
+        self.assertFalse(tui.output_view.search_all_columns)
+        self.assertEqual(row_text(tui._search_prompt()), " Find in Id: ")
+```
+
+add to `ObjectsColumnFilterTest`:
+
+```python
+    async def test_the_picker_opens_column_limited_after_f7(self):
+        tui = await self.open_objects([F7, ESCAPE, F8])
+
+        self.assertFalse(tui._objects_all_columns)
+        self.assertEqual(row_text(tui._objects_filter_prompt()), " filter API Name ")
+
+    async def test_the_filter_is_column_limited_again_when_the_picker_reopens(self):
+        tui = await self.open_objects([F7, ESCAPE, F8, "true"])
+
+        # Every column would match "true" in a flag; the API name holds none.
+        self.assertEqual([item.api_name for item in tui.objects_shown], [])
+```
+
+and to `FieldsColumnFilterTest`:
+
+```python
+    async def test_the_picker_opens_column_limited_after_f7(self):
+        tui = await self.open_fields([F7, ESCAPE, F7])
+
+        self.assertFalse(tui._schema_all_columns)
+        self.assertEqual(row_text(tui._fields_filter_prompt()), " filter API Name ")
+
+    async def test_the_filter_is_column_limited_again_when_the_picker_reopens(self):
+        tui = await self.open_fields([F7, ESCAPE, F7, "record"])
+
+        # Every column would match "record" in the label of Id; the API name
+        # of no field holds it.
+        self.assertEqual([field.api_name for field in tui._schema_shown], [])
+```
+
+- [ ] **Step 2: Run the tests to verify they fail**
+
+Run: `python -m unittest tests.test_tui.ObjectsColumnFilterTest tests.test_tui.FieldsColumnFilterTest tests.test_tui.OutputScopeKeysTest`
+
+Expected: 4 failures, the two pickers still holding the F7 switch after they reopen. The output table test passes already.
+
+- [ ] **Step 3: Put the scope back when a picker opens**
+
+In `soqlrunner/tui.py`, in `open_fields`, put this line before the filter text is cleared:
+
+```python
+        self._schema_all_columns = False
+```
+
+and in `open_objects`, before its filter text is cleared:
+
+```python
+        self._objects_all_columns = False
+```
+
+The scope has to go back before `fields_filter.text = ""` and `objects_filter.text = ""`, because clearing the filter rebuilds the list.
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `python -m unittest tests.test_tui.ObjectsColumnFilterTest tests.test_tui.FieldsColumnFilterTest tests.test_tui.OutputScopeKeysTest`
+
+Expected: `OK`, 30 tests.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add soqlrunner/tui.py tests/test_tui.py
+git -c user.name='Scott Yates' -c user.email='ScottYates@users.noreply.github.com' commit -m 'feat: open every table view with the filter on its column'
+```

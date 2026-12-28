@@ -210,7 +210,8 @@ shows its first characters then `>`. The Find line searches the column the bar
 is on, and the prompt in front of it names that column: ` Find in Name: `.
 Moving the bar to another column runs the same text against the new column and
 keeps the bar on the record it was on. F7 searches every column instead, and
-the prompt then reads ` Find in all columns: `. Where there is room, a column whose
+the prompt then reads ` Find in all columns: `. A new run always opens on
+the column under the bar, whatever F7 left behind. Where there is room, a column whose
 values are longer than that is widened to its full width, from the left, for
 as long as every column still fits on one screen; a column that would push the
 table past the pane keeps the cap. The whole value is always kept: the search
@@ -430,7 +431,8 @@ While the picker is open Ctrl+A ticks fields instead of moving to the start of
 the filter line. Ctrl+Left and Ctrl+Right move the cursor by word in the filter
 line. The filter matches the column the cursor is on — API Name, Type or Label
 — and the prompt in front of the filter line names it. Left and Right move the
-cursor, and F7 matches all three columns at once.
+cursor, and F7 matches all three columns at once. The picker always opens
+with the filter on the column the cursor is on.
 
 ## The objects picker
 
@@ -479,7 +481,8 @@ Left and Right move the bar, so they no longer move the cursor inside the
 filter line; Ctrl+Left and Ctrl+Right still move it by word. The filter matches
 the column the bar is on, and the prompt in front of the filter line names it;
 moving the bar runs the same text against the new column and keeps the bar on
-the object it was on. F7 matches every column instead.
+the object it was on. F7 matches every column instead. The picker always
+opens with the filter on the column the bar is on.
 When the request failed, Ctrl+Home and Ctrl+End still take the tool's output to
 the top and the bottom.
 

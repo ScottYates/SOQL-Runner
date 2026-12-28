@@ -1591,6 +1591,10 @@ class Tui:
         self._schema_index = 0
         self._schema_fields = ()
         self._schema_shown = []
+        # A view always opens with the filter on the column the cursor is on,
+        # whatever F7 left behind, so the scope goes back before the filter is
+        # cleared and the list rebuilt from it.
+        self._schema_all_columns = False
         # Clearing the filter rebuilds the matches from the fields above, so
         # it comes after them.
         self.fields_filter.text = ""
@@ -2034,6 +2038,10 @@ class Tui:
         self._objects_items = ()
         self._objects_shown = []
         self._objects_grid = None
+        # A view always opens with the filter on the column the bar is on,
+        # whatever F7 left behind, so the scope goes back before the filter is
+        # cleared and the list rebuilt from it.
+        self._objects_all_columns = False
         # Clearing the filter rebuilds the matches from the items above, so it
         # comes after them.
         self.objects_filter.text = ""
