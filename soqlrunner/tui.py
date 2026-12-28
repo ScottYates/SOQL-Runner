@@ -466,10 +466,14 @@ class Tui:
         self._objects_note = ""
         self._objects_login: str | None = None
         # The objects the filter leaves, in the order it ranks them, and the
-        # column the bar is on: the filter matches that column alone.
+        # column the bar is on.
         self._objects_shown: list[Object] = []
         self._objects_column = 0
         self._objects_all_columns = False
+        # The columns the filter matches besides the bar's, and the column the
+        # run of marked columns is measured from.
+        self._objects_marked: set[int] = set()
+        self._objects_anchor = 0
         self._objects_index = 0
         self._objects_top = 0
         self._objects_height = 1
@@ -1213,11 +1217,15 @@ class Tui:
         return "Objects"
 
     def _objects_filter_prompt(self) -> StyleAndTextTuples:
-        """What sits in front of the objects filter: the column it matches."""
+        """What sits in front of the objects filter: the columns it matches."""
         if self._objects_all_columns:
             return [("class:label", " filter all columns ")]
         column = min(self._objects_column, len(OBJECT_COLUMNS) - 1)
-        return [("class:label", f" filter {OBJECT_COLUMNS[column]} ")]
+        marked = {
+            index for index in self._objects_marked if index < len(OBJECT_COLUMNS)
+        }
+        names = [OBJECT_COLUMNS[index] for index in sorted(marked | {column})]
+        return [("class:label", f" filter {_scope_prompt(names)} ")]
 
     def _objects_status_text(self) -> StyleAndTextTuples:
         parts = []
@@ -1924,14 +1932,19 @@ class Tui:
     ) -> None:
         """List the objects the filter leaves, in the order it ranks them.
 
-        The filter looks at the column the bar is on, or at every column when
-        the scope is all of them. `keep` is the object the bar was on and
+        The filter looks at the marked columns together with the one the bar is
+        on, or at every column when the scope is all of them. `keep` is the
+        object the bar was on and
         `place` the place it sat at, so a change of column can hold the bar
         still; both are left out when the filter text changed.
         """
         columns, rows = object_table(self._objects_items)
         column = min(self._objects_column, max(len(columns) - 1, 0))
-        values = rows if self._objects_all_columns else [[row[column]] for row in rows]
+        if self._objects_all_columns:
+            values = rows
+        else:
+            scope = sorted(self._objects_marked | {column})
+            values = [[row[index] for index in scope] for row in rows]
         ranks = fuzzy_ranks(self.objects_filter.text, values)
         self._objects_shown = [self._objects_items[index] for index in ranks]
         self._objects_index = 0
@@ -1944,6 +1957,7 @@ class Tui:
         # A sort by a column this table does not hold cannot be kept.
         self._objects_sort_column, self._objects_sort_descending = grid.sort_state()
         grid.column_index = column
+        grid.set_marks(self._objects_marked, self._objects_anchor)
         shown = grid.shown_rows()
         if keep is not None and keep in self._objects_shown:
             data_row = self._objects_shown.index(keep)
@@ -1992,12 +2006,19 @@ class Tui:
         self._set_objects_column(grid.column_count - 1 if last else 0, grid)
 
     def _set_objects_column(self, column: int, grid: TableGrid) -> None:
-        """Put the bar on a column and run the filter against it."""
+        """Put the bar on a column, clear the marks and run the filter again."""
         column = min(max(column, 0), max(grid.column_count - 1, 0))
+        self._objects_marked = set()
+        self._objects_anchor = column
+        self._filter_objects_on(column, grid)
+
+    def _filter_objects_on(self, column: int, grid: TableGrid) -> None:
+        """Run the filter against a column, keeping the bar where it can be."""
         if not self.objects_filter.text:
             # Nothing to run again, so the grid is left as it is.
             grid.column_index = column
             self._objects_column = column
+            grid.set_marks(self._objects_marked, self._objects_anchor)
             return
         keep = None
         place = grid.row_index
@@ -2005,6 +2026,29 @@ class Tui:
             keep = self._objects_shown[grid.shown_rows()[grid.row_index]]
         self._objects_column = column
         self._refresh_objects_matches(keep=keep, place=place)
+
+    def _extend_object_column(self, step: int) -> None:
+        """Shift+Left / Shift+Right: mark the run from the anchor to the bar."""
+        grid = self._objects_grid
+        if self._objects_state != "ready" or grid is None or not grid.columns:
+            return
+        column = min(max(grid.column_index + step, 0), grid.column_count - 1)
+        low, high = sorted((self._objects_anchor, column))
+        self._objects_marked = set(range(low, high + 1))
+        self._filter_objects_on(column, grid)
+
+    def _toggle_object_column(self, column: int) -> None:
+        """Ctrl+click: add a column to the marked ones, or take it out."""
+        grid = self._objects_grid
+        if self._objects_state != "ready" or grid is None:
+            return
+        if not 0 <= column < grid.column_count or column == grid.column_index:
+            return
+        if column in self._objects_marked:
+            self._objects_marked.discard(column)
+        else:
+            self._objects_marked.add(column)
+        self._filter_objects_on(grid.column_index, grid)
 
     def _toggle_objects_scope(self) -> None:
         """F7: match every column, or only the one the bar is on."""
@@ -2182,6 +2226,8 @@ class Tui:
         # whatever F7 left behind, so the scope goes back before the filter is
         # cleared and the list rebuilt from it.
         self._objects_all_columns = False
+        self._objects_marked = set()
+        self._objects_anchor = self._objects_column
         # Clearing the filter rebuilds the matches from the items above, so it
         # comes after them.
         self.objects_filter.text = ""
@@ -2967,6 +3013,14 @@ class Tui:
         @bindings.add("right", filter=objects)
         def _objects_right(event):
             self._move_object_column(1)
+
+        @bindings.add("s-left", filter=objects)
+        def _objects_extend_left(event):
+            self._extend_object_column(-1)
+
+        @bindings.add("s-right", filter=objects)
+        def _objects_extend_right(event):
+            self._extend_object_column(1)
 
         # Home and End are the column keys and Ctrl+Home and Ctrl+End the row
         # keys, as in the data table.

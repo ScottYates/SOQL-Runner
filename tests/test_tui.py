@@ -4273,3 +4273,57 @@ class MarkedColumnsTest(TuiTestCase):
         # The bar sits on Name, where the first match is; the second row only
         # matches in Amount, which is marked, so it is exported as well.
         self.assertEqual(rows, [["1", "alpha", "10"], ["2", "zed", "xray"]])
+
+    async def objects(self, chunks=()):
+        return await self.drive(
+            [ENTER, F8, *chunks],
+            settings=make_settings(self.tmp, objects=True),
+            runner_factory=self.factory(lambda: FakeRunner(lines=OBJECTS_ROWS)),
+        )
+
+    async def test_shift_right_marks_the_next_column_in_the_picker(self):
+        tui = await self.objects([S_RIGHT])
+
+        self.assertEqual(tui._objects_marked, {0, 1})
+        self.assertEqual(tui._objects_grid.marked, {0, 1})
+
+    async def test_the_picker_filter_stays_on_the_bar_column(self):
+        tui = await self.objects(["true"])
+
+        # The API name of no object holds "true".
+        self.assertEqual([item.api_name for item in tui._objects_shown], [])
+
+    async def test_the_picker_filter_covers_the_marked_columns(self):
+        tui = await self.objects([S_RIGHT, S_RIGHT, "true"])
+
+        self.assertEqual(tui._objects_marked, {0, 1, 2})
+        self.assertEqual(
+            [item.api_name for item in tui._objects_shown], ["Custom_Object__c"]
+        )
+
+    async def test_a_plain_arrow_clears_the_picker_marks(self):
+        tui = await self.objects([S_RIGHT, S_RIGHT, LEFT])
+
+        self.assertEqual(tui._objects_marked, set())
+        self.assertEqual(tui._objects_grid.column_index, 1)
+
+    async def test_the_picker_prompt_names_the_marked_columns(self):
+        tui = await self.objects([S_RIGHT])
+
+        self.assertEqual(
+            row_text(tui._objects_filter_prompt()), " filter API Name, Label "
+        )
+
+    async def test_f7_still_matches_every_column_in_the_picker(self):
+        tui = await self.objects([S_RIGHT, F7, "true"])
+
+        self.assertTrue(tui._objects_all_columns)
+        self.assertEqual(
+            sorted(item.api_name for item in tui._objects_shown),
+            ["Account", "AccountHistory", "Custom_Object__c"],
+        )
+
+    async def test_reopening_the_picker_clears_the_marks(self):
+        tui = await self.objects([S_RIGHT, ESCAPE, F8])
+
+        self.assertEqual(tui._objects_marked, set())
