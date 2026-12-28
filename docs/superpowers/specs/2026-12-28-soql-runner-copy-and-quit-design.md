@@ -16,7 +16,7 @@
 - It goes to two places: `event.app.clipboard`, so Ctrl+V and Ctrl+Y paste it back inside the app, and the system clipboard through `copy_text` in `soqlrunner/desktop.py`.
 - The selection stays highlighted and the cursor does not move, the way Windows does it.
 - With nothing selected — no selection at all, or an empty one — nothing is copied and neither clipboard changes.
-- A copy that cannot reach the system clipboard is silent: the app's own clipboard still holds the text, so it can still be pasted inside the app.
+- A copy that cannot reach the system clipboard says `Could not reach the clipboard` in the status line for as long as the quit hint shows; the app's own clipboard still holds the text, so it can still be pasted inside the app. (Amended 2026-12-28: this used to be silent. See `2026-12-28-soql-runner-status-line-tail-design.md`.)
 
 ## The quit pair
 

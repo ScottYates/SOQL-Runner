@@ -189,7 +189,10 @@ and the SQL Server view. Ctrl+C copies what is selected to the Windows
 clipboard and to the app's own, so Ctrl+V and Ctrl+Y paste it back inside the
 app, and the selection stays where it is. A single Ctrl+C no longer quits: it
 says `Ctrl+C again to quit` in the status line, and a second press within
-three seconds, with no other key in between, leaves the tool.
+three seconds, with no other key in between, leaves the tool. If the clipboard
+cannot be reached, the status line says `Could not reach the clipboard` for as
+long as it shows `Ctrl+C again to quit`, and the text is still on the app's own
+clipboard.
 
 The output view is full screen while the script runs.
 
