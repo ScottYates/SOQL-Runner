@@ -1792,7 +1792,7 @@ add:
 | Shift+Left / Shift+Right | marks the columns from where the selection started to the bar, so the filter matches them all |
 ```
 
-Then, in the same section, after the paragraph that ends `The picker always opens with the filter on the column the cursor is on.` — or, when that paragraph is not in the objects section, after the key table — add:
+Then, in the same section, after the sentence `The picker always opens with the filter on the column the bar is on.` and before the line that starts `When the request failed,`, add:
 
 ```
 Shift with the left and right arrows marks the columns from where the
@@ -1812,7 +1812,7 @@ Expected: OK, 8 skips, no failures and no errors.
 Run:
 
 ```bash
-python -c "import pathlib,sys; bad=[str(p) for p in map(pathlib.Path, sys.argv[1:]) if b'\r' in p.read_bytes()]; print('CR byte in:', bad); sys.exit(1 if bad else 0)" soqlrunner/tablegrid.py soqlrunner/outputview.py soqlrunner/tui.py tests/test_tablegrid.py tests/test_tui.py README.md docs/superpowers/plans/2026-12-28-soql-runner-marked-columns.md docs/superpowers/specs/2026-12-28-soql-runner-marked-columns-design.md
+python -c "import pathlib,sys; bad=[str(p) for p in map(pathlib.Path, sys.argv[1:]) if b'\r' in p.read_bytes()]; print('CR byte in:', bad); sys.exit(1 if bad else 0)" soqlrunner/tablegrid.py soqlrunner/outputview.py soqlrunner/tui.py soqlrunner/console_input.py tests/test_tablegrid.py tests/test_tui.py tests/test_console_input.py README.md docs/superpowers/plans/2026-12-28-soql-runner-marked-columns.md docs/superpowers/specs/2026-12-28-soql-runner-marked-columns-design.md
 ```
 
 Expected: `CR byte in: []` and exit code 0.

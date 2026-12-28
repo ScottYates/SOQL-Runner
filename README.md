@@ -207,6 +207,7 @@ The output view is full screen while the script runs.
 | Home / End | top or bottom of the text; first or last column in the table |
 | Ctrl+Home / Ctrl+End | top or bottom of the text; first or last row in the table, the column unchanged |
 | Left / Right | moves the bar between columns while the table is on |
+| Shift+Left / Shift+Right | marks the columns from where the selection started to the bar, so the search matches them all |
 | Ctrl+Left / Ctrl+Right | narrows / widens the column under the bar while the table is on |
 | Ctrl+0 or F9 | puts the column under the bar back to its automatic width |
 | F10 | cycles a true/false filter on the column under the bar: both, true, false |
@@ -234,6 +235,16 @@ row, and Ctrl+Home and Ctrl+End jump to the first or last row and keep the
 column. The pane scrolls just far enough to keep the whole cell on screen,
 down and sideways. The selected cell is drawn reversed and the head of its
 column is marked the same way.
+
+Shift with the left and right arrows marks the columns from where the
+selection started to the bar, so the search matches every one of them; a plain
+arrow clears the marks again. Click a cell to put the bar on it, click a column
+name to put the bar on that column and keep the row, and Ctrl+click a column
+to add it to the marked ones or take it out. The mouse only reaches the tool
+while a table is on screen, so dragging over the text to select it in the
+terminal still works everywhere else. On Windows the console's Quick Edit is
+turned off while a table is on screen, so that clicks reach the table, and the
+mode it had is put back when the table goes away.
 
 Ctrl+Right and Ctrl+Left make the column under the bar one wider or one
 narrower, down to a single character and up to the width of the pane. Ctrl+0
@@ -479,6 +490,7 @@ the tool prints before or after the table is ignored.
 | typing in the filter line | narrows the list by fuzzy match on the column under the bar |
 | Up / Down | moves the bar one row; the table scrolls only when the bar reaches the top or bottom edge |
 | Left / Right | moves the bar one column; the table scrolls sideways when the bar leaves the pane |
+| Shift+Left / Shift+Right | marks the columns from where the selection started to the bar, so the filter matches them all |
 | Home / End | puts the bar on the first or last column of the row |
 | Ctrl+Home / Ctrl+End | puts the bar on the first or last row, the column unchanged |
 | PageUp / PageDown | moves the bar one screen of rows, up or down |
@@ -500,6 +512,12 @@ the column the bar is on, and the prompt in front of the filter line names it;
 moving the bar runs the same text against the new column and keeps the bar on
 the object it was on. F7 matches every column instead. The picker always
 opens with the filter on the column the bar is on.
+
+Shift with the left and right arrows marks the columns from where the
+selection started to the bar, so the filter matches every one of them; a plain
+arrow clears the marks again. Click a row to put the bar on it, and Ctrl+click
+a column to add it to the marked ones or take it out.
+
 When the request failed, Ctrl+Home and Ctrl+End still take the tool's output to
 the top and the bottom.
 

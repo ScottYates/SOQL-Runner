@@ -40,6 +40,7 @@
 - The wheel and the other buttons are not handled.
 - Mouse support stays off in the main view, the text output, the fields picker, the cell dialog and the SQL Server view. While a table is on screen the terminal's own drag-select does not work there; Ctrl+C still copies a selection made in the Find line or the objects filter.
 - On Windows the console's mouse input is turned on while a table is on screen, and the mode it had is put back afterwards: prompt_toolkit's Windows Terminal output only writes the escape codes that ask for mouse reporting, and the console still has to be told to hand mouse events to the record reader this tool uses.
+- Ctrl+click works on Windows as well: the console's own mouse events carry the modifier flags, which prompt_toolkit's binding drops, so the interface reads them itself and passes them on to the pane.
 
 ## Keys
 
