@@ -200,9 +200,9 @@ The output view is full screen while the script runs.
 | --- | --- |
 | typing in the search line | searches the output as you type; in the table it searches the column under the bar |
 | Enter | next match in the text view; opens the cell under the bar in the table |
-| F3 / Shift+F3 | next / previous match; Shift+Tab also goes back |
-| F2 / Ctrl+R / F4 | match case, regex, hide non-matching lines |
-| F6 | turns a JSON list of records into a table, and back |
+| F8 / Shift+F8 | next / previous match; Shift+Tab also goes back |
+| F2 / F3 / F4 | match case, regex, hide non-matching lines |
+| F5 | turns a JSON list of records into a table, and back |
 | Ctrl+S | offers to save: R the raw output as .txt, T the table as .csv, S the table to SQL Server, Esc cancels |
 | Ctrl+X | stops the script |
 | Esc | back to the three boxes, stopping a running script |
@@ -215,8 +215,11 @@ The output view is full screen while the script runs.
 | Ctrl+0 or F9 | puts the column under the bar back to its automatic width |
 | F10 | cycles a true/false filter on the column under the bar: both, true, false |
 | F1 | sorts the column under the bar: ascending, descending, then the order the tool printed; the sorted column's header carries ▲ or ▼ and blank cells sort above everything else |
-| F7 | in the table, switches the search between the column under the bar and every column |
+| F6 | in the table, switches the search between the column under the bar and every column |
 | F12 | clears every true/false filter |
+
+Under the option row, a dim line names the key that flips each box: F2 case,
+F3 regex, F4 hide, F5 table and, while the table is on, F6 all columns.
 
 The table shows one column per top-level field that is not an object or a
 list, so a Salesforce record's `attributes` block is left out. A column starts
@@ -224,9 +227,9 @@ at the width of its widest cell, capped at 30, and a cell that does not fit
 shows its first characters then `>`. The Find line searches the column the bar
 is on, and the prompt in front of it names that column: ` Find in Name: `.
 Moving the bar to another column runs the same text against the new column and
-keeps the bar on the record it was on. F7 searches every column instead, and
+keeps the bar on the record it was on. F6 searches every column instead, and
 the prompt then reads ` Find in all columns: `. A new run always opens on
-the column under the bar, whatever F7 left behind. Where there is room, a column whose
+the column under the bar, whatever F6 left behind. Where there is room, a column whose
 values are longer than that is widened to its full width, from the left, for
 as long as every column still fits on one screen; a column that would push the
 table past the pane keeps the cap. The whole value is always kept: the search
@@ -264,7 +267,7 @@ several columns stack, so a row is shown only when it passes every one of
 them, and F12 clears them all. The search line names the filters that are on,
 as `filter Active=true, Deleted=false`. A filter belongs to the column name,
 so it stays while more output arrives and while the table is turned off and on
-with F6; a filter whose column is no longer a true/false one is dropped. A new
+with F5; a filter whose column is no longer a true/false one is dropped. A new
 run starts with no filters.
 
 Windows Terminal binds Ctrl+0 to its own *Reset font size* action and never
@@ -286,16 +289,16 @@ are drawn on a slightly lighter grey background and every character outside
 ASCII on an amber one, so a trailing space or an accented letter cannot hide.
 The line under the box says which mark is which.
 
-F3 moves to the next match and Shift+F3 to the previous one, and the bar lands
+F8 moves to the next match and Shift+F8 to the previous one, and the bar lands
 on the cell holding it; a match hidden past column 30 is still found. The
-column names are not searched. With no search running F3 and Shift+F3 do
+column names are not searched. With no search running F8 and Shift+F8 do
 nothing. Shift+Tab goes back as well, because not every terminal reports Shift
 with a function key.
 
 The table is built from the first JSON in the output that is a list of
 objects, or an object holding a `records` list, so anything the script printed
 before or after the JSON is ignored. While the table is on, the arrow keys
-move the bar instead of the cursor in the search line; press F6 to get the
+move the bar instead of the cursor in the search line; press F5 to get the
 cursor back.
 
 The column names and the rule under them stay at the top of the pane while the
