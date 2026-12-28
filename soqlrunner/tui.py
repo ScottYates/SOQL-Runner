@@ -775,6 +775,8 @@ class Tui:
         self._quit_armed = False
         self._quit_timer = None
         self._ctrl_c_handled = False
+        self._copy_failed = False
+        self.app.key_processor.before_key_press += self._before_key_press
         self.app.key_processor.after_key_press += self._after_key_press
 
         self._on_login_filter_changed(self.login_filter.buffer)
@@ -922,8 +924,12 @@ class Tui:
         return [("class:status.warn", "   Ctrl+C again to quit")]
 
     def _status_tail(self) -> StyleAndTextTuples:
-        """What every status line adds at its end."""
-        return self._quit_hint()
+        """What every status line adds at its end: a failed copy, then the hint."""
+        tail: StyleAndTextTuples = []
+        if self._copy_failed:
+            tail.append(("class:status.warn", "   Could not reach the clipboard"))
+        tail.extend(self._quit_hint())
+        return tail
 
     def _status_row(self, fragments: StyleAndTextTuples) -> StyleAndTextTuples:
         """A status line: its own text cut short to leave room for the tail."""
@@ -1729,7 +1735,7 @@ class Tui:
         text = self._selected_text()
         if text:
             event.app.clipboard.set_data(ClipboardData(text))
-            copy_text(text)
+            self._copy_failed = not copy_text(text)
         self._ctrl_c_handled = True
         self._arm_quit()
 
@@ -1745,10 +1751,21 @@ class Tui:
         if self._quit_timer is not None:
             self._quit_timer.cancel()
             self._quit_timer = None
+        self._copy_failed = False
         if not self._quit_armed:
             return
         self._quit_armed = False
         self.app.invalidate()
+
+    def _before_key_press(self, _sender) -> None:
+        """A key is starting, so the press that armed the quit is over.
+
+        A Ctrl+C that waits for a second key is handed over when the wait runs
+        out, and no press of its own follows it. The flag that keeps a Ctrl+C
+        from dropping the arm it just set would then still be there when the
+        next key ends, and that key would be taken for the one that armed it.
+        """
+        self._ctrl_c_handled = False
 
     def _after_key_press(self, _sender) -> None:
         """Any key but Ctrl+C drops the armed quit."""

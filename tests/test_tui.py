@@ -4261,6 +4261,71 @@ class StatusTailTest(TuiTestCase):
         self.assertEqual(row, " Will run: " + "x" * 100)
 
 
+class CopyFailureNoteTest(TuiTestCase):
+    """A copy that cannot reach the system clipboard says so in the status line."""
+
+    QUERY = "SELECT Id FROM Account"
+
+    async def editor_tui(self, chunks, settle=None):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", self.QUERY)
+        return await self.drive(
+            [ENTER, ENTER, *chunks], settings=settings, history=history, settle=settle
+        )
+
+    async def test_a_copy_that_cannot_reach_the_clipboard_says_so(self):
+        with mock.patch("soqlrunner.tui.copy_text", return_value=False):
+            tui = await self.editor_tui([S_LEFT, S_LEFT, S_LEFT, CTRL_C])
+
+        row = row_text(tui._status_text())
+        self.assertIn("Could not reach the clipboard", row)
+        self.assertIn("Ctrl+C again to quit", row)
+        # The app's own clipboard still holds the text.
+        self.assertEqual(tui.app.clipboard.get_data().text, "unt")
+
+    async def test_the_note_is_gone_once_another_key_is_pressed(self):
+        with mock.patch("soqlrunner.tui.copy_text", return_value=False):
+            tui = await self.editor_tui([S_LEFT, S_LEFT, S_LEFT, CTRL_C, "x"])
+
+        self.assertNotIn("Could not reach the clipboard", row_text(tui._status_text()))
+
+    async def test_the_note_runs_out_with_the_quit_hint(self):
+        with mock.patch("soqlrunner.tui.QUIT_ARM_SECONDS", 0.1), mock.patch(
+            "soqlrunner.tui.copy_text", return_value=False
+        ):
+            tui = await self.editor_tui([S_LEFT, S_LEFT, S_LEFT, CTRL_C], settle=0.8)
+
+        self.assertNotIn("Could not reach the clipboard", row_text(tui._status_text()))
+
+    async def test_no_note_when_nothing_is_selected(self):
+        with mock.patch("soqlrunner.tui.copy_text", return_value=False) as copy:
+            tui = await self.editor_tui([CTRL_C])
+
+        copy.assert_not_called()
+        self.assertNotIn("Could not reach the clipboard", row_text(tui._status_text()))
+
+    async def test_no_note_when_the_copy_reached_the_clipboard(self):
+        with mock.patch("soqlrunner.tui.copy_text", return_value=True):
+            tui = await self.editor_tui([S_LEFT, S_LEFT, S_LEFT, CTRL_C])
+
+        self.assertNotIn("Could not reach the clipboard", row_text(tui._status_text()))
+
+    async def test_every_status_line_carries_the_note(self):
+        tui = await self.editor_tui([])
+        tui._quit_armed = True
+        tui._copy_failed = True
+
+        for line in (
+            tui._status_text(),
+            tui._search_line_text(),
+            tui._fields_status_text(),
+            tui._cell_legend_text(),
+            tui._objects_status_text(),
+            tui._sql_status_text(),
+        ):
+            self.assertIn("Could not reach the clipboard", row_text(line))
+
+
 class MarkedColumnsTest(TuiTestCase):
     """The columns a filter matches, in the output table and the objects picker."""
 
