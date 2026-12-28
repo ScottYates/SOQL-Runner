@@ -20,6 +20,7 @@ from prompt_toolkit.layout import HSplit, Layout, Window
 from prompt_toolkit.layout.containers import ConditionalContainer, VSplit
 from prompt_toolkit.layout.controls import FormattedTextControl, UIContent, UIControl
 from prompt_toolkit.layout.dimension import Dimension
+from prompt_toolkit.mouse_events import MouseButton, MouseEventType, MouseModifier
 from prompt_toolkit.styles import Style
 from prompt_toolkit.utils import get_cwidth
 from prompt_toolkit.widgets import TextArea
@@ -112,10 +113,20 @@ HINT_ROWS = 3
 
 
 class SlicedLines(UIControl):
-    """Draws the rows a callable builds for the height and width it is given."""
+    """Draws the rows a callable builds for the height and width it is given.
 
-    def __init__(self, rows: Callable[[int, int], list[StyleAndTextTuples]]) -> None:
+    A pane whose owner wants to know about clicks is handed `on_click`, which
+    is called with the pane column and line of the press and whether Ctrl was
+    held.
+    """
+
+    def __init__(
+        self,
+        rows: Callable[[int, int], list[StyleAndTextTuples]],
+        on_click: Callable[[int, int, bool], None] | None = None,
+    ) -> None:
         self._rows = rows
+        self._on_click = on_click
 
     def create_content(self, width: int, height: int) -> UIContent:
         rows = self._rows(height, width)
@@ -124,6 +135,21 @@ class SlicedLines(UIControl):
             line_count=len(rows),
             show_cursor=False,
         )
+
+    def mouse_handler(self, mouse_event):
+        """A press of the left button, when the owner wants to know about it."""
+        if self._on_click is None:
+            return NotImplemented
+        if mouse_event.event_type != MouseEventType.MOUSE_DOWN:
+            return NotImplemented
+        if mouse_event.button != MouseButton.LEFT:
+            return NotImplemented
+        self._on_click(
+            mouse_event.position.x,
+            mouse_event.position.y,
+            MouseModifier.CONTROL in mouse_event.modifiers,
+        )
+        return None
 
 
 class HintLines(UIControl):
@@ -558,8 +584,9 @@ class Tui:
             lambda: self._has_focus(self.editor),
             height=Dimension(weight=1),
         )
+        self._output_pane = SlicedLines(self._output_rows, on_click=self._output_click)
         self.output_box = BoxedArea(
-            Window(SlicedLines(self._output_rows)),
+            Window(self._output_pane),
             self._output_name,
             "output",
             right=self._output_position,
@@ -575,8 +602,11 @@ class Tui:
             self._cell_name,
             "output",
         )
+        self._objects_pane = SlicedLines(
+            self._objects_rows, on_click=self._objects_click
+        )
         self.objects_box = BoxedArea(
-            Window(SlicedLines(self._objects_rows)),
+            Window(self._objects_pane),
             self._objects_name,
             "objects",
             lambda: self._has_focus(self.objects_filter),
@@ -685,7 +715,7 @@ class Tui:
             key_bindings=self._build_key_bindings(),
             style=STYLE,
             full_screen=True,
-            mouse_support=False,
+            mouse_support=Condition(lambda: self._table_on_screen()),
             enable_page_navigation_bindings=False,
             input=input if input is not None else create_key_input(),
             output=output,
@@ -1303,6 +1333,44 @@ class Tui:
 
     def _output_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
         return self._output_view.rows(height, width)
+
+    def _table_on_screen(self) -> bool:
+        """Whether a table is being drawn, which is when clicks reach it."""
+        if self._view == "output":
+            return self._output_view.table
+        if self._view == "objects":
+            return self._objects_state == "ready" and self._objects_grid is not None
+        return False
+
+    def _output_click(self, x: int, y: int, control: bool) -> None:
+        """A click in the output pane: the table's bar, or a column to toggle."""
+        if not self._output_view.table:
+            return
+        self._output_view.click(x, y, control)
+
+    def _objects_click(self, x: int, y: int, control: bool) -> None:
+        """A click in the objects pane: the bar, or a column to toggle."""
+        grid = self._objects_grid
+        if self._objects_state != "ready" or grid is None:
+            return
+        column = grid.column_at(x)
+        if column is None:
+            return
+        if control:
+            self._toggle_object_column(column)
+            return
+        keep = None
+        place = grid.row_index
+        position = grid.row_at(y)
+        if position is not None:
+            shown = grid.shown_rows()
+            if 0 <= position < len(shown):
+                keep = self._objects_shown[shown[position]]
+                place = position
+        self._objects_marked = set()
+        self._objects_anchor = column
+        self._objects_column = column
+        self._refresh_objects_matches(keep=keep, place=place)
 
     def _match_rows(
         self,

@@ -242,6 +242,18 @@ class OutputView:
         if self.grid is not None:
             self.grid.extend_column(step)
 
+    def click(self, x: int, y: int, toggle: bool) -> None:
+        """A click in the table pane: put the bar there, or toggle a column."""
+        if self.grid is None:
+            return
+        column = self.grid.column_at(x)
+        if column is None:
+            return
+        if toggle:
+            self.grid.toggle_column(column)
+            return
+        self.grid.select_cell(column, self.grid.row_at(y))
+
     def scope_names(self) -> list[str]:
         """The names of the columns the search looks at, in column order."""
         if self.grid is None:

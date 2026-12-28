@@ -944,7 +944,7 @@ git -c user.name='Scott Yates' -c user.email='ScottYates@users.noreply.github.co
 Add these imports to the top of `tests/test_tui.py`, next to the existing `from prompt_toolkit.data_structures import Size`:
 
 ```python
-from prompt_toolkit.data_structures import Point
+from prompt_toolkit.data_structures import Point, Size
 from prompt_toolkit.mouse_events import (
     MouseButton,
     MouseEvent,
@@ -957,7 +957,7 @@ Append these tests to `MarkedColumnsTest`:
 
 ```python
     def click(self, pane, x, y, control=False):
-        """Press the left button at a pane position; True when it was handled."""
+        """Press the left button at a pane position; the handler's answer."""
         modifiers = frozenset({MouseModifier.CONTROL}) if control else frozenset()
         return pane.mouse_handler(
             MouseEvent(
@@ -1021,10 +1021,11 @@ Append these tests to `MarkedColumnsTest`:
 
     async def test_a_click_puts_the_bar_on_an_object(self):
         tui = await self.objects([])
-        grid = tui._objects_grid
 
         self.click(tui._objects_pane, x=0, y=3)
 
+        # The click rebuilds the table, so the grid is read after it.
+        grid = tui._objects_grid
         self.assertEqual(grid.row_index, 1)
         self.assertEqual(grid.column_index, 0)
 
@@ -1045,6 +1046,16 @@ Append these tests to `MarkedColumnsTest`:
         tui = await self.drive([])
 
         self.assertFalse(tui.app.mouse_support())
+
+    async def test_a_click_through_the_terminal_reaches_the_table(self):
+        # The pane starts one column and one row into the screen, behind the
+        # box's rail and top line, and the terminal counts from one: pane
+        # column 5, line 3 is screen column 7, row 5.
+        tui = await self.table(["\x1b[<0;7;5M"])
+
+        grid = tui._output_view.grid
+        self.assertEqual(grid.column_index, 1)
+        self.assertEqual(grid.row_index, 1)
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**

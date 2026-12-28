@@ -16,7 +16,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from prompt_toolkit.data_structures import Size
+from prompt_toolkit.data_structures import Point, Size
+from prompt_toolkit.mouse_events import (
+    MouseButton,
+    MouseEvent,
+    MouseEventType,
+    MouseModifier,
+)
 from prompt_toolkit.input.defaults import create_pipe_input
 from prompt_toolkit.output.base import DummyOutput
 from prompt_toolkit.output.plain_text import PlainTextOutput
@@ -4327,3 +4333,104 @@ class MarkedColumnsTest(TuiTestCase):
         tui = await self.objects([S_RIGHT, ESCAPE, F8])
 
         self.assertEqual(tui._objects_marked, set())
+
+    def click(self, pane, x, y, control=False):
+        """Press the left button at a pane position; the handler's answer."""
+        modifiers = frozenset({MouseModifier.CONTROL}) if control else frozenset()
+        return pane.mouse_handler(
+            MouseEvent(
+                Point(x=x, y=y),
+                MouseEventType.MOUSE_DOWN,
+                MouseButton.LEFT,
+                modifiers,
+            )
+        )
+
+    def x_in(self, grid, column):
+        """A pane column that falls inside a drawn column."""
+        return sum(grid.display_width(index) + len(" | ") for index in range(column))
+
+    async def test_a_click_puts_the_bar_on_the_cell(self):
+        tui = await self.table([S_RIGHT])
+        grid = tui._output_view.grid
+
+        self.assertIsNone(self.click(tui._output_pane, x=5, y=3))
+
+        self.assertEqual(grid.column_index, 1)
+        self.assertEqual(grid.row_index, 1)
+        self.assertEqual(grid.marked, set())
+
+    async def test_a_click_on_the_header_keeps_the_row(self):
+        tui = await self.table([DOWN])
+        grid = tui._output_view.grid
+
+        self.click(tui._output_pane, x=13, y=0)
+
+        self.assertEqual(grid.column_index, 2)
+        self.assertEqual(grid.row_index, 1)
+
+    async def test_ctrl_click_toggles_the_column(self):
+        tui = await self.table([])
+        grid = tui._output_view.grid
+
+        self.click(tui._output_pane, x=13, y=3, control=True)
+
+        self.assertEqual(grid.marked, {2})
+        self.assertEqual(grid.column_index, 0)
+        self.assertEqual(grid.row_index, 0)
+
+    async def test_a_click_outside_the_columns_does_nothing(self):
+        tui = await self.table([])
+        grid = tui._output_view.grid
+
+        self.click(tui._output_pane, x=60, y=3)
+
+        self.assertEqual(grid.column_index, 0)
+        self.assertEqual(grid.row_index, 0)
+
+    async def test_only_the_left_button_is_handled(self):
+        tui = await self.table([])
+
+        event = MouseEvent(
+            Point(x=5, y=3), MouseEventType.MOUSE_DOWN, MouseButton.RIGHT, frozenset()
+        )
+
+        self.assertIs(tui._output_pane.mouse_handler(event), NotImplemented)
+
+    async def test_a_click_puts_the_bar_on_an_object(self):
+        tui = await self.objects([])
+
+        self.click(tui._objects_pane, x=0, y=3)
+
+        # The click rebuilds the table, so the grid is read after it.
+        grid = tui._objects_grid
+        self.assertEqual(grid.row_index, 1)
+        self.assertEqual(grid.column_index, 0)
+
+    async def test_ctrl_click_toggles_an_object_column(self):
+        tui = await self.objects([])
+        grid = tui._objects_grid
+
+        self.click(tui._objects_pane, x=self.x_in(grid, 1), y=3, control=True)
+
+        self.assertEqual(tui._objects_marked, {1})
+        self.assertEqual(grid.column_index, 0)
+
+    async def test_mouse_support_is_on_only_while_a_table_is_on_screen(self):
+        tui = await self.table([])
+
+        self.assertTrue(tui.app.mouse_support())
+
+        tui = await self.drive([])
+
+        self.assertFalse(tui.app.mouse_support())
+
+    async def test_a_click_through_the_terminal_reaches_the_table(self):
+        # The pane starts one column and one row into the screen, behind the
+        # box's rail and top line, and the terminal counts from one: pane
+        # column 5, line 3 is screen column 7, row 5.
+        tui = await self.table(["\x1b[<0;7;5M"])
+
+        grid = tui._output_view.grid
+        self.assertEqual(grid.column_index, 1)
+        self.assertEqual(grid.row_index, 1)
