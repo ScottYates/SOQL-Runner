@@ -1064,18 +1064,18 @@ class Tui:
             return [
                 (
                     "class:hint",
-                    " Enter cell   F3 next   Shift+F3 previous   F2 case   "
-                    "Ctrl+R regex   F4 hide   F6 table   Ctrl+S save   "
+                    " Enter cell   F8 next   Shift+F8 previous   F2 case   "
+                    "F3 regex   F4 hide   F5 table   Ctrl+S save   "
                     "Ctrl+X stop   Ctrl+Left/Right width   Ctrl+0/F9 auto   "
-                    "F10 true/false   F1 sort   F7 all columns   "
+                    "F10 true/false   F1 sort   F6 all columns   "
                     "F12 clear filters   Esc back",
                 )
             ]
         return [
             (
                 "class:hint",
-                " Enter next   F3 next   Shift+F3 previous   F2 case   "
-                "Ctrl+R regex   F4 hide   F6 table   Ctrl+S save   "
+                " Enter next   F8 next   Shift+F8 previous   F2 case   "
+                "F3 regex   F4 hide   F5 table   Ctrl+S save   "
                 "Ctrl+X stop   Esc back",
             )
         ]
@@ -2925,16 +2925,16 @@ class Tui:
         def _open_cell(event):
             self.open_cell()
 
-        @bindings.add("f3", filter=output)
+        @bindings.add("f8", filter=output)
         def _find_next(event):
             self._output_view.next_match()
 
         @bindings.add("s-tab", filter=output)
-        @bindings.add("escape", "f3", filter=output)
+        @bindings.add("escape", "f8", filter=output)
         def _find_previous(event):
             self._output_view.previous_match()
 
-        @bindings.add("c-r", filter=output)
+        @bindings.add("f3", filter=output)
         def _regex(event):
             self._output_view.toggle_regex()
 
@@ -2946,9 +2946,16 @@ class Tui:
         def _hide(event):
             self._output_view.toggle_hide()
 
-        @bindings.add("f6", filter=output)
+        @bindings.add("f5", filter=output)
         def _table(event):
             self._output_view.toggle_table()
+
+        # Ctrl+R used to be regex. It is dropped, and bound to nothing so that
+        # prompt_toolkit's own reverse incremental search does not start in
+        # the Find line.
+        @bindings.add("c-r", filter=output)
+        def _no_regex_key(event):
+            pass
 
         # While the table is on the arrows move the bar between the cells, so
         # they no longer scroll the text or move the cursor in the Find line.
@@ -2999,7 +3006,7 @@ class Tui:
         def _cycle_sort(event):
             self._output_view.cycle_sort()
 
-        @bindings.add("f7", filter=output & table)
+        @bindings.add("f6", filter=output & table)
         def _all_columns(event):
             self._output_view.toggle_search_scope()
 

@@ -64,8 +64,8 @@ F9 = "\x1b[20~"
 F10 = "\x1b[21~"
 F12 = "\x1b[24~"
 F3 = "\x1bOR"
-# Shift+F3 arrives as Escape then F3; see soqlrunner/console_input.py.
-SHIFT_F3 = "\x1b" + F3
+# Shift+F8 arrives as Escape then F8; see soqlrunner/console_input.py.
+SHIFT_F8 = "\x1b" + F8
 CTRL_Q = "\x11"
 CTRL_C = "\x03"
 S_LEFT = "\x1b[1;2D"
@@ -695,9 +695,9 @@ class OutputViewKeysTest(TuiTestCase):
         self.assertEqual(self.runners[0].stop_calls, 1)
         self.assertTrue(tui.app.layout.has_focus(tui.editor))
 
-    async def test_f6_turns_json_output_into_a_table(self):
+    async def test_f5_turns_json_output_into_a_table(self):
         tui = await self.run_and_then(
-            [F6],
+            [F5],
             runner_factory=self.factory(
                 lambda: FakeRunner(lines=['[{"Id": "1", "Name": "a"}]'])
             ),
@@ -710,7 +710,7 @@ class OutputViewKeysTest(TuiTestCase):
         records = '[{"Id": "1", "Name": "a"}, {"Id": "2", "Name": "b"}]'
 
         tui = await self.run_and_then(
-            [F6, RIGHT, DOWN],
+            [F5, RIGHT, DOWN],
             runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
         )
 
@@ -747,13 +747,13 @@ class OutputViewKeysTest(TuiTestCase):
         records = '[{"A": "1", "B": "2", "C": "3"}]'
 
         tui = await self.run_and_then(
-            [F6, END],
+            [F5, END],
             runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
         )
         self.assertEqual(tui.output_view.grid.column_index, 2)
 
         tui = await self.run_and_then(
-            [F6, END, HOME],
+            [F5, END, HOME],
             runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
         )
         self.assertEqual(tui.output_view.grid.column_index, 0)
@@ -777,7 +777,7 @@ class OutputViewKeysTest(TuiTestCase):
         records = '[{"A": "1", "B": "2"}, {"A": "3", "B": "4"}, {"A": "5", "B": "6"}]'
 
         tui = await self.run_and_then(
-            [F6, RIGHT, CTRL_END],
+            [F5, RIGHT, CTRL_END],
             runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
         )
         self.assertEqual(
@@ -785,39 +785,41 @@ class OutputViewKeysTest(TuiTestCase):
         )
 
         tui = await self.run_and_then(
-            [F6, RIGHT, CTRL_END, CTRL_HOME],
+            [F5, RIGHT, CTRL_END, CTRL_HOME],
             runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
         )
         self.assertEqual(
             (tui.output_view.grid.row_index, tui.output_view.grid.column_index), (0, 1)
         )
 
-    async def test_f3_moves_to_the_next_match(self):
-        tui = await self.run_and_then(["o", F3, F3])
+    async def test_f8_moves_to_the_next_match(self):
+        tui = await self.run_and_then(["o", F8, F8])
 
         self.assertEqual(tui.output_view.buffer.current().line_index, 1)
 
-    async def test_shift_f3_moves_to_the_previous_match(self):
-        tui = await self.run_and_then(["o", F3, F3, SHIFT_F3])
+    async def test_shift_f8_moves_to_the_previous_match(self):
+        tui = await self.run_and_then(["o", F8, F8, SHIFT_F8])
 
         self.assertEqual(tui.output_view.buffer.current().line_index, 0)
 
-    async def test_ctrl_r_toggles_regex(self):
-        tui = await self.run_and_then(["o|n", CTRL_R])
+    async def test_f3_toggles_regex(self):
+        tui = await self.run_and_then(["o|n", F3])
 
         self.assertTrue(tui.output_view.use_regex)
         self.assertGreater(tui.output_view.buffer.match_count(), 0)
 
-    async def test_f3_no_longer_toggles_regex(self):
-        tui = await self.run_and_then([F3])
+    async def test_ctrl_r_no_longer_toggles_regex(self):
+        tui = await self.run_and_then(["o|n", CTRL_R])
 
         self.assertFalse(tui.output_view.use_regex)
+        self.assertEqual(tui.search_field.text, "o|n")
+        self.assertFalse(tui.app.layout.is_searching)
 
-    async def test_f3_steps_through_the_table_cells(self):
+    async def test_f8_steps_through_the_table_cells(self):
         records = '[{"Name": "alpha"}, {"Name": "alpha"}]'
 
         tui = await self.run_and_then(
-            ["alpha", F6, F3],
+            ["alpha", F5, F8],
             runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
         )
 
@@ -828,27 +830,27 @@ class OutputViewKeysTest(TuiTestCase):
 
         # PAGE_DOWN is defined further down this file, next to the field picker.
         tui = await self.run_and_then(
-            [F6, PAGE_DOWN],
+            [F5, PAGE_DOWN],
             runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
         )
 
         self.assertGreater(tui.output_view.grid.row_index, 0)
 
-    async def test_shift_f3_steps_back_through_the_table_cells(self):
+    async def test_shift_f8_steps_back_through_the_table_cells(self):
         records = '[{"Name": "alpha"}, {"Name": "alpha"}]'
 
         tui = await self.run_and_then(
-            ["alpha", F6, F3, SHIFT_F3],
+            ["alpha", F5, F8, SHIFT_F8],
             runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
         )
 
         self.assertEqual(tui.output_view.grid.row_index, 0)
 
-    async def test_ctrl_r_toggles_regex_in_the_table(self):
+    async def test_f3_toggles_regex_in_the_table(self):
         records = '[{"Name": "alpha"}]'
 
         tui = await self.run_and_then(
-            ["al.ha", F6, CTRL_R],
+            ["al.ha", F5, F3],
             runner_factory=self.factory(lambda: FakeRunner(lines=[records])),
         )
 
@@ -881,7 +883,7 @@ class OutputBorderTest(TuiTestCase):
     async def test_the_border_says_rows_in_the_table(self):
         records = "[" + ", ".join('{"Id": "%03d"}' % index for index in range(30)) + "]"
 
-        tui = await self.run_lines([F6], lines=[records])
+        tui = await self.run_lines([F5], lines=[records])
 
         top = row_text(tui.output_box.top_line(120))
         self.assertIn("rows ", top)
@@ -891,7 +893,7 @@ class OutputBorderTest(TuiTestCase):
     async def test_a_tight_label_drops_the_columns_before_the_rows(self):
         records = "[" + ", ".join('{"Id": "%03d"}' % index for index in range(30)) + "]"
 
-        tui = await self.run_lines([F6], lines=[records])
+        tui = await self.run_lines([F5], lines=[records])
 
         tight = tui._output_position(12)
 
@@ -901,7 +903,7 @@ class OutputBorderTest(TuiTestCase):
     async def test_a_very_tight_label_keeps_only_the_range(self):
         wide = '[{"Id": "0063k00000vxnbmBAD", "Name": "%s"}]' % ("x" * 100)
 
-        tui = await self.run_lines([F6], lines=[wide])
+        tui = await self.run_lines([F5], lines=[wide])
 
         self.assertTrue(tui._output_position(12).startswith("rows "))
         self.assertTrue(tui._output_position(6).endswith("..."))
@@ -2525,7 +2527,7 @@ class CellDialogTest(TuiTestCase):
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
         lines = [records if records is not None else self.RECORDS]
         return await self.drive(
-            [ENTER, ENTER, CTRL_ENTER, F6, *chunks],
+            [ENTER, ENTER, CTRL_ENTER, F5, *chunks],
             settings=settings,
             history=history,
             runner_factory=self.factory(lambda: FakeRunner(lines=lines)),
@@ -2638,7 +2640,7 @@ class ColumnWidthKeysTest(TuiTestCase):
         settings = make_settings(self.tmp)
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
         return await self.drive(
-            [ENTER, ENTER, CTRL_ENTER, F6, *chunks],
+            [ENTER, ENTER, CTRL_ENTER, F5, *chunks],
             settings=settings,
             history=history,
             runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
@@ -2665,7 +2667,7 @@ class ColumnWidthKeysTest(TuiTestCase):
         self.assertEqual(tui.output_view.grid.manual_widths(), {})
 
     async def test_the_width_survives_leaving_the_view_and_running_again(self):
-        tui = await self.table([CTRL_RIGHT, ESCAPE, CTRL_ENTER, F6])
+        tui = await self.table([CTRL_RIGHT, ESCAPE, CTRL_ENTER, F5])
 
         self.assertIn("Id", tui.output_view.grid.manual_widths())
 
@@ -2688,7 +2690,7 @@ class ColumnWidthKeysTest(TuiTestCase):
         history.set_widths("ABC-DEV-UAT", {"Id": 20})
 
         tui = await self.drive(
-            [ENTER, ENTER, CTRL_ENTER, F6, CTRL_0, ESCAPE, ESCAPE, ESCAPE, ENTER],
+            [ENTER, ENTER, CTRL_ENTER, F5, CTRL_0, ESCAPE, ESCAPE, ESCAPE, ENTER],
             settings=settings,
             history=history,
             runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
@@ -2712,7 +2714,7 @@ class BooleanFilterKeysTest(TuiTestCase):
         settings = make_settings(self.tmp)
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
         return await self.drive(
-            [ENTER, ENTER, CTRL_ENTER, F6, *chunks],
+            [ENTER, ENTER, CTRL_ENTER, F5, *chunks],
             settings=settings,
             history=history,
             runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
@@ -2791,7 +2793,7 @@ class SqlSaveTest(TuiTestCase):
         settings = self.settings_with(servers)
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
         return await self.drive(
-            [ENTER, ENTER, CTRL_ENTER, F6, CTRL_S, "s", *chunks],
+            [ENTER, ENTER, CTRL_ENTER, F5, CTRL_S, "s", *chunks],
             settings=settings,
             history=history,
             runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
@@ -2803,7 +2805,7 @@ class SqlSaveTest(TuiTestCase):
         settings = self.settings_with()
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
         tui = await self.drive(
-            [ENTER, ENTER, CTRL_ENTER, F6, CTRL_S],
+            [ENTER, ENTER, CTRL_ENTER, F5, CTRL_S],
             settings=settings,
             history=history,
             runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
@@ -3007,7 +3009,7 @@ class SqlSaveTest(TuiTestCase):
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
 
         await self.drive(
-            [ENTER, ENTER, CTRL_ENTER, F6, CTRL_S, "s", ENTER, ENTER, "Orders", ENTER],
+            [ENTER, ENTER, CTRL_ENTER, F5, CTRL_S, "s", ENTER, ENTER, "Orders", ENTER],
             settings=settings,
             history=history,
             runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
@@ -3023,7 +3025,7 @@ class SqlSaveTest(TuiTestCase):
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
 
         await self.drive(
-            [ENTER, ENTER, CTRL_ENTER, F6, CTRL_S, "s", ENTER, ENTER, "Orders", ENTER],
+            [ENTER, ENTER, CTRL_ENTER, F5, CTRL_S, "s", ENTER, ENTER, "Orders", ENTER],
             settings=settings,
             history=history,
             runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
@@ -3564,7 +3566,7 @@ class SortMarkerTest(TuiTestCase):
         settings = make_settings(self.tmp)
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
         return await self.drive(
-            [ENTER, ENTER, CTRL_ENTER, F6, *chunks],
+            [ENTER, ENTER, CTRL_ENTER, F5, *chunks],
             settings=settings,
             history=history,
             runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
@@ -3589,8 +3591,8 @@ class WrapHintTest(unittest.TestCase):
     """A hint is broken into lines that fit the pane."""
 
     TABLE_HINT = (
-        " Enter cell   F3 next   Shift+F3 previous   F2 case   "
-        "Ctrl+R regex   F4 hide   F6 table   Ctrl+S save   "
+        " Enter cell   F8 next   Shift+F8 previous   F2 case   "
+        "F3 regex   F4 hide   F5 table   Ctrl+S save   "
         "Ctrl+X stop   Ctrl+Left/Right width   Ctrl+0/F9 auto   "
         "F10 true/false   F1 sort   F12 clear filters   Esc back"
     )
@@ -3639,7 +3641,7 @@ class HintOnScreenTest(TuiTestCase):
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
 
         await self.drive(
-            [ENTER, ENTER, CTRL_ENTER, F6],
+            [ENTER, ENTER, CTRL_ENTER, F5],
             settings=settings,
             history=history,
             runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
@@ -3674,7 +3676,7 @@ class SortKeysTest(TuiTestCase):
         settings = make_settings(self.tmp)
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
         return await self.drive(
-            [ENTER, ENTER, CTRL_ENTER, F6, *chunks],
+            [ENTER, ENTER, CTRL_ENTER, F5, *chunks],
             settings=settings,
             history=history,
             runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
@@ -3725,7 +3727,7 @@ class SortKeysTest(TuiTestCase):
 
 
 class OutputScopeKeysTest(TuiTestCase):
-    """F7 in the output table switches between the bar's column and all of them."""
+    """F6 in the output table switches between the bar's column and all of them."""
 
     RECORDS = '[{"Id": "1", "Name": "alpha"}, {"Id": "2", "Name": "beta"}]'
 
@@ -3733,14 +3735,14 @@ class OutputScopeKeysTest(TuiTestCase):
         settings = make_settings(self.tmp)
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
         return await self.drive(
-            [ENTER, ENTER, CTRL_ENTER, F6, *chunks],
+            [ENTER, ENTER, CTRL_ENTER, F5, *chunks],
             settings=settings,
             history=history,
             runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
         )
 
-    async def test_f7_switches_to_all_columns(self):
-        tui = await self.table([F7])
+    async def test_f6_switches_to_all_columns(self):
+        tui = await self.table([F6])
 
         self.assertTrue(tui.output_view.search_all_columns)
 
@@ -3755,25 +3757,30 @@ class OutputScopeKeysTest(TuiTestCase):
         self.assertEqual(row_text(tui._search_prompt()), " Find in Name: ")
 
     async def test_the_prompt_says_all_columns(self):
-        tui = await self.table([F7])
+        tui = await self.table([F6])
 
         self.assertEqual(row_text(tui._search_prompt()), " Find in all columns: ")
 
     async def test_the_search_line_shows_the_scope(self):
-        tui = await self.table([F7])
+        tui = await self.table([F6])
 
         self.assertIn("[x] all columns", row_text(tui._search_line_text()))
 
     async def test_the_hint_names_the_key(self):
         tui = await self.table([])
 
-        self.assertIn("F7 all columns", row_text(tui._output_hint_text()))
+        self.assertIn("F6 all columns", row_text(tui._output_hint_text()))
 
     async def test_a_new_run_opens_column_limited(self):
-        tui = await self.table([F7, ESCAPE, CTRL_ENTER, F6])
+        tui = await self.table([F6, ESCAPE, CTRL_ENTER, F5])
 
         self.assertFalse(tui.output_view.search_all_columns)
         self.assertEqual(row_text(tui._search_prompt()), " Find in Id: ")
+
+    async def test_f7_no_longer_switches_to_all_columns(self):
+        tui = await self.table([F7])
+
+        self.assertFalse(tui.output_view.search_all_columns)
 
 
 class ObjectsColumnFilterTest(TuiTestCase):
@@ -4355,7 +4362,7 @@ class MarkedColumnsTest(TuiTestCase):
         settings = make_settings(self.tmp)
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
         return await self.drive(
-            [ENTER, ENTER, CTRL_ENTER, F6, *chunks],
+            [ENTER, ENTER, CTRL_ENTER, F5, *chunks],
             settings=settings,
             history=history,
             runner_factory=self.factory(
@@ -4405,8 +4412,8 @@ class MarkedColumnsTest(TuiTestCase):
 
         self.assertEqual(row_text(tui._search_prompt()), " Find in 4 columns: ")
 
-    async def test_f7_still_means_every_column(self):
-        tui = await self.table([S_RIGHT, F7])
+    async def test_f6_still_means_every_column(self):
+        tui = await self.table([S_RIGHT, F6])
 
         self.assertTrue(tui._output_view.search_all_columns)
         self.assertEqual(row_text(tui._search_prompt()), " Find in all columns: ")
