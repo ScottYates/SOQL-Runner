@@ -2,17 +2,29 @@
 
 import sys
 import unittest
+from collections import defaultdict
+from types import SimpleNamespace
 
+from prompt_toolkit.data_structures import Point
 from prompt_toolkit.keys import Keys
+from prompt_toolkit.mouse_events import MouseButton, MouseEventType, MouseModifier
 
 from soqlrunner.console_input import (
     ALT_PRESSED,
     CTRL_PRESSED,
+    ENABLE_MOUSE_INPUT,
+    ENABLE_QUICK_EDIT_MODE,
     NUMLOCK_ON,
     SHIFT_PRESSED,
     VK_F3,
+    ConsoleMouseInput,
+    console_mouse_input,
     ctrl_digit_presses,
+    mouse_aware,
+    mouse_data_with_state,
+    mouse_input_mode,
     shift_f3_presses,
+    windows_mouse,
 )
 
 if sys.platform == "win32":
@@ -232,3 +244,218 @@ class CtrlDigitTest(unittest.TestCase):
 
     def test_ctrl_alt_0_is_left_alone(self):
         self.assertIsNone(ctrl_digit_presses(0x30, CTRL_PRESSED | ALT_PRESSED))
+
+class MouseInputModeTest(unittest.TestCase):
+    """The console only hands mouse events over when Quick Edit is off."""
+
+    OTHER = 0x0001
+
+    def test_mouse_input_is_turned_on_and_quick_edit_off(self):
+        mode = mouse_input_mode(True, ENABLE_QUICK_EDIT_MODE | self.OTHER)
+
+        self.assertEqual(mode & ENABLE_MOUSE_INPUT, ENABLE_MOUSE_INPUT)
+        self.assertEqual(mode & ENABLE_QUICK_EDIT_MODE, 0)
+        self.assertEqual(mode & self.OTHER, self.OTHER)
+
+    def test_mouse_input_is_turned_off_again(self):
+        mode = mouse_input_mode(False, ENABLE_MOUSE_INPUT | self.OTHER)
+
+        self.assertEqual(mode & ENABLE_MOUSE_INPUT, 0)
+        self.assertEqual(mode & self.OTHER, self.OTHER)
+
+
+class ConsoleMouseInputTest(unittest.TestCase):
+    """The switch remembers the mode, so it can put it back."""
+
+    def setUp(self):
+        self.mode = 0x0001
+        self.written = []
+        self.switch = ConsoleMouseInput(lambda: self.mode, self.written.append)
+
+    def test_turning_it_on_writes_the_mode_once(self):
+        self.switch.set(True)
+
+        self.assertEqual(self.written, [ENABLE_MOUSE_INPUT | 0x0001])
+
+    def test_turning_it_on_twice_keeps_the_first_mode(self):
+        self.switch.set(True)
+        self.mode = 0x0002  # something else moved the console on meanwhile
+
+        self.switch.set(True)
+
+        self.assertEqual(len(self.written), 1)
+
+    def test_turning_it_off_puts_the_mode_back(self):
+        self.switch.set(True)
+
+        self.switch.set(False)
+
+        self.assertEqual(self.written[-1], 0x0001)
+
+    def test_turning_it_off_twice_writes_nothing_more(self):
+        self.switch.set(True)
+        self.switch.set(False)
+
+        self.switch.set(False)
+
+        self.assertEqual(len(self.written), 2)
+
+    def test_turning_it_off_without_on_writes_nothing(self):
+        self.switch.set(False)
+
+        self.assertEqual(self.written, [])
+
+
+class MouseAwareOutputTest(unittest.TestCase):
+    """The output's own mouse support still runs."""
+
+    class FakeOutput:
+        def __init__(self):
+            self.calls = []
+
+        def enable_mouse_support(self):
+            self.calls.append("enable")
+
+        def disable_mouse_support(self):
+            self.calls.append("disable")
+
+    class FakeSwitch:
+        def __init__(self):
+            self.calls = []
+
+        def set(self, on):
+            self.calls.append(on)
+
+    def test_enabling_asks_the_console_as_well(self):
+        output, switch = self.FakeOutput(), self.FakeSwitch()
+        mouse_aware(output, switch)
+
+        output.enable_mouse_support()
+
+        self.assertEqual(switch.calls, [True])
+        self.assertEqual(output.calls, ["enable"])
+
+    def test_disabling_puts_the_console_back(self):
+        output, switch = self.FakeOutput(), self.FakeSwitch()
+        mouse_aware(output, switch)
+
+        output.disable_mouse_support()
+
+        self.assertEqual(switch.calls, [False])
+        self.assertEqual(output.calls, ["disable"])
+
+    def test_the_output_stays_the_same_object(self):
+        output, switch = self.FakeOutput(), self.FakeSwitch()
+
+        self.assertIs(mouse_aware(output, switch), output)
+
+
+class MouseDataWithStateTest(unittest.TestCase):
+    def test_the_state_is_added_to_the_data(self):
+        self.assertEqual(
+            mouse_data_with_state("LEFT;MOUSE_DOWN;7;5", CTRL_PRESSED),
+            f"LEFT;MOUSE_DOWN;7;5;{CTRL_PRESSED}",
+        )
+
+
+class WindowsMouseTest(unittest.TestCase):
+    """The console's mouse events keep their modifier flags."""
+
+    def app(self, seen, rows_above=0, height_known=True):
+        """An application whose pane handler sits at console column 7, row 5."""
+
+        class Handlers:
+            def __init__(self):
+                self.mouse_handlers = defaultdict(
+                    lambda: defaultdict(lambda: lambda event: NotImplemented)
+                )
+
+        class Output:
+            def get_win32_screen_buffer_info(self):
+                return SimpleNamespace(dwCursorPosition=SimpleNamespace(Y=rows_above))
+
+        class Renderer:
+            def __init__(self):
+                self.height_is_known = height_known
+                self._cursor_pos = Point(x=0, y=0)
+                self.mouse_handlers = Handlers()
+                self.output = Output()
+
+        class App:
+            def __init__(self):
+                self.renderer = Renderer()
+
+        made = App()
+        handlers = made.renderer.mouse_handlers.mouse_handlers
+
+        def handler(event):
+            seen.append(event)
+            return None
+
+        handlers[5 - rows_above][7] = handler
+        return made
+
+    def test_a_plain_click_has_no_modifier(self):
+        seen = []
+
+        result = windows_mouse(self.app(seen), "LEFT;MOUSE_DOWN;7;5;0")
+
+        self.assertIsNone(result)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0].position, Point(x=7, y=5))
+        self.assertEqual(seen[0].button, MouseButton.LEFT)
+        self.assertEqual(seen[0].event_type, MouseEventType.MOUSE_DOWN)
+        self.assertEqual(seen[0].modifiers, frozenset())
+
+    def test_ctrl_click_carries_the_modifier(self):
+        seen = []
+
+        windows_mouse(self.app(seen), f"LEFT;MOUSE_DOWN;7;5;{CTRL_PRESSED}")
+
+        self.assertEqual(seen[0].modifiers, frozenset({MouseModifier.CONTROL}))
+
+    def test_data_without_a_state_is_plain(self):
+        seen = []
+
+        windows_mouse(self.app(seen), "LEFT;MOUSE_DOWN;7;5")
+
+        self.assertEqual(seen[0].modifiers, frozenset())
+
+    def test_the_rows_above_the_layout_come_off(self):
+        seen = []
+
+        windows_mouse(self.app(seen, rows_above=2), "LEFT;MOUSE_DOWN;7;5;0")
+
+        self.assertEqual(seen[0].position, Point(x=7, y=3))
+
+    def test_a_click_nothing_handles_is_not_handled(self):
+        seen = []
+
+        result = windows_mouse(self.app(seen), "LEFT;MOUSE_DOWN;1;1;0")
+
+        self.assertIs(result, NotImplemented)
+        self.assertEqual(seen, [])
+
+    def test_data_that_cannot_be_read_is_not_handled(self):
+        seen = []
+
+        result = windows_mouse(self.app(seen), "nonsense")
+
+        self.assertIs(result, NotImplemented)
+        self.assertEqual(seen, [])
+
+    def test_an_unknown_height_is_not_handled(self):
+        seen = []
+
+        result = windows_mouse(
+            self.app(seen, height_known=False), "LEFT;MOUSE_DOWN;7;5;0"
+        )
+
+        self.assertIs(result, NotImplemented)
+        self.assertEqual(seen, [])
+
+
+@unittest.skipIf(sys.platform == "win32", "the console switch is real on Windows")
+class ConsoleMouseInputOffWindowsTest(unittest.TestCase):
+    def test_there_is_no_switch(self):
+        self.assertIsNone(console_mouse_input())

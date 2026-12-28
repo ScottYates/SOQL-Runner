@@ -16,6 +16,7 @@ from prompt_toolkit.clipboard import ClipboardData
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.keys import Keys
 from prompt_toolkit.layout import HSplit, Layout, Window
 from prompt_toolkit.layout.containers import ConditionalContainer, VSplit
 from prompt_toolkit.layout.controls import FormattedTextControl, UIContent, UIControl
@@ -26,7 +27,12 @@ from prompt_toolkit.utils import get_cwidth
 from prompt_toolkit.widgets import TextArea
 
 from .cache import ResultCache, age_note, default_cache_path
-from .console_input import create_key_input
+from .console_input import (
+    console_mouse_input,
+    create_key_input,
+    mouse_aware,
+    windows_mouse,
+)
 from .desktop import copy_text, open_folder
 from .editing import move_word, move_wrapped_line
 from .fuzzy import FuzzyMatch, fuzzy_filter, fuzzy_ranks
@@ -721,6 +727,12 @@ class Tui:
             output=output,
         )
         self.app.timeoutlen = KEY_TIMEOUT
+        # Clicks only reach the record reader this tool uses on Windows when
+        # the console hands mouse events over, which prompt_toolkit's Windows
+        # Terminal output never asks for.
+        mouse_input = console_mouse_input()
+        if mouse_input is not None:
+            mouse_aware(self.app.output, mouse_input)
         # The input parser holds a lone Esc back as well, because it could be
         # the start of an escape sequence, so it needs the same short wait.
         self.app.ttimeoutlen = KEY_TIMEOUT
@@ -3306,6 +3318,12 @@ class Tui:
         @bindings.add("<any>", filter=output & offering)
         def _cancel_save(event):
             self._save_offer = False
+
+        # The Windows console reports its own mouse events, with the modifier
+        # flags prompt_toolkit's own binding drops.
+        @bindings.add(Keys.WindowsMouseEvent)
+        def _windows_mouse(event):
+            return windows_mouse(event.app, event.data)
 
         return bindings
 

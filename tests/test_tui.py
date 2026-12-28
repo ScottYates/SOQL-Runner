@@ -17,6 +17,7 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 from prompt_toolkit.data_structures import Point, Size
+from prompt_toolkit.keys import Keys
 from prompt_toolkit.mouse_events import (
     MouseButton,
     MouseEvent,
@@ -4434,3 +4435,27 @@ class MarkedColumnsTest(TuiTestCase):
         grid = tui._output_view.grid
         self.assertEqual(grid.column_index, 1)
         self.assertEqual(grid.row_index, 1)
+
+    async def test_the_windows_mouse_key_goes_to_the_console_reader(self):
+        tui = await self.drive([])
+        event = mock.Mock(app=tui.app, data="LEFT;MOUSE_DOWN;7;5;8")
+        bindings = tui._build_key_bindings().get_bindings_for_keys(
+            (Keys.WindowsMouseEvent,)
+        )
+
+        with mock.patch("soqlrunner.tui.windows_mouse", return_value=None) as handled:
+            result = bindings[-1].handler(event)
+
+        handled.assert_called_once_with(tui.app, "LEFT;MOUSE_DOWN;7;5;8")
+        self.assertIsNone(result)
+
+    async def test_the_output_switches_the_console_mouse_input(self):
+        switch = mock.Mock()
+
+        with mock.patch("soqlrunner.tui.console_mouse_input", return_value=switch):
+            tui = await self.drive([])
+
+        tui.app.output.enable_mouse_support()
+        tui.app.output.disable_mouse_support()
+
+        self.assertEqual(switch.set.call_args_list, [mock.call(True), mock.call(False)])

@@ -39,6 +39,7 @@
 - A click that falls outside the drawn columns does nothing.
 - The wheel and the other buttons are not handled.
 - Mouse support stays off in the main view, the text output, the fields picker, the cell dialog and the SQL Server view. While a table is on screen the terminal's own drag-select does not work there; Ctrl+C still copies a selection made in the Find line or the objects filter.
+- On Windows the console's mouse input is turned on while a table is on screen, and the mode it had is put back afterwards: prompt_toolkit's Windows Terminal output only writes the escape codes that ask for mouse reporting, and the console still has to be told to hand mouse events to the record reader this tool uses.
 
 ## Keys
 
@@ -50,6 +51,7 @@
 - **Grid:** `extend_column` grows and shrinks the marked run from the anchor and stops at both ends; `toggle_column` adds and removes a column and leaves the bar alone, and does nothing on the bar's own column; a plain move clears the marks and moves the anchor; the search scans the marked columns and the bar's column, and every column under `all_columns`; `inherit` keeps marks by name and drops the rest; `column_at` and `row_at` map a pane position to a drawn cell and answer None outside it.
 - **Views:** Shift+Right then typing narrows the output table by two columns; the same in the objects picker; plain Right clears the marks; the prompt names one column, several columns, and all columns.
 - **Mouse:** a synthetic left click on a data cell moves the bar there and clears the marks; a click on the header keeps the row; Ctrl+click toggles the column; a click outside the columns does nothing; mouse support is on while a table is on screen and off in the main view.
+- **Windows console:** the input mode turns mouse input on and Quick Edit off, and puts the mode back afterwards; a console mouse event carries its Ctrl flag through to the pane.
 - The existing tests that pin the one-column search and the prompt wording stay green.
 
 ## Files
@@ -57,5 +59,6 @@
 - `soqlrunner/tablegrid.py` — `marked`, `_anchor`, `extend_column`, `toggle_column`, `click`, `column_at`, `row_at`, the search scope, `inherit`, the header class.
 - `soqlrunner/outputview.py` — passing the marks through a rebuild, and the click and prompt entry points.
 - `soqlrunner/tui.py` — the Shift+Left / Shift+Right bindings, the click handler on the two table panes, the mouse-support condition, the two prompts, the `cell.marked` style.
-- `tests/test_tablegrid.py`, `tests/test_tui.py`.
+- `soqlrunner/console_input.py` — the console's mouse input switch, and the Windows mouse events with their modifier flags.
+- `tests/test_tablegrid.py`, `tests/test_tui.py`, `tests/test_console_input.py`.
 - `README.md` — how to mark columns, and what the mouse does in a table.

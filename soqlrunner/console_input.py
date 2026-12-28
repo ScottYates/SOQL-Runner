@@ -19,9 +19,16 @@ from __future__ import annotations
 
 import sys
 
+from prompt_toolkit.data_structures import Point
 from prompt_toolkit.input import Input
 from prompt_toolkit.key_binding.key_processor import KeyPress
 from prompt_toolkit.keys import Keys
+from prompt_toolkit.mouse_events import (
+    MouseButton,
+    MouseEvent,
+    MouseEventType,
+    MouseModifier,
+)
 
 # The console reports Shift+F3 as a plain F3, and prompt_toolkit has no key
 # name for it, so the pair Escape then F3 stands for it.
@@ -108,6 +115,130 @@ def shift_f3_presses(
     return [KeyPress(Keys.Escape, ""), KeyPress(Keys.F3, "")]
 
 
+# The console's input mode flags for mouse events. Quick Edit has to be off
+# as well: while it is on the console keeps clicks for its own selection and
+# never reports them.
+ENABLE_MOUSE_INPUT = 0x0010
+ENABLE_QUICK_EDIT_MODE = 0x0040
+
+
+def mouse_input_mode(on: bool, current: int) -> int:
+    """The console input mode with mouse input on, or off again."""
+    if on:
+        return (current | ENABLE_MOUSE_INPUT) & ~ENABLE_QUICK_EDIT_MODE
+    return current & ~ENABLE_MOUSE_INPUT
+
+
+class ConsoleMouseInput:
+    """Turns the console's mouse input on and puts the mode back afterwards.
+
+    prompt_toolkit's Windows Terminal output only writes the escape codes
+    that ask for mouse reporting. The console still has to be told to hand
+    mouse events to the record reader this tool uses, or a click never
+    arrives.
+    """
+
+    def __init__(self, read_mode, write_mode) -> None:
+        self._read_mode = read_mode
+        self._write_mode = write_mode
+        self._before: int | None = None
+
+    def set(self, on: bool) -> None:
+        """Turn mouse input on, or put the mode back the way it was."""
+        if on:
+            if self._before is not None:
+                return
+            self._before = self._read_mode()
+            self._write_mode(mouse_input_mode(True, self._before))
+            return
+        if self._before is None:
+            return
+        self._write_mode(self._before)
+        self._before = None
+
+
+def console_mouse_input() -> ConsoleMouseInput | None:
+    """The switch for the real console on Windows, or None anywhere else."""
+    if sys.platform != "win32":
+        return None
+    from ctypes import byref, windll, wintypes
+
+    from prompt_toolkit.win32_types import STD_INPUT_HANDLE
+
+    handle = wintypes.HANDLE(windll.kernel32.GetStdHandle(STD_INPUT_HANDLE))
+
+    def read_mode() -> int:
+        mode = wintypes.DWORD()
+        windll.kernel32.GetConsoleMode(handle, byref(mode))
+        return mode.value
+
+    def write_mode(mode: int) -> None:
+        windll.kernel32.SetConsoleMode(handle, wintypes.DWORD(mode))
+
+    return ConsoleMouseInput(read_mode, write_mode)
+
+
+def mouse_aware(output, mouse_input):
+    """An output whose mouse support also switches the console's mouse input.
+
+    The two methods are set on the output itself rather than on a wrapper, so
+    the output stays the object prompt_toolkit recognises and its own mouse
+    handling still runs.
+    """
+    enable = output.enable_mouse_support
+    disable = output.disable_mouse_support
+
+    def enable_mouse_support() -> None:
+        mouse_input.set(True)
+        enable()
+
+    def disable_mouse_support() -> None:
+        mouse_input.set(False)
+        disable()
+
+    output.enable_mouse_support = enable_mouse_support
+    output.disable_mouse_support = disable_mouse_support
+    return output
+
+
+def mouse_data_with_state(data: str, control_key_state: int) -> str:
+    """The console's mouse event data with its modifier flags added."""
+    return f"{data};{control_key_state}"
+
+
+def windows_mouse(app, data: str):
+    """The handler for a mouse event read from the Windows console.
+
+    prompt_toolkit's own binding for these drops the modifier flags the
+    console reports, so Ctrl+click would arrive as a plain click. Returns
+    NotImplemented when the event cannot be read or nothing handles it.
+    """
+    pieces = data.split(";")
+    if len(pieces) < 4:
+        return NotImplemented
+    try:
+        button = MouseButton(pieces[0])
+        event_type = MouseEventType(pieces[1])
+        x = int(pieces[2])
+        y = int(pieces[3])
+        state = int(pieces[4]) if len(pieces) > 4 else 0
+    except ValueError:
+        return NotImplemented
+    renderer = app.renderer
+    if not renderer.height_is_known:
+        return NotImplemented
+    # The console counts the rows of its buffer that are showing, so the rows
+    # above the layout have to come off.
+    info = getattr(renderer.output, "get_win32_screen_buffer_info", None)
+    if info is not None:
+        y -= info().dwCursorPosition.Y - renderer._cursor_pos.y
+    modifiers = (
+        frozenset({MouseModifier.CONTROL}) if state & CTRL_PRESSED else frozenset()
+    )
+    handler = renderer.mouse_handlers.mouse_handlers[y][x]
+    return handler(MouseEvent(Point(x=x, y=y), event_type, button, modifiers))
+
+
 if sys.platform == "win32":
     from ctypes import pointer, windll, wintypes
 
@@ -122,6 +253,18 @@ if sys.platform == "win32":
 
     class CtrlEnterReader(ConsoleInputReader):
         """The key record reader, with Ctrl+Enter reported as meta-enter."""
+
+        def _handle_mouse(self, ev):
+            """The console's mouse events, with the modifier flags it reports."""
+            return [
+                KeyPress(
+                    press.key,
+                    mouse_data_with_state(press.data, ev.ControlKeyState),
+                )
+                if press.key == Keys.WindowsMouseEvent
+                else press
+                for press in super()._handle_mouse(ev)
+            ]
 
         def _event_to_key_presses(self, ev):
             if ev.KeyDown:

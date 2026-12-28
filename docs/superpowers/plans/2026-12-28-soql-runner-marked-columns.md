@@ -1244,13 +1244,512 @@ git -c user.name='Scott Yates' -c user.email='ScottYates@users.noreply.github.co
 
 ---
 
-### Task 5: the README, the whole suite, the push
+### Task 5: the Windows console
+
+**Files:**
+- Modify: `soqlrunner/console_input.py` — `mouse_input_mode`, `ConsoleMouseInput`, `console_mouse_input`, `mouse_aware`, `mouse_data_with_state`, `windows_mouse`, and `CtrlEnterReader._handle_mouse`
+- Modify: `soqlrunner/tui.py` — the app output's mouse support, and a binding for `Keys.WindowsMouseEvent`
+- Modify: `docs/superpowers/specs/2026-12-28-soql-runner-marked-columns-design.md` — what the Windows console does
+- Test: `tests/test_console_input.py` — five new classes; `tests/test_tui.py` — two tests in `MarkedColumnsTest`
+
+**Interfaces:**
+- Consumes: `Application.output`, `Renderer.mouse_handlers`, `Renderer.height_is_known`, `Keys.WindowsMouseEvent`, `CTRL_PRESSED`.
+- Produces:
+  - `mouse_input_mode(on, current) -> int`, `ConsoleMouseInput(read_mode, write_mode)` with `set(on)`, `console_mouse_input() -> ConsoleMouseInput | None`, `mouse_aware(output, mouse_input)`.
+  - `mouse_data_with_state(data, control_key_state) -> str` and `windows_mouse(app, data)`.
+  - `Tui` binds `Keys.WindowsMouseEvent` and makes its output mouse-aware on Windows.
+
+- [ ] **Step 1: Write the failing tests**
+
+In `tests/test_console_input.py`, replace the import of the module's names with this one, and add the imports it needs:
+```python
+import sys
+import unittest
+from collections import defaultdict
+from types import SimpleNamespace
+
+from prompt_toolkit.data_structures import Point
+from prompt_toolkit.keys import Keys
+from prompt_toolkit.mouse_events import MouseButton, MouseEventType, MouseModifier
+
+from soqlrunner.console_input import (
+    ALT_PRESSED,
+    CTRL_PRESSED,
+    ENABLE_MOUSE_INPUT,
+    ENABLE_QUICK_EDIT_MODE,
+    NUMLOCK_ON,
+    SHIFT_PRESSED,
+    VK_F3,
+    ConsoleMouseInput,
+    console_mouse_input,
+    ctrl_digit_presses,
+    mouse_aware,
+    mouse_data_with_state,
+    mouse_input_mode,
+    shift_f3_presses,
+    windows_mouse,
+)
+```
+
+Append these classes to `tests/test_console_input.py`:
+
+```python
+class MouseInputModeTest(unittest.TestCase):
+    """The console only hands mouse events over when Quick Edit is off."""
+
+    OTHER = 0x0001
+
+    def test_mouse_input_is_turned_on_and_quick_edit_off(self):
+        mode = mouse_input_mode(True, ENABLE_QUICK_EDIT_MODE | self.OTHER)
+
+        self.assertEqual(mode & ENABLE_MOUSE_INPUT, ENABLE_MOUSE_INPUT)
+        self.assertEqual(mode & ENABLE_QUICK_EDIT_MODE, 0)
+        self.assertEqual(mode & self.OTHER, self.OTHER)
+
+    def test_mouse_input_is_turned_off_again(self):
+        mode = mouse_input_mode(False, ENABLE_MOUSE_INPUT | self.OTHER)
+
+        self.assertEqual(mode & ENABLE_MOUSE_INPUT, 0)
+        self.assertEqual(mode & self.OTHER, self.OTHER)
+
+
+class ConsoleMouseInputTest(unittest.TestCase):
+    """The switch remembers the mode, so it can put it back."""
+
+    def setUp(self):
+        self.mode = 0x0001
+        self.written = []
+        self.switch = ConsoleMouseInput(lambda: self.mode, self.written.append)
+
+    def test_turning_it_on_writes_the_mode_once(self):
+        self.switch.set(True)
+
+        self.assertEqual(self.written, [ENABLE_MOUSE_INPUT | 0x0001])
+
+    def test_turning_it_on_twice_keeps_the_first_mode(self):
+        self.switch.set(True)
+        self.mode = 0x0002  # something else moved the console on meanwhile
+
+        self.switch.set(True)
+
+        self.assertEqual(len(self.written), 1)
+
+    def test_turning_it_off_puts_the_mode_back(self):
+        self.switch.set(True)
+
+        self.switch.set(False)
+
+        self.assertEqual(self.written[-1], 0x0001)
+
+    def test_turning_it_off_twice_writes_nothing_more(self):
+        self.switch.set(True)
+        self.switch.set(False)
+
+        self.switch.set(False)
+
+        self.assertEqual(len(self.written), 2)
+
+    def test_turning_it_off_without_on_writes_nothing(self):
+        self.switch.set(False)
+
+        self.assertEqual(self.written, [])
+
+
+class MouseAwareOutputTest(unittest.TestCase):
+    """The output's own mouse support still runs."""
+
+    class FakeOutput:
+        def __init__(self):
+            self.calls = []
+
+        def enable_mouse_support(self):
+            self.calls.append("enable")
+
+        def disable_mouse_support(self):
+            self.calls.append("disable")
+
+    class FakeSwitch:
+        def __init__(self):
+            self.calls = []
+
+        def set(self, on):
+            self.calls.append(on)
+
+    def test_enabling_asks_the_console_as_well(self):
+        output, switch = self.FakeOutput(), self.FakeSwitch()
+        mouse_aware(output, switch)
+
+        output.enable_mouse_support()
+
+        self.assertEqual(switch.calls, [True])
+        self.assertEqual(output.calls, ["enable"])
+
+    def test_disabling_puts_the_console_back(self):
+        output, switch = self.FakeOutput(), self.FakeSwitch()
+        mouse_aware(output, switch)
+
+        output.disable_mouse_support()
+
+        self.assertEqual(switch.calls, [False])
+        self.assertEqual(output.calls, ["disable"])
+
+    def test_the_output_stays_the_same_object(self):
+        output, switch = self.FakeOutput(), self.FakeSwitch()
+
+        self.assertIs(mouse_aware(output, switch), output)
+
+
+class MouseDataWithStateTest(unittest.TestCase):
+    def test_the_state_is_added_to_the_data(self):
+        self.assertEqual(
+            mouse_data_with_state("LEFT;MOUSE_DOWN;7;5", CTRL_PRESSED),
+            f"LEFT;MOUSE_DOWN;7;5;{CTRL_PRESSED}",
+        )
+
+
+class WindowsMouseTest(unittest.TestCase):
+    """The console's mouse events keep their modifier flags."""
+
+    def app(self, seen, rows_above=0, height_known=True):
+        """An application whose pane handler sits at console column 7, row 5."""
+
+        class Handlers:
+            def __init__(self):
+                self.mouse_handlers = defaultdict(
+                    lambda: defaultdict(lambda: lambda event: NotImplemented)
+                )
+
+        class Output:
+            def get_win32_screen_buffer_info(self):
+                return SimpleNamespace(dwCursorPosition=SimpleNamespace(Y=rows_above))
+
+        class Renderer:
+            def __init__(self):
+                self.height_is_known = height_known
+                self._cursor_pos = Point(x=0, y=0)
+                self.mouse_handlers = Handlers()
+                self.output = Output()
+
+        class App:
+            def __init__(self):
+                self.renderer = Renderer()
+
+        made = App()
+        handlers = made.renderer.mouse_handlers.mouse_handlers
+
+        def handler(event):
+            seen.append(event)
+            return None
+
+        handlers[5 - rows_above][7] = handler
+        return made
+
+    def test_a_plain_click_has_no_modifier(self):
+        seen = []
+
+        result = windows_mouse(self.app(seen), "LEFT;MOUSE_DOWN;7;5;0")
+
+        self.assertIsNone(result)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0].position, Point(x=7, y=5))
+        self.assertEqual(seen[0].button, MouseButton.LEFT)
+        self.assertEqual(seen[0].event_type, MouseEventType.MOUSE_DOWN)
+        self.assertEqual(seen[0].modifiers, frozenset())
+
+    def test_ctrl_click_carries_the_modifier(self):
+        seen = []
+
+        windows_mouse(self.app(seen), f"LEFT;MOUSE_DOWN;7;5;{CTRL_PRESSED}")
+
+        self.assertEqual(seen[0].modifiers, frozenset({MouseModifier.CONTROL}))
+
+    def test_data_without_a_state_is_plain(self):
+        seen = []
+
+        windows_mouse(self.app(seen), "LEFT;MOUSE_DOWN;7;5")
+
+        self.assertEqual(seen[0].modifiers, frozenset())
+
+    def test_the_rows_above_the_layout_come_off(self):
+        seen = []
+
+        windows_mouse(self.app(seen, rows_above=2), "LEFT;MOUSE_DOWN;7;5;0")
+
+        self.assertEqual(seen[0].position, Point(x=7, y=3))
+
+    def test_a_click_nothing_handles_is_not_handled(self):
+        seen = []
+
+        result = windows_mouse(self.app(seen), "LEFT;MOUSE_DOWN;1;1;0")
+
+        self.assertIs(result, NotImplemented)
+        self.assertEqual(seen, [])
+
+    def test_data_that_cannot_be_read_is_not_handled(self):
+        seen = []
+
+        result = windows_mouse(self.app(seen), "nonsense")
+
+        self.assertIs(result, NotImplemented)
+        self.assertEqual(seen, [])
+
+    def test_an_unknown_height_is_not_handled(self):
+        seen = []
+
+        result = windows_mouse(
+            self.app(seen, height_known=False), "LEFT;MOUSE_DOWN;7;5;0"
+        )
+
+        self.assertIs(result, NotImplemented)
+        self.assertEqual(seen, [])
+
+
+@unittest.skipIf(sys.platform == "win32", "the console switch is real on Windows")
+class ConsoleMouseInputOffWindowsTest(unittest.TestCase):
+    def test_there_is_no_switch(self):
+        self.assertIsNone(console_mouse_input())
+```
+
+Append these two tests to `MarkedColumnsTest` in `tests/test_tui.py`, and import `Keys` next to the other prompt_toolkit imports:
+```python
+async def test_the_windows_mouse_key_goes_to_the_console_reader(self):
+        tui = await self.drive([])
+        event = mock.Mock(app=tui.app, data="LEFT;MOUSE_DOWN;7;5;8")
+        bindings = tui._build_key_bindings().get_bindings_for_keys(
+            (Keys.WindowsMouseEvent,)
+        )
+
+        with mock.patch("soqlrunner.tui.windows_mouse", return_value=None) as handled:
+            result = bindings[-1].handler(event)
+
+        handled.assert_called_once_with(tui.app, "LEFT;MOUSE_DOWN;7;5;8")
+        self.assertIsNone(result)
+
+    async def test_the_output_switches_the_console_mouse_input(self):
+        switch = mock.Mock()
+
+        with mock.patch("soqlrunner.tui.console_mouse_input", return_value=switch):
+            tui = await self.drive([])
+
+        tui.app.output.enable_mouse_support()
+        tui.app.output.disable_mouse_support()
+
+        self.assertEqual(switch.set.call_args_list, [mock.call(True), mock.call(False)])
+```
+
+- [ ] **Step 2: Run the tests to verify they fail**
+
+Run: `python -m unittest tests.test_console_input tests.test_tui.MarkedColumnsTest`
+
+Expected: ERROR — `ImportError: cannot import name 'mouse_input_mode' from 'soqlrunner.console_input'`.
+
+- [ ] **Step 3: Write the implementation**
+
+In `soqlrunner/console_input.py`, add the imports and these names:
+```python
+from prompt_toolkit.data_structures import Point
+from prompt_toolkit.input import Input
+from prompt_toolkit.key_binding.key_processor import KeyPress
+from prompt_toolkit.keys import Keys
+from prompt_toolkit.mouse_events import (
+    MouseButton,
+    MouseEvent,
+    MouseEventType,
+    MouseModifier,
+)
+```
+
+Add these names to `soqlrunner/console_input.py`:
+
+```python
+# The console's input mode flags for mouse events. Quick Edit has to be off
+# as well: while it is on the console keeps clicks for its own selection and
+# never reports them.
+ENABLE_MOUSE_INPUT = 0x0010
+ENABLE_QUICK_EDIT_MODE = 0x0040
+
+
+def mouse_input_mode(on: bool, current: int) -> int:
+    """The console input mode with mouse input on, or off again."""
+    if on:
+        return (current | ENABLE_MOUSE_INPUT) & ~ENABLE_QUICK_EDIT_MODE
+    return current & ~ENABLE_MOUSE_INPUT
+
+
+class ConsoleMouseInput:
+    """Turns the console's mouse input on and puts the mode back afterwards.
+
+    prompt_toolkit's Windows Terminal output only writes the escape codes
+    that ask for mouse reporting. The console still has to be told to hand
+    mouse events to the record reader this tool uses, or a click never
+    arrives.
+    """
+
+    def __init__(self, read_mode, write_mode) -> None:
+        self._read_mode = read_mode
+        self._write_mode = write_mode
+        self._before: int | None = None
+
+    def set(self, on: bool) -> None:
+        """Turn mouse input on, or put the mode back the way it was."""
+        if on:
+            if self._before is not None:
+                return
+            self._before = self._read_mode()
+            self._write_mode(mouse_input_mode(True, self._before))
+            return
+        if self._before is None:
+            return
+        self._write_mode(self._before)
+        self._before = None
+
+
+def console_mouse_input() -> ConsoleMouseInput | None:
+    """The switch for the real console on Windows, or None anywhere else."""
+    if sys.platform != "win32":
+        return None
+    from ctypes import byref, windll, wintypes
+
+    from prompt_toolkit.win32_types import STD_INPUT_HANDLE
+
+    handle = wintypes.HANDLE(windll.kernel32.GetStdHandle(STD_INPUT_HANDLE))
+
+    def read_mode() -> int:
+        mode = wintypes.DWORD()
+        windll.kernel32.GetConsoleMode(handle, byref(mode))
+        return mode.value
+
+    def write_mode(mode: int) -> None:
+        windll.kernel32.SetConsoleMode(handle, wintypes.DWORD(mode))
+
+    return ConsoleMouseInput(read_mode, write_mode)
+
+
+def mouse_aware(output, mouse_input):
+    """An output whose mouse support also switches the console's mouse input.
+
+    The two methods are set on the output itself rather than on a wrapper, so
+    the output stays the object prompt_toolkit recognises and its own mouse
+    handling still runs.
+    """
+    enable = output.enable_mouse_support
+    disable = output.disable_mouse_support
+
+    def enable_mouse_support() -> None:
+        mouse_input.set(True)
+        enable()
+
+    def disable_mouse_support() -> None:
+        mouse_input.set(False)
+        disable()
+
+    output.enable_mouse_support = enable_mouse_support
+    output.disable_mouse_support = disable_mouse_support
+    return output
+
+
+def mouse_data_with_state(data: str, control_key_state: int) -> str:
+    """The console's mouse event data with its modifier flags added."""
+    return f"{data};{control_key_state}"
+
+
+def windows_mouse(app, data: str):
+    """The handler for a mouse event read from the Windows console.
+
+    prompt_toolkit's own binding for these drops the modifier flags the
+    console reports, so Ctrl+click would arrive as a plain click. Returns
+    NotImplemented when the event cannot be read or nothing handles it.
+    """
+    pieces = data.split(";")
+    if len(pieces) < 4:
+        return NotImplemented
+    try:
+        button = MouseButton(pieces[0])
+        event_type = MouseEventType(pieces[1])
+        x = int(pieces[2])
+        y = int(pieces[3])
+        state = int(pieces[4]) if len(pieces) > 4 else 0
+    except ValueError:
+        return NotImplemented
+    renderer = app.renderer
+    if not renderer.height_is_known:
+        return NotImplemented
+    # The console counts the rows of its buffer that are showing, so the rows
+    # above the layout have to come off.
+    info = getattr(renderer.output, "get_win32_screen_buffer_info", None)
+    if info is not None:
+        y -= info().dwCursorPosition.Y - renderer._cursor_pos.y
+    modifiers = (
+        frozenset({MouseModifier.CONTROL}) if state & CTRL_PRESSED else frozenset()
+    )
+    handler = renderer.mouse_handlers.mouse_handlers[y][x]
+    return handler(MouseEvent(Point(x=x, y=y), event_type, button, modifiers))
+```
+
+Give `CtrlEnterReader` the modifier flags of the console's mouse events:
+```python
+def _handle_mouse(self, ev):
+            """The console's mouse events, with the modifier flags it reports."""
+            return [
+                KeyPress(
+                    press.key,
+                    mouse_data_with_state(press.data, ev.ControlKeyState),
+                )
+                if press.key == Keys.WindowsMouseEvent
+                else press
+                for press in super()._handle_mouse(ev)
+            ]
+```
+
+In `soqlrunner/tui.py`, import the names, make the app's output mouse-aware and bind the Windows mouse key:
+```python
+from prompt_toolkit.keys import Keys
+
+from .console_input import (
+    console_mouse_input,
+    create_key_input,
+    mouse_aware,
+    windows_mouse,
+)
+
+        # after the Application is built
+        # Clicks only reach the record reader this tool uses on Windows when
+        # the console hands mouse events over, which prompt_toolkit's Windows
+        # Terminal output never asks for.
+        mouse_input = console_mouse_input()
+        if mouse_input is not None:
+            mouse_aware(self.app.output, mouse_input)
+
+        # at the end of _build_key_bindings
+        # The Windows console reports its own mouse events, with the modifier
+        # flags prompt_toolkit's own binding drops.
+        @bindings.add(Keys.WindowsMouseEvent)
+        def _windows_mouse(event):
+            return windows_mouse(event.app, event.data)
+```
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `python -m unittest tests.test_console_input tests.test_tui.MarkedColumnsTest`
+
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add soqlrunner/console_input.py soqlrunner/tui.py tests/test_console_input.py tests/test_tui.py docs/superpowers/plans/2026-12-28-soql-runner-marked-columns.md docs/superpowers/specs/2026-12-28-soql-runner-marked-columns-design.md
+git -c user.name='Scott Yates' -c user.email='ScottYates@users.noreply.github.com' commit -m 'feat: carry mouse clicks and Ctrl through the Windows console'
+```
+
+---
+
+### Task 6: the README, the whole suite, the push
 
 **Files:**
 - Modify: `README.md` — the output table's key table and prose, the objects picker's key table and prose
 
 **Interfaces:**
-- Consumes: the feature as Tasks 1 to 4 left it.
+- Consumes: the feature as Tasks 1 to 5 left it.
 - Produces: nothing other code reads.
 
 - [ ] **Step 1: Describe the output table**
@@ -1339,6 +1838,6 @@ Expected: `0	0`.
 
 ## Self-review
 
-- **Spec coverage.** The marked set, the anchor, Shift+arrows growing and shrinking the run, plain moves and clicks clearing it, Ctrl+click toggling, F7 untouched, landing on a match leaving the marks alone, marks carried over a rebuild by name, the header class, the two prompts, mouse support only while a table is on screen, the three kinds of click, and clicks outside the columns doing nothing each have a test in Tasks 1 to 4. The fields picker is left alone, as the spec says.
+- **Spec coverage.** The marked set, the anchor, Shift+arrows growing and shrinking the run, plain moves and clicks clearing it, Ctrl+click toggling, F7 untouched, landing on a match leaving the marks alone, marks carried over a rebuild by name, the header class, the two prompts, mouse support only while a table is on screen, the three kinds of click, and clicks outside the columns doing nothing each have a test in Tasks 1 to 5. The fields picker is left alone, as the spec says.
 - **Placeholders.** None: every step carries the test code, the implementation code or the command to run.
 - **Type consistency.** `TableGrid.scope()`, `extend_column`, `toggle_column`, `select_cell`, `column_at`, `row_at`, `set_marks` and `copy_marks` are what Tasks 2, 3 and 4 call. `_scope_prompt` is defined in Task 2 and used by Task 3. `_toggle_object_column` is defined in Task 3 and called by Task 4's `_objects_click`. `SlicedLines(rows, on_click=None)` keeps its one-argument form working for every other pane.
