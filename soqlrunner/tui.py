@@ -1041,10 +1041,11 @@ class Tui:
     def _fields_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
         # The pane's own height is only known here, so it is kept for the keys
         # that move by a page.
-        self._schema_height = max(1, height)
         if self._schema_state == "loading":
+            self._schema_height = max(1, height)
             return [[("", f"   loading the schema of {self._schema_table} ...")]]
         if self._schema_state == "failed":
+            self._schema_height = max(1, height)
             # The reason first, then whatever the tool printed, so a tool that
             # failed can be seen without leaving the view.
             lines = [self._schema_note, *self._schema_lines]
@@ -1053,15 +1054,66 @@ class Tui:
                 [("", _clip("   " + line, max(1, width - 2)))]
                 for line in lines[start : start + height]
             ]
-        return self._field_rows(height, width)
+        if self._schema_state != "ready":
+            self._schema_height = max(1, height)
+            return self._field_rows(height, width)
+        # The header and the rule are frozen at the top, so the pane spends two
+        # rows on them and the keys that move by a page move by what is left.
+        self._schema_height = max(1, height - 2)
+        rows = [self._fields_header(width)]
+        room = height - 2
+        if room >= 0:
+            rows.append(self._fields_rule(width))
+        if room >= 1:
+            rows.extend(self._field_rows(room, width))
+        return rows
+
+    def _field_widths(self) -> tuple[int, int]:
+        """How wide the API name and the type are in every row of the list."""
+        names = (len(field.api_name) for field in self._schema_fields)
+        types = (len(field.type) for field in self._schema_fields)
+        name_width = min(max(names, default=len(FIELDS_COLUMNS[0])), 40)
+        type_width = min(max(types, default=len(FIELDS_COLUMNS[1])), 16)
+        return name_width, type_width
+
+    def _fields_header(self, width: int) -> StyleAndTextTuples:
+        """The column names, laid out the way a field row is.
+
+        The column the cursor is on carries the classes the table views give
+        the head of the bar's column, so the column the filter matches can be
+        seen in the list and not only in the prompt.
+        """
+        name_width, type_width = self._field_widths()
+        widths = (name_width, type_width, len(FIELDS_COLUMNS[2]))
+        parts: StyleAndTextTuples = [("class:table.header", "     ")]
+        for index, title in enumerate(FIELDS_COLUMNS):
+            style = "class:table.header"
+            if index == self._schema_column:
+                style += " class:cell.selected"
+            text = f"{title:<{widths[index]}}"
+            if index < len(FIELDS_COLUMNS) - 1:
+                text += "  "
+            parts.append((style, text))
+        full = _clip("".join(text for _style, text in parts), max(1, width - 2))
+        header: StyleAndTextTuples = []
+        place = 0
+        for style, text in parts:
+            piece = full[place : place + len(text)]
+            if piece:
+                header.append((style, piece))
+            place += len(text)
+        return header
+
+    def _fields_rule(self, width: int) -> StyleAndTextTuples:
+        """The dashes under the column names, as wide as a row."""
+        return [("", "-" * max(1, width - 2))]
 
     def _field_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
         shown = self._schema_shown
         if not shown:
             return [[("", "   (no match)")]]
         top = self._schema_top
-        name_width = min(max(len(field.api_name) for field in self._schema_fields), 40)
-        type_width = min(max(len(field.type) for field in self._schema_fields), 16)
+        name_width, type_width = self._field_widths()
         rows = []
         for offset, field in enumerate(shown[top : top + height]):
             rows.append(

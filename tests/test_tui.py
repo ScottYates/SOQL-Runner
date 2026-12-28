@@ -1661,10 +1661,10 @@ class FieldsViewTest(TuiTestCase):
 
         self.assertEqual(tui.fields_state, "ready")
         rows = [row_text(row) for row in tui._fields_rows(10, 80)]
-        self.assertEqual(len(rows), 4)
-        self.assertTrue(rows[0].startswith(" [x] Id"))
-        self.assertIn("Record ID", rows[0])
-        self.assertIn("Region", rows[3])
+        self.assertEqual(len(rows), 6)
+        self.assertTrue(rows[2].startswith(" [x] Id"))
+        self.assertIn("Record ID", rows[2])
+        self.assertIn("Region", rows[5])
 
     async def test_the_box_names_the_table(self):
         tui = await self.open_fields()
@@ -1741,7 +1741,7 @@ class FieldsViewTest(TuiTestCase):
 
         rows = [row_text(row) for row in tui._fields_rows(10, 80)]
 
-        self.assertTrue(rows[0].startswith(" [x] Id"))
+        self.assertTrue(rows[2].startswith(" [x] Id"))
 
     async def test_enter_with_nothing_to_change_leaves_the_query_alone(self):
         tui = await self.open_fields(chunks=[ENTER])
@@ -1762,7 +1762,7 @@ class FieldsViewTest(TuiTestCase):
 
         rows = [row_text(row) for row in tui._fields_rows(10, 80)]
 
-        self.assertTrue(rows[0].startswith(" [ ] Id"))
+        self.assertTrue(rows[2].startswith(" [ ] Id"))
 
     async def test_enter_takes_a_field_out_of_the_query(self):
         tui = await self.open_fields(chunks=[SPACE, ENTER])
@@ -1797,8 +1797,8 @@ class FieldsViewTest(TuiTestCase):
         tui = await self.open_fields(chunks=[DOWN, SPACE, "reg"])
 
         rows = [row_text(row) for row in tui._fields_rows(10, 80)]
-        self.assertEqual(len(rows), 1)
-        self.assertIn("Region__c", rows[0])
+        self.assertEqual(len(rows), 3)
+        self.assertIn("Region__c", rows[2])
         self.assertEqual(tui.fields_ticks, {"Name"})
 
     async def test_a_tick_survives_the_filter_and_is_inserted(self):
@@ -1866,8 +1866,8 @@ class FieldsViewTest(TuiTestCase):
 
         self.assertEqual(tui.fields_index, 2)
         self.assertEqual(tui.fields_top, 0)
-        self.assertEqual(selected_row(rows), 2)
-        self.assertIn("Id", row_text(rows[0]))
+        self.assertEqual(selected_row(rows), 4)
+        self.assertIn("Id", row_text(rows[2]))
 
     async def test_the_window_scrolls_only_when_the_bar_reaches_the_bottom(self):
         tui = await self.open_fields(
@@ -1879,13 +1879,13 @@ class FieldsViewTest(TuiTestCase):
             tui._move_field(1)
 
         self.assertEqual(tui.fields_index, 4)
-        self.assertEqual(tui.fields_top, 0)
+        self.assertEqual(tui.fields_top, 2)
 
         tui._move_field(1)
         rows = tui._fields_rows(5, 80)
 
         self.assertEqual(tui.fields_index, 5)
-        self.assertEqual(tui.fields_top, 1)
+        self.assertEqual(tui.fields_top, 3)
         self.assertEqual(selected_row(rows), 4)
 
     async def test_up_scrolls_the_window_back_at_the_top_edge(self):
@@ -1896,13 +1896,13 @@ class FieldsViewTest(TuiTestCase):
         tui._fields_rows(5, 80)
         for _ in range(6):
             tui._move_field(1)
-        self.assertEqual(tui.fields_top, 2)
+        self.assertEqual(tui.fields_top, 4)
 
         tui._move_field(-1)
         rows = tui._fields_rows(5, 80)
 
         self.assertEqual(tui.fields_index, 5)
-        self.assertEqual(tui.fields_top, 2)
+        self.assertEqual(tui.fields_top, 4)
         self.assertEqual(selected_row(rows), 3)
 
         for _ in range(3):
@@ -1926,7 +1926,7 @@ class FieldsViewTest(TuiTestCase):
         tui._move_field(1)
 
         self.assertEqual(tui.fields_index, last)
-        self.assertEqual(tui.fields_top, 15)
+        self.assertEqual(tui.fields_top, 17)
 
         tui._jump_field(False)
         tui._move_field(-1)
@@ -1944,7 +1944,7 @@ class FieldsViewTest(TuiTestCase):
         rows = tui._fields_rows(5, 80)
 
         self.assertEqual(tui.fields_index, 19)
-        self.assertEqual(tui.fields_top, 15)
+        self.assertEqual(tui.fields_top, 17)
         self.assertEqual(selected_row(rows), 4)
         self.assertIn("Field_19", row_text(rows[4]))
 
@@ -1953,8 +1953,8 @@ class FieldsViewTest(TuiTestCase):
 
         self.assertEqual(tui.fields_index, 0)
         self.assertEqual(tui.fields_top, 0)
-        self.assertEqual(selected_row(rows), 0)
-        self.assertIn("Id", row_text(rows[0]))
+        self.assertEqual(selected_row(rows), 2)
+        self.assertIn("Id", row_text(rows[2]))
 
     async def test_a_filter_puts_the_window_back_at_the_top(self):
         tui = await self.open_fields(
@@ -1964,7 +1964,7 @@ class FieldsViewTest(TuiTestCase):
         tui._fields_rows(5, 80)
         for _ in range(8):
             tui._move_field(1)
-        self.assertEqual(tui.fields_top, 4)
+        self.assertEqual(tui.fields_top, 6)
 
         tui.fields_filter.text = "Field_1"
 
@@ -1979,7 +1979,7 @@ class FieldsViewTest(TuiTestCase):
         tui._fields_rows(5, 80)
         for _ in range(8):
             tui._move_field(1)
-        self.assertEqual(tui.fields_top, 4)
+        self.assertEqual(tui.fields_top, 6)
 
         tui.open_fields()  # the schema is cached, so this opens at once
 
@@ -1997,9 +1997,9 @@ class FieldsViewTest(TuiTestCase):
         tui._page_field(1)
         rows = tui._fields_rows(5, 80)
 
-        self.assertEqual(tui.fields_index, 7)
-        self.assertEqual(tui.fields_top, 5)
-        self.assertEqual(selected_row(rows), 2)
+        self.assertEqual(tui.fields_index, 5)
+        self.assertEqual(tui.fields_top, 3)
+        self.assertEqual(selected_row(rows), 4)
 
     async def test_page_up_moves_back_one_screen(self):
         tui = await self.open_fields(
@@ -2015,7 +2015,7 @@ class FieldsViewTest(TuiTestCase):
 
         self.assertEqual(tui.fields_index, 2)
         self.assertEqual(tui.fields_top, 0)
-        self.assertEqual(selected_row(rows), 2)
+        self.assertEqual(selected_row(rows), 4)
 
     async def test_paging_stops_at_both_ends(self):
         tui = await self.open_fields(
@@ -2033,7 +2033,7 @@ class FieldsViewTest(TuiTestCase):
         rows = tui._fields_rows(5, 80)
 
         self.assertEqual(tui.fields_index, 19)
-        self.assertEqual(tui.fields_top, 15)
+        self.assertEqual(tui.fields_top, 17)
         self.assertEqual(selected_row(rows), 4)
 
     async def test_the_page_keys_move_one_screen(self):
@@ -2470,7 +2470,7 @@ class RealSchemaToolTest(TuiTestCase):
 
         self.assertEqual(tui.fields_state, "ready")
         rows = [row_text(row) for row in tui._fields_rows(20, 100)]
-        self.assertTrue(rows[0].startswith(" [x] Id"))
+        self.assertTrue(rows[2].startswith(" [x] Id"))
         self.assertIn("External_Id__c", "".join(rows))
 
 
@@ -3897,3 +3897,128 @@ class FieldsColumnFilterTest(TuiTestCase):
         # Every column would match "record" in the label of Id; the API name
         # of no field holds it.
         self.assertEqual([field.api_name for field in tui._schema_shown], [])
+
+
+class FieldsHeaderTest(TuiTestCase):
+    """The fields picker names its columns at the top and keeps them there."""
+
+    def schema_settings(self):
+        return make_settings(self.tmp, schema=True)
+
+    async def open_fields(self, chunks=(), lines=None):
+        settings = self.schema_settings()
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+        rows = SCHEMA_ROWS if lines is None else lines
+        return await self.drive(
+            [ENTER, ENTER, F7, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=rows)),
+        )
+
+    async def test_the_header_names_the_three_columns(self):
+        tui = await self.open_fields()
+
+        header = row_text(tui._fields_rows(10, 80)[0])
+
+        self.assertTrue(header.startswith("     API Name"))
+        self.assertIn("Type", header)
+        self.assertTrue(header.endswith("Label"))
+
+    async def test_the_header_and_the_rule_are_the_first_two_rows(self):
+        tui = await self.open_fields()
+
+        rows = [row_text(row) for row in tui._fields_rows(10, 80)]
+
+        self.assertEqual(set(rows[1]), {"-"})
+        self.assertTrue(rows[2].startswith(" [x] Id"))
+
+    async def test_the_header_stays_while_the_list_scrolls(self):
+        tui = await self.open_fields(lines=schema_rows(20))
+
+        tui._fields_rows(5, 80)
+        for _ in range(6):
+            tui._move_field(1)
+        rows = [row_text(row) for row in tui._fields_rows(5, 80)]
+
+        self.assertTrue(rows[0].startswith("     API Name"))
+        self.assertEqual(tui.fields_top, 4)
+        self.assertIn("Field_04", rows[2])
+
+    async def test_the_cursor_column_is_marked_in_the_header(self):
+        tui = await self.open_fields()
+
+        header = tui._fields_rows(10, 80)[0]
+        marked = [text.strip() for style, text in header if "cell.selected" in style]
+
+        self.assertEqual(marked, ["API Name"])
+
+        tui._move_field_column(1)
+        header = tui._fields_rows(10, 80)[0]
+        marked = [text.strip() for style, text in header if "cell.selected" in style]
+
+        self.assertEqual(marked, ["Type"])
+
+    async def test_the_mark_stays_on_the_cursor_column_when_f7_matches_every_column(self):
+        tui = await self.open_fields([RIGHT, F7])
+
+        header = tui._fields_rows(10, 80)[0]
+        marked = [text.strip() for style, text in header if "cell.selected" in style]
+
+        self.assertTrue(tui._schema_all_columns)
+        self.assertEqual(marked, ["Type"])
+
+    async def test_the_pane_spends_two_rows_on_the_header(self):
+        tui = await self.open_fields(lines=schema_rows(20))
+
+        tui._fields_rows(5, 80)
+
+        self.assertEqual(tui.fields_height, 3)
+
+        tui._move_field(1)
+        tui._page_field(1)
+
+        self.assertEqual(tui.fields_index, 4)
+
+    async def test_a_one_row_pane_shows_the_header_alone(self):
+        tui = await self.open_fields()
+
+        rows = [row_text(row) for row in tui._fields_rows(1, 80)]
+
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0].startswith("     API Name"))
+
+    async def test_the_loading_pane_draws_no_header(self):
+        settings = self.schema_settings()
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+
+        tui = await self.drive(
+            [ENTER, ENTER, F7],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(
+                lambda: FakeRunner(lines=SCHEMA_ROWS, blocking=True)
+            ),
+        )
+        rows = [row_text(row) for row in tui._fields_rows(5, 60)]
+
+        self.assertEqual(tui.fields_state, "loading")
+        self.assertEqual(len(rows), 1)
+        self.assertIn("loading", rows[0])
+
+    async def test_the_failed_pane_draws_no_header(self):
+        tui = await self.open_fields(lines=["nothing here"])
+
+        rows = [row_text(row) for row in tui._fields_rows(5, 60)]
+
+        self.assertEqual(tui.fields_state, "failed")
+        self.assertIn("No schema table", rows[0])
+
+    async def test_no_match_sits_under_the_header(self):
+        tui = await self.open_fields(["zzz"])
+
+        rows = [row_text(row) for row in tui._fields_rows(10, 80)]
+
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(rows[0].startswith("     API Name"))
+        self.assertIn("(no match)", rows[2])
