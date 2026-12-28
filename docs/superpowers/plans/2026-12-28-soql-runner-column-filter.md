@@ -1463,7 +1463,7 @@ Replace `_refresh_fields_matches` with these three methods:
         self._refresh_fields_matches(keep=keep, place=self._schema_index)
 ```
 
-In `_move_field`, `_page_field` and `_jump_field`, change every `len(self._schema_matches)` to `len(self._schema_shown)`.
+Change every `len(self._schema_matches)` in the picker to `len(self._schema_shown)`: one in `_reveal_field`, one in `_move_field`, one in `_page_field` and one in `_jump_field`. Missing the one in `_reveal_field` leaves the filter raising and the list unnarrowed.
 
 In `_toggle_field`, change:
 

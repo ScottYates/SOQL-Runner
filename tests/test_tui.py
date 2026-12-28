@@ -3805,3 +3805,64 @@ class ObjectsColumnFilterTest(TuiTestCase):
         tui = await self.open_objects([])
 
         self.assertIn("F7 all columns", row_text(tui._objects_hint_text()))
+
+
+class FieldsColumnFilterTest(TuiTestCase):
+    """The fields filter looks at the column the cursor is on."""
+
+    def schema_settings(self):
+        return make_settings(self.tmp, schema=True)
+
+    async def open_fields(self, chunks=()):
+        settings = self.schema_settings()
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+        return await self.drive(
+            [ENTER, ENTER, F7, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=SCHEMA_ROWS)),
+        )
+
+    async def test_the_filter_matches_the_api_name_by_default(self):
+        tui = await self.open_fields(["amount"])
+
+        self.assertEqual([f.api_name for f in tui._schema_shown], ["Amount__c"])
+
+    async def test_right_moves_the_cursor_to_the_type(self):
+        tui = await self.open_fields([RIGHT])
+
+        self.assertEqual(tui._schema_column, 1)
+        self.assertEqual(row_text(tui._fields_filter_prompt()), " filter Type ")
+
+    async def test_the_filter_matches_the_type(self):
+        tui = await self.open_fields([RIGHT, "pick"])
+
+        self.assertEqual([f.api_name for f in tui._schema_shown], ["Region__c"])
+
+    async def test_the_filter_matches_the_label(self):
+        tui = await self.open_fields([RIGHT, RIGHT, "record"])
+
+        self.assertEqual([f.api_name for f in tui._schema_shown], ["Id"])
+
+    async def test_left_stops_at_the_first_column(self):
+        tui = await self.open_fields([LEFT])
+
+        self.assertEqual(tui._schema_column, 0)
+
+    async def test_right_stops_at_the_last_column(self):
+        tui = await self.open_fields([RIGHT, RIGHT, RIGHT])
+
+        self.assertEqual(tui._schema_column, 2)
+
+    async def test_f7_matches_every_column(self):
+        tui = await self.open_fields([F7, "record"])
+
+        self.assertTrue(tui._schema_all_columns)
+        self.assertEqual([f.api_name for f in tui._schema_shown], ["Id"])
+
+    async def test_the_hint_names_the_keys(self):
+        tui = await self.open_fields([])
+
+        hint = row_text(tui._fields_hint_text())
+        self.assertIn("Left/Right column", hint)
+        self.assertIn("F7 all columns", hint)

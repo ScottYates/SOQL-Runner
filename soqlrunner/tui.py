@@ -62,6 +62,13 @@ STOP_WAIT_SECONDS = 5
 # The first entry of the table list: it starts a new table instead of
 # choosing one that is already there.
 NEW_TABLE = "+ create a new table"
+# The columns the fields picker can filter on, in the order they are drawn.
+FIELDS_COLUMNS = ("API Name", "Type", "Label")
+
+
+def _field_values(field: Field) -> tuple[str, str, str]:
+    """The values of a field, in the order FIELDS_COLUMNS names them."""
+    return (field.api_name, field.type, field.label)
 
 STYLE = Style.from_dict(
     {
@@ -399,7 +406,6 @@ class Tui:
         self._schema_stop_thread: threading.Thread | None = None
         self._schema_lines: list[str] = []
         self._schema_fields: tuple[Field, ...] = ()
-        self._schema_by_name: dict[str, Field] = {}
         self._schema_state = "idle"
         self._schema_note = ""
         self._schema_table = ""
@@ -408,7 +414,11 @@ class Tui:
         # The fields in the query that Space has marked for removal.
         self._schema_removed: set[str] = set()
         self._schema_present: set[str] = set()
-        self._schema_matches: list[FuzzyMatch] = []
+        # The fields the filter leaves, in the order it ranks them, and the
+        # column the cursor is on: the filter matches that column alone.
+        self._schema_shown: list[Field] = []
+        self._schema_column = 0
+        self._schema_all_columns = False
         self._schema_index = 0
         self._schema_top = 0
         # How many rows the pane holds, known only once it has been drawn.
@@ -457,7 +467,7 @@ class Tui:
         )
         self.search_field = TextArea(multiline=False, prompt=self._search_prompt)
         self.fields_filter = TextArea(
-            multiline=False, prompt=[("class:label", " filter ")]
+            multiline=False, prompt=self._fields_filter_prompt
         )
         self.objects_filter = TextArea(
             multiline=False, prompt=self._objects_filter_prompt
@@ -989,13 +999,19 @@ class Tui:
         if self._schema_state == "ready":
             return (
                 f"Fields - {self._schema_table} "
-                f"({len(self._schema_matches)} of {len(self._schema_fields)})"
+                f"({len(self._schema_shown)} of {len(self._schema_fields)})"
             )
         if self._schema_state == "loading":
             return f"Fields - {self._schema_table} (loading)"
         if self._schema_state == "failed":
             return f"Fields - {self._schema_table} (no schema)"
         return "Fields"
+
+    def _fields_filter_prompt(self) -> StyleAndTextTuples:
+        """What sits in front of the fields filter: the column it matches."""
+        if self._schema_all_columns:
+            return [("class:label", " filter all columns ")]
+        return [("class:label", f" filter {FIELDS_COLUMNS[self._schema_column]} ")]
 
     def _fields_status_text(self) -> StyleAndTextTuples:
         parts = []
@@ -1011,8 +1027,8 @@ class Tui:
             (
                 "class:hint",
                 " Space tick / untick   Ctrl+A all   Enter apply   Esc cancel   "
-                "Up/Down move   PgUp/PgDn page   Home/End jump   F5 refresh   "
-                "Ctrl+Q quit",
+                "Up/Down move   Left/Right column   PgUp/PgDn page   "
+                "Home/End jump   F7 all columns   F5 refresh   Ctrl+Q quit",
             )
         ]
 
@@ -1040,15 +1056,14 @@ class Tui:
         return self._field_rows(height, width)
 
     def _field_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
-        matches = self._schema_matches
-        if not matches:
+        shown = self._schema_shown
+        if not shown:
             return [[("", "   (no match)")]]
         top = self._schema_top
         name_width = min(max(len(field.api_name) for field in self._schema_fields), 40)
         type_width = min(max(len(field.type) for field in self._schema_fields), 16)
         rows = []
-        for offset, match in enumerate(matches[top : top + height]):
-            field = self._schema_by_name[match.text]
+        for offset, field in enumerate(shown[top : top + height]):
             rows.append(
                 self._field_row(
                     field,
@@ -1575,8 +1590,7 @@ class Tui:
         self._schema_top = 0
         self._schema_index = 0
         self._schema_fields = ()
-        self._schema_by_name = {}
-        self._schema_matches = []
+        self._schema_shown = []
         # Clearing the filter rebuilds the matches from the fields above, so
         # it comes after them.
         self.fields_filter.text = ""
@@ -1649,31 +1663,70 @@ class Tui:
             self._schema_state = "failed"
             self._schema_note = note
             self._schema_fields = ()
-            self._schema_by_name = {}
-            self._schema_matches = []
+            self._schema_shown = []
         else:
             self._show_fields(tuple(fields))
         self.app.invalidate()
 
     def _show_fields(self, fields: tuple[Field, ...]) -> None:
         self._schema_fields = tuple(fields)
-        self._schema_by_name = {field.api_name: field for field in fields}
         self._schema_state = "ready"
         self._schema_note = ""
         self._schema_index = 0
         self._refresh_fields_matches()
 
-    def _refresh_fields_matches(self) -> None:
-        self._schema_matches = fuzzy_filter(
-            self.fields_filter.text, [field.api_name for field in self._schema_fields]
-        )
-        self._schema_index = 0
-        self._schema_top = 0
+    def _refresh_fields_matches(
+        self, keep: Field | None = None, place: int | None = None
+    ) -> None:
+        """List the fields the filter leaves, in the order it ranks them.
+
+        The filter looks at the column the cursor is on, or at every column
+        when the scope is all of them. `keep` is the field the bar was on and
+        `place` the place it sat at; both are left out when the filter text
+        changed.
+        """
+        rows = [
+            _field_values(field)
+            if self._schema_all_columns
+            else [_field_values(field)[self._schema_column]]
+            for field in self._schema_fields
+        ]
+        ranks = fuzzy_ranks(self.fields_filter.text, rows)
+        self._schema_shown = [self._schema_fields[index] for index in ranks]
+        if keep is not None and keep in self._schema_shown:
+            self._schema_index = self._schema_shown.index(keep)
+        elif place is not None:
+            self._schema_index = min(place, max(len(self._schema_shown) - 1, 0))
+        else:
+            self._schema_index = 0
+            self._schema_top = 0
+        self._reveal_field()
+
+    def _move_field_column(self, step: int) -> None:
+        """Left and Right: move the cursor to another column to filter on."""
+        if self._schema_state != "ready":
+            return
+        column = min(max(self._schema_column + step, 0), len(FIELDS_COLUMNS) - 1)
+        if column == self._schema_column:
+            return
+        self._schema_column = column
+        if not self.fields_filter.text:
+            return
+        keep = self._schema_shown[self._schema_index] if self._schema_shown else None
+        self._refresh_fields_matches(keep=keep, place=self._schema_index)
+
+    def _toggle_fields_scope(self) -> None:
+        """F7: match every column, or only the one the cursor is on."""
+        if self._schema_state != "ready":
+            return
+        self._schema_all_columns = not self._schema_all_columns
+        keep = self._schema_shown[self._schema_index] if self._schema_shown else None
+        self._refresh_fields_matches(keep=keep, place=self._schema_index)
 
     def _reveal_field(self) -> None:
         """Move the window only as far as it takes to show the bar."""
         self._schema_top = _reveal(
-            len(self._schema_matches),
+            len(self._schema_shown),
             self._schema_index,
             self._schema_top,
             self._schema_height,
@@ -1685,7 +1738,7 @@ class Tui:
             return
         if self._schema_state != "ready":
             return
-        count = len(self._schema_matches)
+        count = len(self._schema_shown)
         self._schema_index = min(max(self._schema_index + step, 0), max(count - 1, 0))
         self._reveal_field()
 
@@ -1695,7 +1748,7 @@ class Tui:
             return
         if self._schema_state != "ready":
             return
-        count = len(self._schema_matches)
+        count = len(self._schema_shown)
         index = min(
             max(self._schema_index + direction * self._schema_height, 0),
             max(count - 1, 0),
@@ -1714,7 +1767,7 @@ class Tui:
             return
         if self._schema_state != "ready":
             return
-        count = len(self._schema_matches)
+        count = len(self._schema_shown)
         if last:
             self._schema_index = max(count - 1, 0)
             self._schema_top = max(count - self._schema_height, 0)
@@ -1853,9 +1906,9 @@ class Tui:
         self._leave_objects()
 
     def _toggle_field(self) -> None:
-        if self._schema_state != "ready" or not self._schema_matches:
+        if self._schema_state != "ready" or not self._schema_shown:
             return
-        name = self._schema_matches[self._schema_index].text
+        name = self._schema_shown[self._schema_index].api_name
         if name.lower() in self._schema_present:
             # A field in the query opens ticked, so Space marks it for removal
             # and Space again puts it back.
@@ -1870,9 +1923,9 @@ class Tui:
         self._schema_message = ""
 
     def _toggle_all_fields(self) -> None:
-        if self._schema_state != "ready" or not self._schema_matches:
+        if self._schema_state != "ready" or not self._schema_shown:
             return
-        shown = [match.text for match in self._schema_matches]
+        shown = [field.api_name for field in self._schema_shown]
         if all(self._field_ticked(name) for name in shown):
             for name in shown:
                 if name.lower() in self._schema_present:
@@ -2686,6 +2739,14 @@ class Tui:
         def _fields_down(event):
             self._move_field(1)
 
+        @bindings.add("left", filter=fields)
+        def _fields_left(event):
+            self._move_field_column(-1)
+
+        @bindings.add("right", filter=fields)
+        def _fields_right(event):
+            self._move_field_column(1)
+
         @bindings.add("home", filter=fields)
         @bindings.add("c-home", filter=fields)
         def _fields_home(event):
@@ -2723,6 +2784,10 @@ class Tui:
         @bindings.add("f5", filter=fields)
         def _fields_refresh(event):
             self.refresh_fields()
+
+        @bindings.add("f7", filter=fields)
+        def _fields_all_columns(event):
+            self._toggle_fields_scope()
 
         # The objects picker. The application-level keys win over the filter
         # line's own, so the keys below move the bar instead of being typed.
