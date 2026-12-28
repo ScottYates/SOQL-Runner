@@ -182,14 +182,18 @@ class MarkedColumnsTest(unittest.TestCase):
 
     def test_the_bar_column_keeps_its_own_mark_in_the_header(self):
         grid = self.grid()
+        # The pane size is known once it is drawn; without it the bar moving
+        # scrolls the first column out of view.
+        grid.rows(5, 40)
         grid.extend_column(1)
 
         header = grid.rows(5, 40)[0]
         styles = {text.strip(): style for style, text in header}
 
-        self.assertIn("cell.selected", styles["Id"])
-        self.assertNotIn("cell.marked", styles["Id"])
-        self.assertIn("cell.marked", styles["Name"])
+        # The bar has moved to Name, so Id is only marked.
+        self.assertIn("cell.selected", styles["Name"])
+        self.assertNotIn("cell.marked", styles["Name"])
+        self.assertIn("cell.marked", styles["Id"])
 
     def test_a_click_puts_the_bar_on_a_cell_and_clears_the_marks(self):
         grid = self.grid()
@@ -242,11 +246,15 @@ class MarkedColumnsTest(unittest.TestCase):
 
     def test_a_mark_whose_column_is_gone_is_dropped(self):
         old = self.grid()
+        # The bar moves off the first column first: Ctrl+click on the bar's
+        # own column changes nothing, which would leave this test empty.
+        old.move_column(1)
         old.toggle_column(0)
         new = TableGrid(["Name"], [["alpha"]])
 
         new.copy_marks(old)
 
+        self.assertEqual(old.marked, {0})
         self.assertEqual(new.marked, set())
 
     def test_inherit_keeps_the_marks_and_the_anchor(self):

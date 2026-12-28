@@ -151,6 +151,10 @@ class TableGrid:
         self.hide_non_matching = False
         # Whether the search looks at every column or only the bar's.
         self.all_columns = False
+        # The columns the search looks at besides the bar's, and the column
+        # the run of marked columns is measured from.
+        self.marked: set[int] = set()
+        self._anchor = 0
         self.error = ""
         # The true/false filters, by column name. The mapping is the one the
         # owner handed in, so every change made here is seen by the owner too.
@@ -511,6 +515,8 @@ class TableGrid:
         self.column_index = min(
             max(self.column_index + step, 0), self.column_count - 1
         )
+        self.marked = set()
+        self._anchor = self.column_index
         self._after_column_change(row)
 
     def jump_row(self, last: bool) -> None:
@@ -531,7 +537,111 @@ class TableGrid:
             return
         row = self._bar_row()
         self.column_index = self.column_count - 1 if last else 0
+        self.marked = set()
+        self._anchor = self.column_index
         self._after_column_change(row)
+
+    def scope(self) -> list[int]:
+        """The columns the search looks at, in column order."""
+        if self.all_columns:
+            return list(range(self.column_count))
+        return sorted(self.marked | {self.column_index})
+
+    def extend_column(self, step: int) -> None:
+        """Shift+Left / Shift+Right: move the bar and mark the run from the anchor.
+
+        The run grows going out from the anchor and shrinks coming back to it.
+        """
+        if not self.columns:
+            return
+        row = self._bar_row()
+        self.column_index = min(
+            max(self.column_index + step, 0), self.column_count - 1
+        )
+        low, high = sorted((self._anchor, self.column_index))
+        self.marked = set(range(low, high + 1))
+        self._after_column_change(row)
+
+    def toggle_column(self, column: int) -> None:
+        """Ctrl+click: add a column to the marked ones, or take it out.
+
+        The bar's own column is always searched, so it cannot be taken out.
+        """
+        if not 0 <= column < self.column_count or column == self.column_index:
+            return
+        row = self._bar_row()
+        if column in self.marked:
+            self.marked.discard(column)
+        else:
+            self.marked.add(column)
+        self._after_column_change(row)
+
+    def select_cell(self, column: int, position: int | None = None) -> None:
+        """A plain click: put the bar on a drawn cell, or on a column alone.
+
+        `position` is the place among the rows shown; None leaves the row
+        where it is. The marks are cleared and the column becomes the anchor,
+        the way a plain move does.
+        """
+        if not 0 <= column < self.column_count:
+            return
+        row = self._bar_row()
+        if position is not None:
+            shown = self.shown_rows()
+            if 0 <= position < len(shown):
+                row = shown[position]
+        self.column_index = column
+        self.marked = set()
+        self._anchor = column
+        self._after_column_change(row)
+
+    def column_at(self, x: int) -> int | None:
+        """The drawn column under pane column x, or None outside them."""
+        first, last = self._column_span()
+        place = 0
+        for column in range(first, last + 1):
+            width = self.display_width(column)
+            if place <= x < place + width:
+                return column
+            place += width + len(SEPARATOR)
+        return None
+
+    def row_at(self, y: int) -> int | None:
+        """The place among the rows shown under pane line y.
+
+        None for the header, the rule, and any line past the last row drawn.
+        """
+        if y < 2:
+            return None
+        shown = self.shown_rows()
+        position = self.top + (y - 2)
+        if position >= min(self.top + self._room(), len(shown)):
+            return None
+        return position
+
+    def set_marks(self, marked: set[int], anchor: int) -> None:
+        """Take the marked columns and the anchor from whoever owns them."""
+        self.marked = {
+            column for column in marked if 0 <= column < self.column_count
+        }
+        self._anchor = min(max(anchor, 0), max(self.column_count - 1, 0))
+
+    def copy_marks(self, other: "TableGrid") -> None:
+        """Take the marked columns and the anchor of another grid, by name."""
+        names = {
+            other.columns[column]
+            for column in other.marked
+            if 0 <= column < len(other.columns)
+        }
+        anchor = (
+            other.columns[other._anchor]
+            if 0 <= other._anchor < len(other.columns)
+            else None
+        )
+        self.set_marks(
+            {index for index, name in enumerate(self.columns) if name in names},
+            self.columns.index(anchor) if anchor in self.columns else self.column_index,
+        )
 
     def _after_column_change(self, row: int | None) -> None:
         """Search the new column, with the bar on the record it was on."""
@@ -617,6 +727,8 @@ class TableGrid:
             style = "class:table.header"
             if column == self.column_index:
                 style += " class:cell.selected"
+            elif column in self.marked:
+                style += " class:cell.marked"
             header.append((style, self.shown_header(column)))
             rule.append(("", "-" * self.display_width(column)))
         out = [header, rule]
@@ -674,8 +786,9 @@ class TableGrid:
     ) -> str | None:
         """Apply a search over the whole value of the cells in scope.
 
-        The scope is the column the bar is on, or every column when
-        all_columns is set. Returns the pattern's error text and changes
+        The scope is the marked columns together with the one the bar is on,
+        or every column when all_columns is set. Returns the pattern's error
+        text and changes
         nothing when the pattern cannot be used, and None when the search was
         applied. A new search puts the bar on the first match, and leaves it
         where it is when nothing matches.
@@ -705,9 +818,7 @@ class TableGrid:
         self._by_cell = {}
         if pattern is None:
             return
-        columns = (
-            range(self.column_count) if self.all_columns else [self.column_index]
-        )
+        columns = self.scope()
         for row in range(self.row_count):
             for column in columns:
                 for found in pattern.finditer(self._rows[row][column]):
@@ -750,6 +861,7 @@ class TableGrid:
         this grid holds.
         """
         self.column_index = min(other.column_index, max(self.column_count - 1, 0))
+        self.copy_marks(other)
         self.set_search(
             other.needle,
             other.match_case,

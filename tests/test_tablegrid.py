@@ -1005,3 +1005,235 @@ class DescribeSortTest(unittest.TestCase):
     def test_it_names_the_column_and_the_direction(self):
         self.assertEqual(describe_sort(("Name", False)), "sorted Name asc")
         self.assertEqual(describe_sort(("Name", True)), "sorted Name desc")
+
+
+class MarkedColumnsTest(unittest.TestCase):
+    """The columns the search looks at besides the bar's."""
+
+    def grid(self):
+        return TableGrid(
+            ["Id", "Name", "Amount"],
+            [
+                ["1", "alpha", "10"],
+                ["2", "beta", "20"],
+                ["3", "gamma", "30"],
+            ],
+        )
+
+    def test_nothing_is_marked_to_begin_with(self):
+        grid = self.grid()
+
+        self.assertEqual(grid.marked, set())
+        self.assertEqual(grid.scope(), [0])
+
+    def test_shift_right_marks_the_run_from_the_anchor(self):
+        grid = self.grid()
+
+        grid.extend_column(1)
+        grid.extend_column(1)
+
+        self.assertEqual(grid.column_index, 2)
+        self.assertEqual(grid.marked, {0, 1, 2})
+
+    def test_shift_left_shrinks_the_run_back_towards_the_anchor(self):
+        grid = self.grid()
+
+        grid.extend_column(1)
+        grid.extend_column(1)
+        grid.extend_column(-1)
+
+        self.assertEqual(grid.column_index, 1)
+        self.assertEqual(grid.marked, {0, 1})
+
+    def test_the_run_grows_leftwards_past_the_anchor(self):
+        grid = self.grid()
+        grid.move_column(1)  # the anchor is the second column
+
+        grid.extend_column(-1)
+
+        self.assertEqual(grid.column_index, 0)
+        self.assertEqual(grid.marked, {0, 1})
+
+    def test_the_run_stops_at_the_last_column(self):
+        grid = self.grid()
+
+        for _ in range(5):
+            grid.extend_column(1)
+
+        self.assertEqual(grid.column_index, 2)
+        self.assertEqual(grid.marked, {0, 1, 2})
+
+    def test_a_plain_move_clears_the_marks(self):
+        grid = self.grid()
+        grid.extend_column(1)
+
+        grid.move_column(1)
+
+        self.assertEqual(grid.marked, set())
+        self.assertEqual(grid.scope(), [2])
+
+    def test_a_plain_jump_clears_the_marks(self):
+        grid = self.grid()
+        grid.extend_column(1)
+
+        grid.jump_column(True)
+
+        self.assertEqual(grid.marked, set())
+        self.assertEqual(grid.scope(), [2])
+
+    def test_toggle_adds_a_column_and_leaves_the_bar_alone(self):
+        grid = self.grid()
+
+        grid.toggle_column(2)
+
+        self.assertEqual(grid.marked, {2})
+        self.assertEqual(grid.column_index, 0)
+        self.assertEqual(grid.scope(), [0, 2])
+
+    def test_toggle_takes_a_column_out_again(self):
+        grid = self.grid()
+        grid.toggle_column(2)
+
+        grid.toggle_column(2)
+
+        self.assertEqual(grid.marked, set())
+
+    def test_toggle_does_nothing_on_the_bar_column(self):
+        grid = self.grid()
+
+        grid.toggle_column(0)
+
+        self.assertEqual(grid.marked, set())
+
+    def test_toggle_ignores_a_column_the_table_does_not_hold(self):
+        grid = self.grid()
+
+        grid.toggle_column(9)
+
+        self.assertEqual(grid.marked, set())
+
+    def test_the_search_scans_the_marked_columns_and_the_bar(self):
+        grid = self.grid()
+        grid.toggle_column(2)
+
+        grid.set_search("30", False, False, False, False)
+
+        self.assertEqual(grid.match_count(), 1)
+
+    def test_the_search_does_not_look_at_an_unmarked_column(self):
+        grid = self.grid()
+
+        grid.set_search("30", False, False, False, False)
+
+        self.assertEqual(grid.match_count(), 0)
+
+    def test_all_columns_wins_over_the_marks(self):
+        grid = self.grid()
+
+        grid.set_search("30", False, False, False, True)
+
+        self.assertEqual(grid.match_count(), 1)
+        self.assertEqual(grid.scope(), [0, 1, 2])
+
+    def test_a_marked_column_is_drawn_in_the_header(self):
+        grid = self.grid()
+        grid.toggle_column(2)
+
+        header = grid.rows(5, 40)[0]
+        marked = [text.strip() for style, text in header if "cell.marked" in style]
+
+        self.assertEqual(marked, ["Amount"])
+
+    def test_the_bar_column_keeps_its_own_mark_in_the_header(self):
+        grid = self.grid()
+        # The pane size is known once it is drawn; without it the bar moving
+        # scrolls the first column out of view.
+        grid.rows(5, 40)
+        grid.extend_column(1)
+
+        header = grid.rows(5, 40)[0]
+        styles = {text.strip(): style for style, text in header}
+
+        # The bar has moved to Name, so Id is only marked.
+        self.assertIn("cell.selected", styles["Name"])
+        self.assertNotIn("cell.marked", styles["Name"])
+        self.assertIn("cell.marked", styles["Id"])
+
+    def test_a_click_puts_the_bar_on_a_cell_and_clears_the_marks(self):
+        grid = self.grid()
+        grid.toggle_column(2)
+
+        grid.select_cell(1, 2)
+
+        self.assertEqual(grid.column_index, 1)
+        self.assertEqual(grid.row_index, 2)
+        self.assertEqual(grid.marked, set())
+
+    def test_a_click_on_a_column_alone_leaves_the_row(self):
+        grid = self.grid()
+
+        grid.select_cell(2)
+
+        self.assertEqual(grid.column_index, 2)
+        self.assertEqual(grid.row_index, 0)
+
+    def test_column_at_finds_the_drawn_column(self):
+        grid = self.grid()
+        grid.rows(5, 40)  # the pane size is known once it is drawn
+
+        # Id is two wide, then " | ", then Name, then " | ", then Amount.
+        self.assertEqual(grid.column_at(0), 0)
+        self.assertEqual(grid.column_at(1), 0)
+        self.assertIsNone(grid.column_at(2))
+        self.assertEqual(grid.column_at(5), 1)
+        self.assertEqual(grid.column_at(13), 2)
+        self.assertIsNone(grid.column_at(100))
+
+    def test_row_at_skips_the_header_and_the_rule(self):
+        grid = self.grid()
+        grid.rows(5, 40)
+
+        self.assertIsNone(grid.row_at(0))
+        self.assertIsNone(grid.row_at(1))
+        self.assertEqual(grid.row_at(2), 0)
+        self.assertEqual(grid.row_at(4), 2)
+        self.assertIsNone(grid.row_at(5))
+
+    def test_marks_carry_over_to_a_new_grid_by_name(self):
+        old = self.grid()
+        old.toggle_column(2)
+        new = TableGrid(["Name", "Amount"], [["alpha", "10"]])
+
+        new.copy_marks(old)
+
+        self.assertEqual(new.marked, {1})
+
+    def test_a_mark_whose_column_is_gone_is_dropped(self):
+        old = self.grid()
+        old.move_column(1)
+        old.toggle_column(0)
+        new = TableGrid(["Name"], [["alpha"]])
+
+        new.copy_marks(old)
+
+        self.assertEqual(old.marked, {0})
+        self.assertEqual(new.marked, set())
+
+    def test_inherit_keeps_the_marks_and_the_anchor(self):
+        old = self.grid()
+        old.move_column(1)
+        old.extend_column(1)
+        new = TableGrid(["Id", "Name", "Amount"], [["9", "zeta", "90"]])
+
+        new.inherit(old)
+
+        self.assertEqual(new.marked, {1, 2})
+        self.assertEqual(new.column_index, 2)
+
+    def test_set_marks_takes_what_the_owner_keeps(self):
+        grid = self.grid()
+
+        grid.set_marks({1, 5}, 2)
+
+        self.assertEqual(grid.marked, {1})
+        self.assertEqual(grid._anchor, 2)
