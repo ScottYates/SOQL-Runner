@@ -12,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from prompt_toolkit.application import Application
+from prompt_toolkit.clipboard import ClipboardData
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 from prompt_toolkit.key_binding import KeyBindings
@@ -25,7 +26,7 @@ from prompt_toolkit.widgets import TextArea
 
 from .cache import ResultCache, age_note, default_cache_path
 from .console_input import create_key_input
-from .desktop import open_folder
+from .desktop import copy_text, open_folder
 from .editing import move_word, move_wrapped_line
 from .fuzzy import FuzzyMatch, fuzzy_filter, fuzzy_ranks
 from .history import History
@@ -58,6 +59,8 @@ ROW_BOX_ROWS = 4
 # before it is treated as Esc. The two keys of Ctrl+Enter arrive together.
 KEY_TIMEOUT = 0.05
 POLL_SECONDS = 0.05
+# How long one Ctrl+C keeps the quit armed, unless another key comes first.
+QUIT_ARM_SECONDS = 3
 STOP_WAIT_SECONDS = 5
 # The first entry of the table list: it starts a new table instead of
 # choosing one that is already there.
@@ -677,6 +680,12 @@ class Tui:
         # The input parser holds a lone Esc back as well, because it could be
         # the start of an escape sequence, so it needs the same short wait.
         self.app.ttimeoutlen = KEY_TIMEOUT
+        # A single Ctrl+C copies and arms the quit; a second one in a row
+        # quits. The arm is dropped by any other key, or by the timer.
+        self._quit_armed = False
+        self._quit_timer = None
+        self._ctrl_c_handled = False
+        self.app.key_processor.after_key_press += self._after_key_press
 
         self._on_login_filter_changed(self.login_filter.buffer)
         # The first filter pass clears the message, so the startup message is
@@ -1548,6 +1557,51 @@ class Tui:
         self._stopping = True
         self._stop_thread = threading.Thread(target=self._runner.stop, daemon=True)
         self._stop_thread.start()
+
+    def _selected_text(self) -> str:
+        """What is selected in the text box that has the focus."""
+        buffer = getattr(self.app.layout.current_control, "buffer", None)
+        if buffer is None or buffer.selection_state is None:
+            return ""
+        start, end = buffer.document.selection_range()
+        return buffer.text[start:end] if end > start else ""
+
+    def _ctrl_c(self, event) -> None:
+        """Ctrl+C: copy what is selected, or quit when one press is armed."""
+        if self._quit_armed:
+            self.quit()
+            return
+        text = self._selected_text()
+        if text:
+            event.app.clipboard.set_data(ClipboardData(text))
+            copy_text(text)
+        self._ctrl_c_handled = True
+        self._arm_quit()
+
+    def _arm_quit(self) -> None:
+        """Make the next Ctrl+C quit, unless another key or the timer drops it."""
+        self._quit_armed = True
+        self._quit_timer = asyncio.get_running_loop().call_later(
+            QUIT_ARM_SECONDS, self._drop_quit
+        )
+
+    def _drop_quit(self) -> None:
+        """Forget the armed quit, so the next Ctrl+C starts over."""
+        if self._quit_timer is not None:
+            self._quit_timer.cancel()
+            self._quit_timer = None
+        if not self._quit_armed:
+            return
+        self._quit_armed = False
+        self.app.invalidate()
+
+    def _after_key_press(self, _sender) -> None:
+        """Any key but Ctrl+C drops the armed quit."""
+        if self._ctrl_c_handled:
+            self._ctrl_c_handled = False
+            return
+        if self._quit_armed:
+            self._drop_quit()
 
     def quit(self) -> None:
         """Stop any run, wait for it to end, and leave the application."""
@@ -2651,9 +2705,12 @@ class Tui:
             self._refresh_status()
 
         @bindings.add("c-q")
-        @bindings.add("c-c")
         def _quit(event):
             self.quit()
+
+        @bindings.add("c-c")
+        def _copy_or_quit(event):
+            self._ctrl_c(event)
 
         table = Condition(lambda: self._output_view.table)
 

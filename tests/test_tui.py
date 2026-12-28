@@ -60,6 +60,9 @@ F3 = "\x1bOR"
 # Shift+F3 arrives as Escape then F3; see soqlrunner/console_input.py.
 SHIFT_F3 = "\x1b" + F3
 CTRL_Q = "\x11"
+CTRL_C = "\x03"
+S_LEFT = "\x1b[1;2D"
+S_RIGHT = "\x1b[1;2C"
 CTRL_R = "\x12"
 CTRL_S = "\x13"
 HOME = "\x1b[H"
@@ -4055,3 +4058,95 @@ class FieldsHeaderTest(TuiTestCase):
         self.assertEqual(len(rows), 3)
         self.assertTrue(rows[0].startswith("     API Name"))
         self.assertIn("(no match)", rows[2])
+
+
+class CopyAndQuitKeysTest(TuiTestCase):
+    """Ctrl+C copies what is selected; two in a row quit."""
+
+    QUERY = "SELECT Id FROM Account"
+
+    def hanging(self):
+        return self.factory(lambda: HangingRunner())
+
+    async def editor_tui(self, chunks):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", self.QUERY)
+        return await self.drive(
+            [ENTER, ENTER, *chunks], settings=settings, history=history
+        )
+
+    async def output_tui(self, chunks, runner_factory=None):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        return await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=runner_factory
+            if runner_factory is not None
+            else self.factory(lambda: FakeRunner(lines=["one", "two"])),
+        )
+
+    async def test_ctrl_c_copies_the_selection_in_the_editor(self):
+        with mock.patch("soqlrunner.tui.copy_text", return_value=True) as copy:
+            tui = await self.editor_tui([S_LEFT, S_LEFT, S_LEFT, CTRL_C])
+
+        # The cursor sits at the end of the query, so three Shift+Lefts take
+        # the last three characters.
+        self.assertEqual(tui.app.clipboard.get_data().text, "unt")
+        copy.assert_called_once_with("unt")
+
+    async def test_the_selection_stays_after_the_copy(self):
+        with mock.patch("soqlrunner.tui.copy_text", return_value=True):
+            tui = await self.editor_tui([S_LEFT, S_LEFT, S_LEFT, CTRL_C])
+
+        self.assertEqual(tui.editor.buffer.document.selection_range(), (19, 22))
+
+    async def test_ctrl_c_copies_the_selection_in_a_filter_box(self):
+        with mock.patch("soqlrunner.tui.copy_text", return_value=True) as copy:
+            tui = await self.drive(["abc", S_LEFT, S_LEFT, CTRL_C])
+
+        self.assertEqual(tui.app.clipboard.get_data().text, "bc")
+        copy.assert_called_once_with("bc")
+
+    async def test_ctrl_c_copies_the_selection_in_the_find_line(self):
+        with mock.patch("soqlrunner.tui.copy_text", return_value=True) as copy:
+            tui = await self.output_tui(["one", S_LEFT, S_LEFT, CTRL_C])
+
+        self.assertEqual(tui.app.clipboard.get_data().text, "ne")
+        copy.assert_called_once_with("ne")
+
+    async def test_ctrl_c_with_nothing_selected_copies_nothing(self):
+        with mock.patch("soqlrunner.tui.copy_text") as copy:
+            tui = await self.editor_tui([CTRL_C])
+
+        self.assertEqual(tui.app.clipboard.get_data().text, "")
+        copy.assert_not_called()
+
+    async def test_one_ctrl_c_does_not_quit(self):
+        tui = await self.output_tui([CTRL_C, "x"], runner_factory=self.hanging())
+
+        # The script is still running, and the key after Ctrl+C was acted on.
+        self.assertEqual(self.runners[0].stop_calls, 0)
+        self.assertEqual(tui.view, "output")
+
+    async def test_two_ctrl_c_in_a_row_quit(self):
+        await self.output_tui([CTRL_C, CTRL_C], runner_factory=self.hanging())
+
+        self.assertEqual(self.runners[0].stop_calls, 1)
+
+    async def test_a_key_between_the_two_presses_stops_the_quit(self):
+        await self.output_tui([CTRL_C, "x", CTRL_C], runner_factory=self.hanging())
+
+        self.assertEqual(self.runners[0].stop_calls, 0)
+
+    async def test_the_armed_quit_runs_out(self):
+        with mock.patch("soqlrunner.tui.QUIT_ARM_SECONDS", 0.1):
+            tui = await self.drive([CTRL_C], settle=0.8)
+
+        self.assertFalse(tui._quit_armed)
+
+    async def test_ctrl_q_still_quits_at_once(self):
+        await self.output_tui([CTRL_Q], runner_factory=self.hanging())
+
+        self.assertEqual(self.runners[0].stop_calls, 1)
