@@ -566,13 +566,13 @@ Append these three tests to `CopyAndQuitKeysTest` in `tests/test_tui.py`:
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
 
         tui = await self.drive(
-            [ENTER, ENTER, F7],
+            [ENTER, ENTER, F7, CTRL_C],
             settings=settings,
             history=history,
             runner_factory=self.factory(lambda: FakeRunner(lines=SCHEMA_ROWS)),
         )
-        # The picker is open and the quit is armed by the key, so the hint is
-        # the one the fields picker shows.
+        # The picker is open and the key armed the quit, so this is the hint
+        # the fields picker shows.
         self.assertIn("Ctrl+C again to quit", row_text(tui._fields_status_text()))
 
         tui = await self.drive([])

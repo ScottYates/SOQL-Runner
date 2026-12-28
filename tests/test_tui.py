@@ -4150,3 +4150,39 @@ class CopyAndQuitKeysTest(TuiTestCase):
         await self.output_tui([CTRL_Q], runner_factory=self.hanging())
 
         self.assertEqual(self.runners[0].stop_calls, 1)
+
+    async def test_the_hint_says_a_second_ctrl_c_quits(self):
+        tui = await self.drive([CTRL_C])
+
+        self.assertIn("Ctrl+C again to quit", row_text(tui._status_text()))
+
+    async def test_the_hint_is_gone_once_another_key_is_pressed(self):
+        tui = await self.drive([CTRL_C, "a"])
+
+        self.assertNotIn("Ctrl+C again to quit", row_text(tui._status_text()))
+
+    async def test_every_status_line_carries_the_hint(self):
+        settings = make_settings(self.tmp, schema=True)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+
+        tui = await self.drive(
+            [ENTER, ENTER, F7, CTRL_C],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=SCHEMA_ROWS)),
+        )
+        # The picker is open and the key armed the quit, so this is the hint
+        # the fields picker shows.
+        self.assertIn("Ctrl+C again to quit", row_text(tui._fields_status_text()))
+
+        tui = await self.drive([])
+        tui._quit_armed = True
+        for line in (
+            tui._status_text(),
+            tui._search_line_text(),
+            tui._fields_status_text(),
+            tui._cell_legend_text(),
+            tui._objects_status_text(),
+            tui._sql_status_text(),
+        ):
+            self.assertIn("Ctrl+C again to quit", row_text(line))

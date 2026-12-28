@@ -825,10 +825,16 @@ class Tui:
             return f"History ({self._login}, no queries yet)"
         return f"History ({self._login}, {len(self._history_items)} saved)"
 
+    def _quit_hint(self) -> StyleAndTextTuples:
+        """What a status line adds while one more Ctrl+C would quit."""
+        if not self._quit_armed:
+            return []
+        return [("class:status.warn", "   Ctrl+C again to quit")]
+
     def _status_text(self) -> StyleAndTextTuples:
         if self._message:
-            return [("class:status.warn", " " + self._message)]
-        return [("", " " + self._status)]
+            return [("class:status.warn", " " + self._message), *self._quit_hint()]
+        return [("", " " + self._status), *self._quit_hint()]
 
     def _hint_text(self) -> StyleAndTextTuples:
         hints = [
@@ -933,7 +939,7 @@ class Tui:
         note = view.error or view.message
         if note:
             parts += f"   {note}"
-        return [("", " " + parts)]
+        return [("", " " + parts), *self._quit_hint()]
 
     def _output_hint_text(self) -> StyleAndTextTuples:
         if self._save_offer:
@@ -982,6 +988,7 @@ class Tui:
             ("class:hint", " space or tab   "),
             (NON_ASCII, " é "),
             ("class:hint", " non-ASCII"),
+            *self._quit_hint(),
         ]
 
     def _cell_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
@@ -1046,7 +1053,7 @@ class Tui:
             parts.append(f"{self._fields_would_hold()} in the query")
         if self._schema_message:
             parts.append(self._schema_message)
-        return [("", " " + "   ".join(parts))]
+        return [("", " " + "   ".join(parts)), *self._quit_hint()]
 
     def _fields_hint_text(self) -> StyleAndTextTuples:
         return [
@@ -1216,7 +1223,7 @@ class Tui:
                     parts.append(summary)
         if self._objects_message:
             parts.append(self._objects_message)
-        return [("", " " + "   ".join(parts))]
+        return [("", " " + "   ".join(parts)), *self._quit_hint()]
 
     def _objects_hint_text(self) -> StyleAndTextTuples:
         return [
@@ -2601,7 +2608,7 @@ class Tui:
         ]
 
     def _sql_status_text(self) -> StyleAndTextTuples:
-        return [("", " " + self._sql_message)]
+        return [("", " " + self._sql_message), *self._quit_hint()]
 
     def _sql_hint_text(self) -> StyleAndTextTuples:
         if self._sql_state in ("server", "tables"):
