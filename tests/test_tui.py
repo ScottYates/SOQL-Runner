@@ -4186,3 +4186,90 @@ class CopyAndQuitKeysTest(TuiTestCase):
             tui._sql_status_text(),
         ):
             self.assertIn("Ctrl+C again to quit", row_text(line))
+
+
+class MarkedColumnsTest(TuiTestCase):
+    """The columns a filter matches, in the output table and the objects picker."""
+
+    RECORDS = (
+        '[{"Id": "1", "Name": "alpha", "Amount": "10"},'
+        ' {"Id": "2", "Name": "beta", "Amount": "20"},'
+        ' {"Id": "3", "Name": "gamma", "Amount": "30"}]'
+    )
+    WIDE = '[{"A": "1", "B": "2", "C": "3", "D": "4"}]'
+    # The second row holds "a" in Amount alone, so an export that follows the
+    # marked columns keeps it while one that only looks at the bar's column
+    # drops it.
+    CSV_RECORDS = (
+        '[{"Id": "1", "Name": "alpha", "Amount": "10"},'
+        ' {"Id": "2", "Name": "zed", "Amount": "xray"}]'
+    )
+
+    async def table(self, chunks=(), records=None):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        return await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F6, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(
+                lambda: FakeRunner(lines=[records or self.RECORDS])
+            ),
+        )
+
+    async def test_the_search_stays_on_the_bar_column(self):
+        tui = await self.table(["30"])
+
+        # 30 is in the Amount column, and the bar is on Id.
+        self.assertEqual(tui._output_view.grid.match_count(), 0)
+
+    async def test_shift_right_marks_the_next_column(self):
+        tui = await self.table([S_RIGHT])
+
+        grid = tui._output_view.grid
+        self.assertEqual(grid.column_index, 1)
+        self.assertEqual(grid.marked, {0, 1})
+
+    async def test_the_search_covers_the_marked_columns(self):
+        tui = await self.table([S_RIGHT, S_RIGHT, "30"])
+
+        grid = tui._output_view.grid
+        self.assertEqual(grid.marked, {0, 1, 2})
+        self.assertEqual(grid.match_count(), 1)
+
+    async def test_a_plain_arrow_clears_the_marks(self):
+        tui = await self.table([S_RIGHT, LEFT])
+
+        grid = tui._output_view.grid
+        self.assertEqual(grid.column_index, 0)
+        self.assertEqual(grid.marked, set())
+
+    async def test_the_prompt_names_one_column(self):
+        tui = await self.table([])
+
+        self.assertEqual(row_text(tui._search_prompt()), " Find in Id: ")
+
+    async def test_the_prompt_names_the_marked_columns(self):
+        tui = await self.table([S_RIGHT])
+
+        self.assertEqual(row_text(tui._search_prompt()), " Find in Id, Name: ")
+
+    async def test_the_prompt_counts_more_than_three_columns(self):
+        tui = await self.table([S_RIGHT, S_RIGHT, S_RIGHT], records=self.WIDE)
+
+        self.assertEqual(row_text(tui._search_prompt()), " Find in 4 columns: ")
+
+    async def test_f7_still_means_every_column(self):
+        tui = await self.table([S_RIGHT, F7])
+
+        self.assertTrue(tui._output_view.search_all_columns)
+        self.assertEqual(row_text(tui._search_prompt()), " Find in all columns: ")
+
+    async def test_the_csv_follows_the_marked_columns(self):
+        tui = await self.table([S_RIGHT, S_RIGHT, "a", F4], records=self.CSV_RECORDS)
+
+        _columns, rows = tui._output_view.export_table()
+
+        # The bar sits on Name, where the first match is; the second row only
+        # matches in Amount, which is marked, so it is exported as well.
+        self.assertEqual(rows, [["1", "alpha", "10"], ["2", "zed", "xray"]])

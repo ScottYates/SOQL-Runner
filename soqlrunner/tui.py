@@ -99,6 +99,7 @@ STYLE = Style.from_dict(
         "row.selected": "reverse",
         "cell.selected": "reverse",
         "cell.space": "bg:#3c3c3c",
+        "cell.marked": "bg:#3c3c3c",
         "cell.nonascii": "bg:#6b4f1d",
         "table.header": "bold",
         "field.required": "bold",
@@ -297,6 +298,15 @@ class BoxedArea:
         # rows taller than they are.
         self.height = height + 2
         return [[(self.border_class(), "│")] for _ in range(height)]
+
+
+def _scope_prompt(names: list[str]) -> str:
+    """How a prompt names the columns a filter matches."""
+    if len(names) == 1:
+        return names[0]
+    if len(names) <= 3:
+        return ", ".join(names)
+    return f"{len(names)} columns"
 
 
 def _clip(text: str, width: int) -> str:
@@ -915,7 +925,7 @@ class Tui:
             return [("class:label", " Find: ")]
         if view.search_all_columns:
             return [("class:label", " Find in all columns: ")]
-        return [("class:label", f" Find in {grid.columns[grid.column_index]}: ")]
+        return [("class:label", f" Find in {_scope_prompt(view.scope_names())}: ")]
 
     def _search_line_text(self) -> StyleAndTextTuples:
         view = self._output_view
@@ -2771,6 +2781,14 @@ class Tui:
         @bindings.add("right", filter=output & table)
         def _bar_right(event):
             self._output_view.select_column(1)
+
+        @bindings.add("s-left", filter=output & table)
+        def _bar_extend_left(event):
+            self._output_view.extend_column(-1)
+
+        @bindings.add("s-right", filter=output & table)
+        def _bar_extend_right(event):
+            self._output_view.extend_column(1)
 
         @bindings.add("c-right", filter=output & table)
         def _grow_column(event):

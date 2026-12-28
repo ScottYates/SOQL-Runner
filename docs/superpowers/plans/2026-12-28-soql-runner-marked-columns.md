@@ -523,6 +523,13 @@ class MarkedColumnsTest(TuiTestCase):
         ' {"Id": "3", "Name": "gamma", "Amount": "30"}]'
     )
     WIDE = '[{"A": "1", "B": "2", "C": "3", "D": "4"}]'
+    # The second row holds "a" in Amount alone, so an export that follows the
+    # marked columns keeps it while one that only looks at the bar's column
+    # drops it.
+    CSV_RECORDS = (
+        '[{"Id": "1", "Name": "alpha", "Amount": "10"},'
+        ' {"Id": "2", "Name": "zed", "Amount": "xray"}]'
+    )
 
     async def table(self, chunks=(), records=None):
         settings = make_settings(self.tmp)
@@ -585,12 +592,13 @@ class MarkedColumnsTest(TuiTestCase):
         self.assertEqual(row_text(tui._search_prompt()), " Find in all columns: ")
 
     async def test_the_csv_follows_the_marked_columns(self):
-        tui = await self.table([S_RIGHT, "30"])
+        tui = await self.table([S_RIGHT, S_RIGHT, "a", F4], records=self.CSV_RECORDS)
 
         _columns, rows = tui._output_view.export_table()
 
-        # Amount is not marked, so nothing matches.
-        self.assertEqual(rows, [])
+        # The bar sits on Name, where the first match is; the second row only
+        # matches in Amount, which is marked, so it is exported as well.
+        self.assertEqual(rows, [["1", "alpha", "10"], ["2", "zed", "xray"]])
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**

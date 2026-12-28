@@ -237,6 +237,17 @@ class OutputView:
         if self.grid is not None:
             self.grid.jump_column(last)
 
+    def extend_column(self, step: int) -> None:
+        """Shift+Left / Shift+Right in the table: grow or shrink the marked run."""
+        if self.grid is not None:
+            self.grid.extend_column(step)
+
+    def scope_names(self) -> list[str]:
+        """The names of the columns the search looks at, in column order."""
+        if self.grid is None:
+            return []
+        return [self.grid.columns[column] for column in self.grid.scope()]
+
     def select_row_edge(self, last: bool) -> None:
         """Put the bar on the first or the last row; nothing in the text view."""
         if self.grid is not None:
@@ -422,6 +433,7 @@ class OutputView:
                 self.grid.column_index, max(grid.column_count - 1, 0)
             )
             all_columns = self.search_all_columns
+            grid.copy_marks(self.grid)
         grid.set_search(
             self.needle,
             self.match_case,
