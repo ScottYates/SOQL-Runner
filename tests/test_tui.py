@@ -40,7 +40,7 @@ from soqlrunner.settings import (
     SqlServerEntry,
 )
 from tests.test_sqlserver import FakeConnection
-from soqlrunner.tui import Tui, _wrap_hint, ask_config_action
+from soqlrunner.tui import Tui, _clip_fragments, _wrap_hint, ask_config_action
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 TMP_ROOT = PROJECT_ROOT / "tests" / ".tmp"
@@ -4193,6 +4193,72 @@ class CopyAndQuitKeysTest(TuiTestCase):
             tui._sql_status_text(),
         ):
             self.assertIn("Ctrl+C again to quit", row_text(line))
+
+
+class ClipFragmentsTest(unittest.TestCase):
+    """The row cutter keeps whole fragments and marks a cut with an ellipsis."""
+
+    def test_a_row_that_fits_is_untouched(self):
+        self.assertEqual(
+            _clip_fragments([("", "ab"), ("x", "cd")], 4), [("", "ab"), ("x", "cd")]
+        )
+
+    def test_a_cut_is_marked_with_an_ellipsis(self):
+        self.assertEqual(
+            _clip_fragments([("", "abcdefgh")], 6), [("", "abc"), ("", "...")]
+        )
+
+    def test_a_row_too_narrow_for_an_ellipsis_is_just_cut(self):
+        self.assertEqual(_clip_fragments([("", "abcdefgh")], 2), [("", "ab")])
+
+    def test_a_wide_character_is_never_cut_in_half(self):
+        self.assertEqual(_clip_fragments([("", "漢字")], 3), [("", "漢")])
+
+
+class StatusTailTest(TuiTestCase):
+    """The status line keeps its tail: nothing pushes the hint off the end."""
+
+    async def main_tui(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+        return await self.drive([ENTER, ENTER], settings=settings, history=history)
+
+    async def test_the_hint_survives_a_status_line_too_long_for_it(self):
+        tui = await self.main_tui()
+        tui._status = "Will run: " + "x" * 100
+        tui._quit_armed = True
+
+        with mock.patch.object(
+            tui.app.output, "get_size", return_value=Size(rows=40, columns=40)
+        ):
+            row = row_text(tui._status_text())
+
+        self.assertTrue(row.endswith("   Ctrl+C again to quit"))
+        self.assertIn("...", row)
+        self.assertEqual(len(row), 40)
+
+    async def test_the_tail_is_cut_when_the_row_cannot_hold_it(self):
+        tui = await self.main_tui()
+        tui._status = "Will run: " + "x" * 100
+        tui._quit_armed = True
+
+        with mock.patch.object(
+            tui.app.output, "get_size", return_value=Size(rows=40, columns=10)
+        ):
+            row = row_text(tui._status_text())
+
+        self.assertEqual(row, "   Ctrl...")
+
+    async def test_a_row_with_no_tail_is_left_alone(self):
+        tui = await self.main_tui()
+        tui._status = "Will run: " + "x" * 100
+
+        with mock.patch.object(
+            tui.app.output, "get_size", return_value=Size(rows=40, columns=40)
+        ):
+            row = row_text(tui._status_text())
+
+        self.assertEqual(row, " Will run: " + "x" * 100)
 
 
 class MarkedColumnsTest(TuiTestCase):

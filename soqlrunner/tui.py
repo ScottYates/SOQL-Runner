@@ -348,6 +348,40 @@ def _clip(text: str, width: int) -> str:
     return text[: width - 3] + "..."
 
 
+def _clip_fragments(
+    fragments: StyleAndTextTuples, width: int
+) -> StyleAndTextTuples:
+    """A row of styled fragments no wider than the pane, cut with an ellipsis."""
+    total = sum(get_cwidth(text) for _style, text in fragments)
+    if total <= width:
+        return list(fragments)
+    ellipsis = "..." if width > 3 else ""
+    room = max(width - len(ellipsis), 0)
+    kept: StyleAndTextTuples = []
+    used = 0
+    for style, text in fragments:
+        if used >= room:
+            break
+        size = get_cwidth(text)
+        if used + size <= room:
+            kept.append((style, text))
+            used += size
+            continue
+        piece = ""
+        for character in text:
+            character_width = get_cwidth(character)
+            if used + character_width > room:
+                break
+            piece += character
+            used += character_width
+        if piece:
+            kept.append((style, piece))
+        break
+    if ellipsis:
+        kept.append((kept[-1][0] if kept else "", ellipsis))
+    return kept
+
+
 def _wrap_hint(text: str, width: int) -> list[str]:
     """A hint broken into lines of at most width columns, at most HINT_ROWS.
 
@@ -887,10 +921,25 @@ class Tui:
             return []
         return [("class:status.warn", "   Ctrl+C again to quit")]
 
+    def _status_tail(self) -> StyleAndTextTuples:
+        """What every status line adds at its end."""
+        return self._quit_hint()
+
+    def _status_row(self, fragments: StyleAndTextTuples) -> StyleAndTextTuples:
+        """A status line: its own text cut short to leave room for the tail."""
+        tail = self._status_tail()
+        if not tail:
+            return fragments
+        width = self.app.output.get_size().columns
+        tail_width = sum(get_cwidth(text) for _style, text in tail)
+        if tail_width >= width:
+            return _clip_fragments(tail, width)
+        return [*_clip_fragments(fragments, width - tail_width), *tail]
+
     def _status_text(self) -> StyleAndTextTuples:
         if self._message:
-            return [("class:status.warn", " " + self._message), *self._quit_hint()]
-        return [("", " " + self._status), *self._quit_hint()]
+            return self._status_row([("class:status.warn", " " + self._message)])
+        return self._status_row([("", " " + self._status)])
 
     def _hint_text(self) -> StyleAndTextTuples:
         hints = [
@@ -995,7 +1044,7 @@ class Tui:
         note = view.error or view.message
         if note:
             parts += f"   {note}"
-        return [("", " " + parts), *self._quit_hint()]
+        return self._status_row([("", " " + parts)])
 
     def _output_hint_text(self) -> StyleAndTextTuples:
         if self._save_offer:
@@ -1039,13 +1088,14 @@ class Tui:
 
     def _cell_legend_text(self) -> StyleAndTextTuples:
         """What the marks in the value mean."""
-        return [
-            (SPACE, "   "),
-            ("class:hint", " space or tab   "),
-            (NON_ASCII, " é "),
-            ("class:hint", " non-ASCII"),
-            *self._quit_hint(),
-        ]
+        return self._status_row(
+            [
+                (SPACE, "   "),
+                ("class:hint", " space or tab   "),
+                (NON_ASCII, " é "),
+                ("class:hint", " non-ASCII"),
+            ]
+        )
 
     def _cell_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
         # The pane's own size is only known here, so it is kept for the page
@@ -1109,7 +1159,7 @@ class Tui:
             parts.append(f"{self._fields_would_hold()} in the query")
         if self._schema_message:
             parts.append(self._schema_message)
-        return [("", " " + "   ".join(parts)), *self._quit_hint()]
+        return self._status_row([("", " " + "   ".join(parts))])
 
     def _fields_hint_text(self) -> StyleAndTextTuples:
         return [
@@ -1283,7 +1333,7 @@ class Tui:
                     parts.append(summary)
         if self._objects_message:
             parts.append(self._objects_message)
-        return [("", " " + "   ".join(parts)), *self._quit_hint()]
+        return self._status_row([("", " " + "   ".join(parts))])
 
     def _objects_hint_text(self) -> StyleAndTextTuples:
         return [
@@ -2744,7 +2794,7 @@ class Tui:
         ]
 
     def _sql_status_text(self) -> StyleAndTextTuples:
-        return [("", " " + self._sql_message), *self._quit_hint()]
+        return self._status_row([("", " " + self._sql_message)])
 
     def _sql_hint_text(self) -> StyleAndTextTuples:
         if self._sql_state in ("server", "tables"):
