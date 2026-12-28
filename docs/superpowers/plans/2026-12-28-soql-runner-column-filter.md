@@ -99,7 +99,7 @@ def fuzzy_ranks(needle: str, rows: Sequence[Sequence[str]]) -> list[int]:
 
 Run: `python -m unittest tests.test_fuzzy -v`
 
-Expected: `OK`, 33 tests (26 before this task, 7 new).
+Expected: `OK`, with the 7 new tests in `FuzzyRanksTest` and every earlier test still passing.
 
 - [ ] **Step 5: Commit**
 
@@ -521,9 +521,9 @@ Replace `inherit` with:
 
 Run: `python -m unittest tests.test_tablegrid -v`
 
-Expected: `OK`, 106 tests (the suite had 106 before this task; the rewritten classes hold the same number of tests plus the five new ones, and the two that asserted any-column behaviour are gone).
+Expected: `OK`. `SearchTest` grows from 11 tests to 18 and `InheritTest` from 2 to 3, so the module holds 8 more tests than before.
 
-If a count differs, read the failure rather than adjusting the expectation: a test that no longer describes the rule is removed, not weakened.
+If a test fails, read it rather than adjusting the expectation: a test that no longer describes the rule is rewritten, not weakened.
 
 - [ ] **Step 5: Commit**
 
@@ -1236,7 +1236,7 @@ In the bindings, add this immediately after the objects `f1` binding:
 
 Run: `python -m unittest tests.test_tui.ObjectsColumnFilterTest tests.test_tui.ObjectsSortTest tests.test_tui.ObjectsViewTest -v`
 
-Expected: `OK`. The sort tests and the picker tests still pass: Enter still takes the object under the bar, and the sort still survives a rebuild.
+Expected: `OK`. The sort tests and the picker tests still pass: Enter still takes the object under the bar, and the sort still survives a rebuild. A test that pins the whole text of the picker hint is updated to the hint with `F7 all columns`, and the change is noted in the commit message.
 
 - [ ] **Step 5: Commit**
 
@@ -1541,7 +1541,7 @@ and this immediately after the fields `f5` binding:
 
 Run: `python -m unittest tests.test_tui.FieldsColumnFilterTest tests.test_tui.FieldsViewTest -v`
 
-Expected: `OK`. The existing fields tests still pass: Space, Ctrl+A and Enter act on the field under the bar.
+Expected: `OK`. The existing fields tests still pass: Space, Ctrl+A and Enter act on the field under the bar. A test that pins the whole text of the fields hint is updated to the hint with `Left/Right column` and `F7 all columns`, and the change is noted in the commit message.
 
 - [ ] **Step 5: Run the whole interface module**
 
