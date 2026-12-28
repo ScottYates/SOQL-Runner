@@ -1,9 +1,24 @@
 """Tests for the desktop helpers: the system clipboard."""
 
+import ctypes
 import unittest
 from unittest import mock
 
 from soqlrunner import desktop
+
+
+class FakeFunction:
+    """One function of a DLL, recording its calls and the types it is given."""
+
+    def __init__(self, library, name):
+        self._library = library
+        self._name = name
+        self.restype = None
+        self.argtypes = None
+
+    def __call__(self, *args):
+        self._library.calls.append((self._name, args))
+        return self._library.results.get(self._name, 1)
 
 
 class FakeLibrary:
@@ -12,22 +27,27 @@ class FakeLibrary:
     def __init__(self, results=None):
         self.calls = []
         self.results = results or {}
+        self.functions = {}
 
-    def __getattr__(self, function):
-        def call(*args):
-            self.calls.append((function, args))
-            return self.results.get(function, 1)
-
-        return call
+    def __getattr__(self, name):
+        # A real DLL hands back the same function object every time, which is
+        # what makes the types set on it stick.
+        if name not in self.functions:
+            self.functions[name] = FakeFunction(self, name)
+        return self.functions[name]
 
     def names(self):
         return [name for name, _args in self.calls]
 
 
 class FakeCtypes:
-    """The three pieces of ctypes the clipboard uses, recording the copy."""
+    """The pieces of ctypes the clipboard uses, recording the copy."""
 
     c_wchar = object()
+    c_int = ctypes.c_int
+    c_uint = ctypes.c_uint
+    c_size_t = ctypes.c_size_t
+    c_void_p = ctypes.c_void_p
     copied = None
 
     @staticmethod
@@ -145,3 +165,27 @@ class CopyTextTest(unittest.TestCase):
             desktop, "_copy_windows", side_effect=RuntimeError("boom")
         ):
             self.assertFalse(desktop.copy_text("x"))
+
+    def test_windows_tells_ctypes_the_type_of_every_handle(self):
+        user32 = FakeLibrary()
+        kernel32 = FakeLibrary({"GlobalAlloc": 4242, "GlobalLock": 777})
+
+        desktop._copy_windows("x", (user32, kernel32, FakeCtypes()))
+
+        # A handle and a pointer are 64 bits wide, and ctypes passes and
+        # returns them as a 32-bit int unless it is told otherwise. The block
+        # then comes back mangled and GlobalLock fails on it.
+        self.assertEqual(kernel32.GlobalAlloc.restype, ctypes.c_void_p)
+        self.assertEqual(
+            kernel32.GlobalAlloc.argtypes, [ctypes.c_uint, ctypes.c_size_t]
+        )
+        self.assertEqual(kernel32.GlobalLock.restype, ctypes.c_void_p)
+        self.assertEqual(kernel32.GlobalLock.argtypes, [ctypes.c_void_p])
+        self.assertEqual(kernel32.GlobalUnlock.argtypes, [ctypes.c_void_p])
+        self.assertEqual(kernel32.GlobalFree.restype, ctypes.c_void_p)
+        self.assertEqual(kernel32.GlobalFree.argtypes, [ctypes.c_void_p])
+        self.assertEqual(user32.SetClipboardData.restype, ctypes.c_void_p)
+        self.assertEqual(
+            user32.SetClipboardData.argtypes, [ctypes.c_uint, ctypes.c_void_p]
+        )
+        self.assertEqual(user32.OpenClipboard.argtypes, [ctypes.c_void_p])

@@ -66,6 +66,32 @@ def _windows_libraries():
     return ctypes.windll.user32, ctypes.windll.kernel32, ctypes
 
 
+def _declare_clipboard_signatures(user32, kernel32, ctypes) -> None:
+    """Tell ctypes what the clipboard calls take and what they return.
+
+    Left alone, ctypes passes and returns every argument as a C int, which
+    truncates the 64-bit handles and pointers Windows really uses: the block
+    comes back as a mangled handle, GlobalLock fails on it, and the copy
+    fails without a sound.
+    """
+    user32.OpenClipboard.restype = ctypes.c_int
+    user32.OpenClipboard.argtypes = [ctypes.c_void_p]
+    user32.EmptyClipboard.restype = ctypes.c_int
+    user32.EmptyClipboard.argtypes = []
+    user32.SetClipboardData.restype = ctypes.c_void_p
+    user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+    user32.CloseClipboard.restype = ctypes.c_int
+    user32.CloseClipboard.argtypes = []
+    kernel32.GlobalAlloc.restype = ctypes.c_void_p
+    kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalUnlock.restype = ctypes.c_int
+    kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalFree.restype = ctypes.c_void_p
+    kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+
+
 def _copy_windows(text: str, libraries=None) -> bool:
     """Put the text on the Windows clipboard as CF_UNICODETEXT.
 
@@ -76,6 +102,7 @@ def _copy_windows(text: str, libraries=None) -> bool:
     user32, kernel32, ctypes = (
         libraries if libraries is not None else _windows_libraries()
     )
+    _declare_clipboard_signatures(user32, kernel32, ctypes)
     CF_UNICODETEXT = 13
     GMEM_MOVEABLE = 0x0002
     if not user32.OpenClipboard(None):
