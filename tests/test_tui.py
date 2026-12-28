@@ -3725,3 +3725,83 @@ class OutputScopeKeysTest(TuiTestCase):
         tui = await self.table([])
 
         self.assertIn("F7 all columns", row_text(tui._output_hint_text()))
+
+
+class ObjectsColumnFilterTest(TuiTestCase):
+    """The objects filter looks at the column the bar is on."""
+
+    def objects_settings(self):
+        return make_settings(self.tmp, objects=True)
+
+    async def open_objects(self, chunks=()):
+        return await self.drive(
+            [ENTER, F8, *chunks],
+            settings=self.objects_settings(),
+            runner_factory=self.factory(lambda: FakeRunner(lines=OBJECTS_ROWS)),
+        )
+
+    async def test_the_filter_matches_the_api_name_by_default(self):
+        tui = await self.open_objects(["acc"])
+
+        names = [item.api_name for item in tui.objects_shown]
+        self.assertEqual(names, ["Account", "AccountHistory"])
+
+    async def test_the_filter_matches_the_label_when_the_bar_is_on_it(self):
+        tui = await self.open_objects([RIGHT, "history"])
+
+        names = [item.api_name for item in tui.objects_shown]
+        self.assertEqual(names, ["AccountHistory"])
+
+    async def test_the_filter_matches_a_flag_column(self):
+        tui = await self.open_objects([RIGHT, RIGHT, "true"])
+
+        names = [item.api_name for item in tui.objects_shown]
+        self.assertEqual(names, ["Custom_Object__c"])
+
+    async def test_the_column_survives_a_rebuild(self):
+        tui = await self.open_objects([RIGHT])
+
+        tui._refresh_objects_matches()
+
+        self.assertEqual(tui._objects_grid.column_index, 1)
+
+    async def test_the_bar_stays_on_its_object_when_the_column_changes(self):
+        tui = await self.open_objects(["acc", DOWN, RIGHT])
+
+        grid = tui._objects_grid
+        names = [item.api_name for item in tui.objects_shown]
+        self.assertEqual(names, ["Account", "AccountHistory"])
+        self.assertEqual(grid.row_index, 1)
+
+    async def test_enter_uses_the_object_under_the_bar(self):
+        tui = await self.open_objects(["acc", DOWN, RIGHT, ENTER])
+
+        self.assertEqual(tui.editor.text, "SELECT Id FROM AccountHistory")
+
+    async def test_f7_matches_every_column(self):
+        tui = await self.open_objects([F7, "true"])
+
+        names = sorted(item.api_name for item in tui.objects_shown)
+        self.assertEqual(names, ["Account", "AccountHistory", "Custom_Object__c"])
+
+    async def test_the_prompt_names_the_column(self):
+        tui = await self.open_objects([])
+
+        self.assertEqual(row_text(tui._objects_filter_prompt()), " filter API Name ")
+
+    async def test_the_prompt_follows_the_bar(self):
+        tui = await self.open_objects([RIGHT])
+
+        self.assertEqual(row_text(tui._objects_filter_prompt()), " filter Label ")
+
+    async def test_the_prompt_says_all_columns(self):
+        tui = await self.open_objects([F7])
+
+        self.assertEqual(
+            row_text(tui._objects_filter_prompt()), " filter all columns "
+        )
+
+    async def test_the_hint_names_the_key(self):
+        tui = await self.open_objects([])
+
+        self.assertIn("F7 all columns", row_text(tui._objects_hint_text()))

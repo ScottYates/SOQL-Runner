@@ -27,9 +27,9 @@ from .cache import ResultCache, age_note, default_cache_path
 from .console_input import create_key_input
 from .desktop import open_folder
 from .editing import move_word, move_wrapped_line
-from .fuzzy import FuzzyMatch, fuzzy_filter
+from .fuzzy import FuzzyMatch, fuzzy_filter, fuzzy_ranks
 from .history import History
-from .objects import Object, object_table, parse_objects
+from .objects import COLUMNS as OBJECT_COLUMNS, Object, object_table, parse_objects
 from .outputview import OutputView
 from . import sqlserver
 from .sqltypes import has_prefix, prefixed_name, quote_identifier, split_table_name
@@ -422,11 +422,14 @@ class Tui:
         self._objects_stop_thread: threading.Thread | None = None
         self._objects_lines: list[str] = []
         self._objects_items: tuple[Object, ...] = ()
-        self._objects_by_name: dict[str, Object] = {}
         self._objects_state = "idle"
         self._objects_note = ""
         self._objects_login: str | None = None
-        self._objects_matches: list[FuzzyMatch] = []
+        # The objects the filter leaves, in the order it ranks them, and the
+        # column the bar is on: the filter matches that column alone.
+        self._objects_shown: list[Object] = []
+        self._objects_column = 0
+        self._objects_all_columns = False
         self._objects_index = 0
         self._objects_top = 0
         self._objects_height = 1
@@ -457,7 +460,7 @@ class Tui:
             multiline=False, prompt=[("class:label", " filter ")]
         )
         self.objects_filter = TextArea(
-            multiline=False, prompt=[("class:label", " filter ")]
+            multiline=False, prompt=self._objects_filter_prompt
         )
         self.sql_filter = TextArea(
             multiline=False, prompt=[("class:label", " filter ")]
@@ -766,8 +769,8 @@ class Tui:
         return self._objects_height
 
     @property
-    def objects_matches(self) -> list[FuzzyMatch]:
-        return self._objects_matches
+    def objects_shown(self) -> list[Object]:
+        return self._objects_shown
 
     # -- what the widgets show ---------------------------------------------
 
@@ -1091,13 +1094,20 @@ class Tui:
         if self._objects_state == "ready":
             return (
                 f"Objects - {self._objects_login} "
-                f"({len(self._objects_matches)} of {len(self._objects_items)})"
+                f"({len(self._objects_shown)} of {len(self._objects_items)})"
             )
         if self._objects_state == "loading":
             return f"Objects - {self._objects_login} (loading)"
         if self._objects_state == "failed":
             return f"Objects - {self._objects_login} (no list)"
         return "Objects"
+
+    def _objects_filter_prompt(self) -> StyleAndTextTuples:
+        """What sits in front of the objects filter: the column it matches."""
+        if self._objects_all_columns:
+            return [("class:label", " filter all columns ")]
+        column = min(self._objects_column, len(OBJECT_COLUMNS) - 1)
+        return [("class:label", f" filter {OBJECT_COLUMNS[column]} ")]
 
     def _objects_status_text(self) -> StyleAndTextTuples:
         parts = []
@@ -1120,8 +1130,8 @@ class Tui:
             (
                 "class:hint",
                 " Enter use table   Esc cancel   Arrows move   PgUp/PgDn page   "
-                "Home/End column   Ctrl+Home/End row   F1 sort   F5 refresh   "
-                "Ctrl+Q quit",
+                "Home/End column   Ctrl+Home/End row   F1 sort   "
+                "F7 all columns   F5 refresh   Ctrl+Q quit",
             )
         ]
 
@@ -1712,30 +1722,39 @@ class Tui:
             self._schema_index = 0
             self._schema_top = 0
 
-    def _refresh_objects_matches(self) -> None:
-        self._objects_matches = fuzzy_filter(
-            self.objects_filter.text, [item.api_name for item in self._objects_items]
-        )
+    def _refresh_objects_matches(
+        self, keep: Object | None = None, place: int | None = None
+    ) -> None:
+        """List the objects the filter leaves, in the order it ranks them.
+
+        The filter looks at the column the bar is on, or at every column when
+        the scope is all of them. `keep` is the object the bar was on and
+        `place` the place it sat at, so a change of column can hold the bar
+        still; both are left out when the filter text changed.
+        """
+        columns, rows = object_table(self._objects_items)
+        column = min(self._objects_column, max(len(columns) - 1, 0))
+        values = rows if self._objects_all_columns else [[row[column]] for row in rows]
+        ranks = fuzzy_ranks(self.objects_filter.text, values)
+        self._objects_shown = [self._objects_items[index] for index in ranks]
         self._objects_index = 0
         self._objects_top = 0
-        if self._objects_state == "ready":
-            self._objects_grid = TableGrid(
-                *object_table(
-                    [
-                        self._objects_by_name[match.text]
-                        for match in self._objects_matches
-                    ]
-                )
-            )
-            self._objects_grid.set_sort(
-                self._objects_sort_column, self._objects_sort_descending
-            )
-            # A sort by a column this table does not hold cannot be kept.
-            self._objects_sort_column, self._objects_sort_descending = (
-                self._objects_grid.sort_state()
-            )
-        else:
+        if self._objects_state != "ready":
             self._objects_grid = None
+            return
+        grid = TableGrid(*object_table(self._objects_shown))
+        grid.set_sort(self._objects_sort_column, self._objects_sort_descending)
+        # A sort by a column this table does not hold cannot be kept.
+        self._objects_sort_column, self._objects_sort_descending = grid.sort_state()
+        grid.column_index = column
+        shown = grid.shown_rows()
+        if keep is not None and keep in self._objects_shown:
+            data_row = self._objects_shown.index(keep)
+            if data_row in shown:
+                grid.row_index = shown.index(data_row)
+        elif place is not None:
+            grid.row_index = min(place, max(len(shown) - 1, 0))
+        self._objects_grid = grid
 
     def _move_object(self, step: int) -> None:
         if self._objects_state == "failed":
@@ -1764,14 +1783,44 @@ class Tui:
         self._objects_grid.jump_row(last)
 
     def _move_object_column(self, step: int) -> None:
-        if self._objects_state != "ready" or self._objects_grid is None:
+        grid = self._objects_grid
+        if self._objects_state != "ready" or grid is None:
             return
-        self._objects_grid.move_column(step)
+        self._set_objects_column(grid.column_index + step, grid)
 
     def _jump_object_column(self, last: bool) -> None:
-        if self._objects_state != "ready" or self._objects_grid is None:
+        grid = self._objects_grid
+        if self._objects_state != "ready" or grid is None or not grid.columns:
             return
-        self._objects_grid.jump_column(last)
+        self._set_objects_column(grid.column_count - 1 if last else 0, grid)
+
+    def _set_objects_column(self, column: int, grid: TableGrid) -> None:
+        """Put the bar on a column and run the filter against it."""
+        column = min(max(column, 0), max(grid.column_count - 1, 0))
+        if not self.objects_filter.text:
+            # Nothing to run again, so the grid is left as it is.
+            grid.column_index = column
+            self._objects_column = column
+            return
+        keep = None
+        place = grid.row_index
+        if grid.has_selection():
+            keep = self._objects_shown[grid.shown_rows()[grid.row_index]]
+        self._objects_column = column
+        self._refresh_objects_matches(keep=keep, place=place)
+
+    def _toggle_objects_scope(self) -> None:
+        """F7: match every column, or only the one the bar is on."""
+        grid = self._objects_grid
+        self._objects_all_columns = not self._objects_all_columns
+        if self._objects_state != "ready" or grid is None:
+            self._refresh_objects_matches()
+            return
+        keep = None
+        place = grid.row_index
+        if grid.has_selection():
+            keep = self._objects_shown[grid.shown_rows()[grid.row_index]]
+        self._refresh_objects_matches(keep=keep, place=place)
 
     def _cycle_object_sort(self) -> None:
         """F1: put the column under the bar on its next sort."""
@@ -1787,7 +1836,7 @@ class Tui:
             return
         # The bar's place among the rows shown is not the row it came from
         # once a sort has moved them, so the row is asked of the grid.
-        name = self._objects_matches[grid.shown_rows()[grid.row_index]].text
+        name = self._objects_shown[grid.shown_rows()[grid.row_index]].api_name
         query = self.editor.text
         if not query.strip():
             # Nothing to put the table into, so a query is started from it.
@@ -1930,8 +1979,7 @@ class Tui:
         self._objects_top = 0
         self._objects_index = 0
         self._objects_items = ()
-        self._objects_by_name = {}
-        self._objects_matches = []
+        self._objects_shown = []
         self._objects_grid = None
         # Clearing the filter rebuilds the matches from the items above, so it
         # comes after them.
@@ -2005,8 +2053,7 @@ class Tui:
             self._objects_state = "failed"
             self._objects_note = note
             self._objects_items = ()
-            self._objects_by_name = {}
-            self._objects_matches = []
+            self._objects_shown = []
             self._objects_grid = None
         else:
             self._show_objects(tuple(objects))
@@ -2014,7 +2061,6 @@ class Tui:
 
     def _show_objects(self, objects: tuple[Object, ...]) -> None:
         self._objects_items = tuple(objects)
-        self._objects_by_name = {item.api_name: item for item in objects}
         self._objects_state = "ready"
         self._objects_note = ""
         self._objects_index = 0
@@ -2739,6 +2785,10 @@ class Tui:
         @bindings.add("f1", filter=objects)
         def _objects_sort(event):
             self._cycle_object_sort()
+
+        @bindings.add("f7", filter=objects)
+        def _objects_all_columns(event):
+            self._toggle_objects_scope()
 
         # The cell dialog. The catch-all keeps every other key out of the
         # Find line while the dialog is open; the named keys below still win.
