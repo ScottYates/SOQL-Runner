@@ -452,9 +452,7 @@ class Tui:
         self.editor = TextArea(
             multiline=True, wrap_lines=True, height=Dimension(min=3, weight=6)
         )
-        self.search_field = TextArea(
-            multiline=False, prompt=[("class:label", " Find: ")]
-        )
+        self.search_field = TextArea(multiline=False, prompt=self._search_prompt)
         self.fields_filter = TextArea(
             multiline=False, prompt=[("class:label", " filter ")]
         )
@@ -861,6 +859,19 @@ class Tui:
             extra.pop()
         return _clip(span, max(0, room))
 
+    def _search_prompt(self) -> StyleAndTextTuples:
+        """What sits in front of the Find line: the column it searches.
+
+        The prompt is read again on every draw, so the name follows the bar.
+        """
+        view = self._output_view
+        grid = view.grid
+        if not view.table or grid is None or not grid.columns:
+            return [("class:label", " Find: ")]
+        if view.search_all_columns:
+            return [("class:label", " Find in all columns: ")]
+        return [("class:label", f" Find in {grid.columns[grid.column_index]}: ")]
+
     def _search_line_text(self) -> StyleAndTextTuples:
         view = self._output_view
         flags = [
@@ -869,6 +880,8 @@ class Tui:
             f"[{'x' if view.hide_non_matching else ' '}] hide",
             f"[{'x' if view.table else ' '}] table",
         ]
+        if view.table:
+            flags.append(f"[{'x' if view.search_all_columns else ' '}] all columns")
         parts = "   ".join(flags) + f"   {view.match_count()} matches"
         if view.table:
             parts += "   arrows move the bar"
@@ -899,7 +912,8 @@ class Tui:
                     " Enter cell   F3 next   Shift+F3 previous   F2 case   "
                     "Ctrl+R regex   F4 hide   F6 table   Ctrl+S save   "
                     "Ctrl+X stop   Ctrl+Left/Right width   Ctrl+0/F9 auto   "
-                    "F10 true/false   F1 sort   F12 clear filters   Esc back",
+                    "F10 true/false   F1 sort   F7 all columns   "
+                    "F12 clear filters   Esc back",
                 )
             ]
         return [
@@ -2540,6 +2554,10 @@ class Tui:
         @bindings.add("f1", filter=output & table)
         def _cycle_sort(event):
             self._output_view.cycle_sort()
+
+        @bindings.add("f7", filter=output & table)
+        def _all_columns(event):
+            self._output_view.toggle_search_scope()
 
         @bindings.add("f12", filter=output & table)
         def _clear_filters(event):

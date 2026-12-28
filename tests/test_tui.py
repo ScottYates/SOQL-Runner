@@ -3679,3 +3679,49 @@ class SortKeysTest(TuiTestCase):
         tui = await self.table([])
 
         self.assertIn("F1 sort", row_text(tui._output_hint_text()))
+
+
+class OutputScopeKeysTest(TuiTestCase):
+    """F7 in the output table switches between the bar's column and all of them."""
+
+    RECORDS = '[{"Id": "1", "Name": "alpha"}, {"Id": "2", "Name": "beta"}]'
+
+    async def table(self, chunks=()):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        return await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F6, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+        )
+
+    async def test_f7_switches_to_all_columns(self):
+        tui = await self.table([F7])
+
+        self.assertTrue(tui.output_view.search_all_columns)
+
+    async def test_the_prompt_names_the_column(self):
+        tui = await self.table([])
+
+        self.assertEqual(row_text(tui._search_prompt()), " Find in Id: ")
+
+    async def test_the_prompt_follows_the_bar(self):
+        tui = await self.table([RIGHT])
+
+        self.assertEqual(row_text(tui._search_prompt()), " Find in Name: ")
+
+    async def test_the_prompt_says_all_columns(self):
+        tui = await self.table([F7])
+
+        self.assertEqual(row_text(tui._search_prompt()), " Find in all columns: ")
+
+    async def test_the_search_line_shows_the_scope(self):
+        tui = await self.table([F7])
+
+        self.assertIn("[x] all columns", row_text(tui._search_line_text()))
+
+    async def test_the_hint_names_the_key(self):
+        tui = await self.table([])
+
+        self.assertIn("F7 all columns", row_text(tui._output_hint_text()))
