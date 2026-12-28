@@ -136,8 +136,9 @@ replaced by the next save.
 
 ## Using it
 
-The screen has three boxed areas, each with its own colour; the focused one
-has a bold border. Focus starts in the login filter. The login and history
+The screen has three boxed areas, each with its own colour. The focused one
+keeps its colour, gets a bold border and carries `▶` in its title; the other
+two are dimmed. Focus starts in the login filter. The login and history
 boxes sit side by side above the editor and take one third of the height
 between the title and the status line; the editor takes the rest. On a short terminal the row
 keeps four rows for as long as there is room for them, so both boxes are still drawn at twelve
@@ -433,6 +434,12 @@ line. The filter matches the column the cursor is on — API Name, Type or Label
 — and the prompt in front of the filter line names it. Left and Right move the
 cursor, and F7 matches all three columns at once. The picker always opens
 with the filter on the column the cursor is on.
+
+The three column names sit in a header at the top of the list, with a rule of
+dashes under them, and both stay there while the list scrolls. The header
+marks the column the cursor is on, so the column the filter matches can be
+seen in the list as well as in the prompt. The header and the rule take two
+rows of the pane, so a page is two rows shorter than the box.
 
 ## The objects picker
 
