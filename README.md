@@ -184,7 +184,7 @@ The output view is full screen while the script runs.
 
 | Key | What it does |
 | --- | --- |
-| typing in the search line | searches the output as you type |
+| typing in the search line | searches the output as you type; in the table it searches the column under the bar |
 | Enter | next match in the text view; opens the cell under the bar in the table |
 | F3 / Shift+F3 | next / previous match; Shift+Tab also goes back |
 | F2 / Ctrl+R / F4 | match case, regex, hide non-matching lines |
@@ -200,12 +200,17 @@ The output view is full screen while the script runs.
 | Ctrl+0 or F9 | puts the column under the bar back to its automatic width |
 | F10 | cycles a true/false filter on the column under the bar: both, true, false |
 | F1 | sorts the column under the bar: ascending, descending, then the order the tool printed; the sorted column's header carries ▲ or ▼ and blank cells sort above everything else |
+| F7 | in the table, switches the search between the column under the bar and every column |
 | F12 | clears every true/false filter |
 
 The table shows one column per top-level field that is not an object or a
 list, so a Salesforce record's `attributes` block is left out. A column starts
 at the width of its widest cell, capped at 30, and a cell that does not fit
-shows its first characters then `>`. Where there is room, a column whose
+shows its first characters then `>`. The Find line searches the column the bar
+is on, and the prompt in front of it names that column: ` Find in Name: `.
+Moving the bar to another column runs the same text against the new column and
+keeps the bar on the record it was on. F7 searches every column instead, and
+the prompt then reads ` Find in all columns: `. Where there is room, a column whose
 values are longer than that is widened to its full width, from the left, for
 as long as every column still fits on one screen; a column that would push the
 table past the pane keeps the cap. The whole value is always kept: the search
@@ -396,7 +401,8 @@ tool prints before or after the table is ignored.
 
 | Key | What it does |
 | --- | --- |
-| typing in the filter line | narrows the list by fuzzy match on the API name |
+| typing in the filter line | narrows the list by fuzzy match on the column the cursor is on |
+| Left / Right | moves the column cursor between API Name, Type and Label |
 | Up / Down | moves the highlight one row; the list scrolls only when the highlight reaches the top or bottom edge |
 | Home / End | jumps to the first or last row, and takes the list to the top or the bottom |
 | Ctrl+Home / Ctrl+End | the same as Home / End |
@@ -405,6 +411,7 @@ tool prints before or after the table is ignored.
 | Ctrl+A | ticks every field shown, or unticks them when they are all ticked; with a filter it covers the matching rows only, fields in the query included |
 | Enter | takes the fields marked for removal out of the query, adds every ticked field, and returns to the editor |
 | Esc | cancels and returns to the editor, leaving the query alone |
+| F7 | matches every column instead of the one the cursor is on |
 | F5 | fetches the fields of this table again, before the day is up |
 
 A row reads `[x] AccountId  reference  Account ID`; required fields are bold. A
@@ -421,7 +428,9 @@ tool's own output, which Up and Down scroll.
 
 While the picker is open Ctrl+A ticks fields instead of moving to the start of
 the filter line. Ctrl+Left and Ctrl+Right move the cursor by word in the filter
-line.
+line. The filter matches the column the cursor is on — API Name, Type or Label
+— and the prompt in front of the filter line names it. Left and Right move the
+cursor, and F7 matches all three columns at once.
 
 ## The objects picker
 
@@ -448,13 +457,14 @@ the tool prints before or after the table is ignored.
 
 | Key | What it does |
 | --- | --- |
-| typing in the filter line | narrows the list by fuzzy match on the API name |
+| typing in the filter line | narrows the list by fuzzy match on the column under the bar |
 | Up / Down | moves the bar one row; the table scrolls only when the bar reaches the top or bottom edge |
 | Left / Right | moves the bar one column; the table scrolls sideways when the bar leaves the pane |
 | Home / End | puts the bar on the first or last column of the row |
 | Ctrl+Home / Ctrl+End | puts the bar on the first or last row, the column unchanged |
 | PageUp / PageDown | moves the bar one screen of rows, up or down |
 | F1 | sorts the column under the bar: ascending, descending, then the order the tool printed |
+| F7 | matches every column instead of the one under the bar |
 | Enter | puts the object on the bar's row in the query as its table |
 | Esc | cancels and returns to the editor, leaving the query alone |
 | F5 | fetches the objects of this login again, before the day is up |
@@ -466,7 +476,10 @@ value of the cell under the bar, so a name or a label that is cut short with
 `>` can still be read. F1 sorts the column under the bar, the sorted column's
 header carries `▲` or `▼`, and the status line says `sorted API Name asc`.
 Left and Right move the bar, so they no longer move the cursor inside the
-filter line; Ctrl+Left and Ctrl+Right still move it by word.
+filter line; Ctrl+Left and Ctrl+Right still move it by word. The filter matches
+the column the bar is on, and the prompt in front of the filter line names it;
+moving the bar runs the same text against the new column and keeps the bar on
+the object it was on. F7 matches every column instead.
 When the request failed, Ctrl+Home and Ctrl+End still take the tool's output to
 the top and the bottom.
 
