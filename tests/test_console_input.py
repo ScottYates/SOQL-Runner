@@ -16,14 +16,14 @@ from soqlrunner.console_input import (
     ENABLE_QUICK_EDIT_MODE,
     NUMLOCK_ON,
     SHIFT_PRESSED,
-    VK_F3,
+    VK_F8,
     ConsoleMouseInput,
     console_mouse_input,
     ctrl_digit_presses,
     mouse_aware,
     mouse_data_with_state,
     mouse_input_mode,
-    shift_f3_presses,
+    shift_f8_presses,
     windows_mouse,
 )
 
@@ -99,14 +99,14 @@ class CtrlEnterReaderTest(unittest.TestCase):
 
         self.assertEqual([key.key for key in keys], ["a"])
 
-    def test_shift_f3_in_the_reader_becomes_escape_then_f3(self):
+    def test_shift_f8_in_the_reader_becomes_escape_then_f8(self):
         keys = self.keys_for(
-            virtual_key=VK_F3,
+            virtual_key=VK_F8,
             char="\x00",
             control_state=ConsoleInputReader.SHIFT_PRESSED,
         )
 
-        self.assertEqual([key.key for key in keys], [Keys.Escape, Keys.F3])
+        self.assertEqual([key.key for key in keys], [Keys.Escape, Keys.F8])
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows console input only")
@@ -183,25 +183,28 @@ class KeyRecordRawModeTest(unittest.TestCase):
         self.assertEqual(self.mode, original)
 
 
-class ShiftF3Test(unittest.TestCase):
-    """Shift+F3 has to be told from F3 before the interface can bind both."""
+class ShiftF8Test(unittest.TestCase):
+    """Shift+F8 has to be told from F8 before the interface can bind both."""
 
-    def test_shift_f3_is_escape_then_f3(self):
-        presses = shift_f3_presses(VK_F3, SHIFT_PRESSED)
+    def test_shift_f8_is_escape_then_f8(self):
+        presses = shift_f8_presses(VK_F8, SHIFT_PRESSED)
 
-        self.assertEqual([press.key for press in presses], [Keys.Escape, Keys.F3])
+        self.assertEqual([press.key for press in presses], [Keys.Escape, Keys.F8])
 
-    def test_f3_on_its_own_is_left_alone(self):
-        self.assertIsNone(shift_f3_presses(VK_F3, 0))
+    def test_f8_on_its_own_is_left_alone(self):
+        self.assertIsNone(shift_f8_presses(VK_F8, 0))
 
     def test_another_key_with_shift_is_left_alone(self):
-        self.assertIsNone(shift_f3_presses(0x41, SHIFT_PRESSED))
+        self.assertIsNone(shift_f8_presses(0x41, SHIFT_PRESSED))
 
-    def test_ctrl_shift_f3_is_left_alone(self):
-        self.assertIsNone(shift_f3_presses(VK_F3, SHIFT_PRESSED | CTRL_PRESSED))
+    def test_ctrl_shift_f8_is_left_alone(self):
+        self.assertIsNone(shift_f8_presses(VK_F8, SHIFT_PRESSED | CTRL_PRESSED))
 
-    def test_alt_shift_f3_is_left_alone(self):
-        self.assertIsNone(shift_f3_presses(VK_F3, SHIFT_PRESSED | ALT_PRESSED))
+    def test_alt_shift_f8_is_left_alone(self):
+        self.assertIsNone(shift_f8_presses(VK_F8, SHIFT_PRESSED | ALT_PRESSED))
+
+    def test_shift_f3_is_no_longer_special(self):
+        self.assertIsNone(shift_f8_presses(0x72, SHIFT_PRESSED))
 
 
 class CtrlDigitTest(unittest.TestCase):
