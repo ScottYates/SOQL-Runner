@@ -672,6 +672,7 @@ class Tui:
                 self.output_box,
                 self.search_field,
                 Window(FormattedTextControl(self._search_line_text), height=1),
+                Window(FormattedTextControl(self._search_keys_text), height=1),
                 Window(
                     HintLines(self._output_hint_text),
                     height=Dimension(min=1, max=HINT_ROWS),
@@ -930,16 +931,26 @@ class Tui:
         tail.extend(self._quit_hint())
         return tail
 
+    def _status_room(self) -> int:
+        """The columns a status row's own text may use."""
+        width = self.app.output.get_size().columns
+        tail = self._status_tail()
+        if not tail:
+            return width
+        tail_width = sum(get_cwidth(text) for _style, text in tail)
+        if tail_width >= width:
+            return 0
+        return width - tail_width
+
     def _status_row(self, fragments: StyleAndTextTuples) -> StyleAndTextTuples:
         """A status line: its own text cut short to leave room for the tail."""
         tail = self._status_tail()
         if not tail:
             return fragments
-        width = self.app.output.get_size().columns
-        tail_width = sum(get_cwidth(text) for _style, text in tail)
-        if tail_width >= width:
-            return _clip_fragments(tail, width)
-        return [*_clip_fragments(fragments, width - tail_width), *tail]
+        room = self._status_room()
+        if room <= 0:
+            return _clip_fragments(tail, self.app.output.get_size().columns)
+        return [*_clip_fragments(fragments, room), *tail]
 
     def _status_text(self) -> StyleAndTextTuples:
         if self._message:
@@ -1027,17 +1038,31 @@ class Tui:
             return [("class:label", " Find in all columns: ")]
         return [("class:label", f" Find in {_scope_prompt(view.scope_names())}: ")]
 
-    def _search_line_text(self) -> StyleAndTextTuples:
+    def _search_flags(self) -> list[tuple[str, str]]:
+        """The option row's flags, each with the key that flips it."""
         view = self._output_view
         flags = [
-            f"[{'x' if view.match_case else ' '}] case",
-            f"[{'x' if view.use_regex else ' '}] regex",
-            f"[{'x' if view.hide_non_matching else ' '}] hide",
-            f"[{'x' if view.table else ' '}] table",
+            (f"[{'x' if view.match_case else ' '}] case", "F2"),
+            (f"[{'x' if view.use_regex else ' '}] regex", "F3"),
+            (f"[{'x' if view.hide_non_matching else ' '}] hide", "F4"),
+            (f"[{'x' if view.table else ' '}] table", "F5"),
         ]
         if view.table:
-            flags.append(f"[{'x' if view.search_all_columns else ' '}] all columns")
-        parts = "   ".join(flags) + f"   {view.match_count()} matches"
+            flags.append(
+                (f"[{'x' if view.search_all_columns else ' '}] all columns", "F6")
+            )
+        return flags
+
+    def _search_keys_text(self) -> StyleAndTextTuples:
+        """The key under each flag, at the column where its own flag starts."""
+        keys = [key.ljust(get_cwidth(text)) for text, key in self._search_flags()]
+        line = " " + "   ".join(keys)
+        return _clip_fragments([("class:hint", line)], self._status_room())
+
+    def _search_line_text(self) -> StyleAndTextTuples:
+        view = self._output_view
+        parts = "   ".join(text for text, _key in self._search_flags())
+        parts += f"   {view.match_count()} matches"
         if view.table:
             parts += "   arrows move the bar"
             summary = view.filter_summary()
