@@ -163,3 +163,24 @@ def fuzzy_filter(needle: str, items: Sequence[str]) -> list[FuzzyMatch]:
             matches.append(found)
     matches.sort(key=lambda match: -match.score)
     return matches
+
+
+def fuzzy_ranks(needle: str, rows: Sequence[Sequence[str]]) -> list[int]:
+    """The indexes of the rows that match, best first.
+
+    A row matches when any of its values does, and scores its best value.
+    Equal scores keep the order the rows came in. Indexes rather than texts,
+    because a value alone cannot name its row: two items can share a label,
+    and a column of flags repeats the same two values.
+    """
+    scored: list[tuple[int, int]] = []
+    for index, values in enumerate(rows):
+        best: int | None = None
+        for value in values:
+            found = fuzzy_match(needle, value)
+            if found is not None and (best is None or found.score > best):
+                best = found.score
+        if best is not None:
+            scored.append((index, best))
+    scored.sort(key=lambda pair: -pair[1])
+    return [index for index, _score in scored]

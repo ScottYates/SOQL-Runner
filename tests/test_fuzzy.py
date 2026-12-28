@@ -152,3 +152,30 @@ class FuzzyFilterTest(unittest.TestCase):
         result = fuzzy.fuzzy_filter("ab", ["xab", "xa-ab"])
 
         self.assertEqual([match.text for match in result], ["xa-ab", "xab"])
+
+
+class FuzzyRanksTest(unittest.TestCase):
+    """The items that match, named by their place in the list."""
+
+    def test_nothing_matches(self):
+        self.assertEqual(fuzzy.fuzzy_ranks("zz", [["abc"], ["abd"]]), [])
+
+    def test_an_empty_filter_keeps_every_row_in_order(self):
+        self.assertEqual(fuzzy.fuzzy_ranks("", [["b"], ["a"]]), [0, 1])
+
+    def test_the_best_row_comes_first(self):
+        self.assertEqual(fuzzy.fuzzy_ranks("dev", [["xdevx"], ["xx-dev"]]), [1, 0])
+
+    def test_equal_scores_keep_the_input_order(self):
+        self.assertEqual(fuzzy.fuzzy_ranks("b", [["cb"], ["ab"]]), [0, 1])
+
+    def test_a_row_matches_when_any_of_its_values_does(self):
+        self.assertEqual(fuzzy.fuzzy_ranks("acc", [["Account", "x"], ["zzz", "y"]]), [0])
+
+    def test_a_row_scores_its_best_value(self):
+        # "ab" scores more at the start of "ab" than inside "xab", so the row
+        # that holds it second still ranks by it.
+        self.assertEqual(fuzzy.fuzzy_ranks("ab", [["xab"], ["zzz", "ab"]]), [1, 0])
+
+    def test_a_row_with_no_values_does_not_match(self):
+        self.assertEqual(fuzzy.fuzzy_ranks("a", [[]]), [])
