@@ -28,15 +28,16 @@ Out: the objects picker and the output table, which already draw a header and a 
 
 ## The active panel
 
-- Every box that is not focused is drawn dim, with no colour: `class:border.<area>` becomes `dim`, and the box name keeps `class:label`.
+- Every box that **can** take the focus and has not got it is drawn dim, with no colour: its border carries `class:idle`, which is `dim` alone, and the box name keeps `class:label`.
+- A box that never takes the focus keeps its own colour: the output box, the cell box and the configuration-problem box are alone on their screen, so there is nothing to tell them apart from and dimming them would only make them dull.
 - The focused box keeps its own colour and its bold border, and its title carries a marker: `┌─ ▶ Login ───` in place of `┌─ Login ───`. The marker is part of the label, so it is clipped with it on a narrow box and dropped when there is no room.
 - The marker is drawn in the box's own border class, so it reads as part of the box rather than as text inside it.
-- Each area's colour moves to its `.focus` class, which is where it is now seen.
+- Each area's colour stays on `class:border.<area>`, which the never-focused boxes still use, and `class:border.<area>.focus` is that colour in bold, which is where the focused box is now seen.
 
 ## Tests
 
 - **Fields:** the header names the three columns; the header and the rule are the first two rows; they stay while the bar moves down and while the list scrolls; the cursor's column is marked and the mark follows Left and Right; the pane spends two rows on them, so a five-row pane shows three fields and the page keys move by three; a one-row pane shows the header alone; the loading and failed panes draw no header; `(no match)` sits under the header.
-- **Boxes:** the focused box carries the marker and the unfocused ones do not; an unfocused border is dim and carries no colour; each area's colour is on its `.focus` class; a narrow box clips the marker with its name.
+- **Boxes:** the focused box carries the marker and the unfocused ones do not; the border of a box that can take the focus and has not got it is dim and carries no colour; a box that never takes the focus keeps its colour; each area's colour is on its `.focus` class; a narrow box clips the marker with its name.
 - The existing tests that pin the old look — the fields row counts and offsets, the border classes and the per-area colours — are rewritten to the new rule.
 
 ## Files
