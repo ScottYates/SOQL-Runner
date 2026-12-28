@@ -149,6 +149,8 @@ class TableGrid:
         self.match_case = False
         self.use_regex = False
         self.hide_non_matching = False
+        # Whether the search looks at every column or only the bar's.
+        self.all_columns = False
         self.error = ""
         # The true/false filters, by column name. The mapping is the one the
         # owner handed in, so every change made here is seen by the owner too.
@@ -505,10 +507,11 @@ class TableGrid:
         """Move the bar left or right; it stops at both ends."""
         if not self.columns:
             return
+        row = self._bar_row()
         self.column_index = min(
             max(self.column_index + step, 0), self.column_count - 1
         )
-        self.reveal()
+        self._after_column_change(row)
 
     def jump_row(self, last: bool) -> None:
         """Put the bar on the first or the last row shown, column unchanged."""
@@ -526,8 +529,32 @@ class TableGrid:
         """Put the bar on the first or the last column of the current row."""
         if not self.columns:
             return
+        row = self._bar_row()
         self.column_index = self.column_count - 1 if last else 0
+        self._after_column_change(row)
+
+    def _after_column_change(self, row: int | None) -> None:
+        """Search the new column, with the bar on the record it was on."""
+        if self.needle and not self.all_columns:
+            self._find(compile_needle(self.needle, self.match_case, self.use_regex))
+        self._shown = None
+        shown = self.shown_rows()
+        if row is not None and row in shown:
+            self.row_index = shown.index(row)
+        self._clamp()
+        self._current = self._match_at_or_after(row)
         self.reveal()
+
+    def _match_at_or_after(self, row: int | None) -> int:
+        """The first match at or after a data row, wrapping; -1 with none."""
+        if not self._matches:
+            return -1
+        if row is None:
+            return 0
+        for index, match in enumerate(self._matches):
+            if match.row >= row:
+                return index
+        return 0
 
     def set_widths(self, widths: dict[str, int]) -> None:
         """Take the widths set by hand, by column name.
@@ -643,13 +670,15 @@ class TableGrid:
         match_case: bool,
         use_regex: bool,
         hide_non_matching: bool,
+        all_columns: bool,
     ) -> str | None:
-        """Apply a search over the whole value of every cell.
+        """Apply a search over the whole value of the cells in scope.
 
-        Returns the pattern's error text and changes nothing when the pattern
-        cannot be used, and None when the search was applied. A new search
-        puts the bar on the first match, or on the first row shown when
-        nothing matches.
+        The scope is the column the bar is on, or every column when
+        all_columns is set. Returns the pattern's error text and changes
+        nothing when the pattern cannot be used, and None when the search was
+        applied. A new search puts the bar on the first match, and leaves it
+        where it is when nothing matches.
         """
         try:
             pattern = compile_needle(needle, match_case, use_regex)
@@ -659,24 +688,32 @@ class TableGrid:
         self.match_case = match_case
         self.use_regex = use_regex
         self.hide_non_matching = hide_non_matching
+        self.all_columns = all_columns
+        self._find(pattern)
+        self._current = 0 if self._matches else -1
+        if self._matches:
+            self._land_on(self._matches[0])
+        else:
+            self._clamp()
+            self.reveal()
+        return None
+
+    def _find(self, pattern: re.Pattern | None) -> None:
+        """Fill the matches from a pattern, over the columns in scope."""
         self._shown = None
         self._matches = []
         self._by_cell = {}
-        if pattern is not None:
-            for row in range(self.row_count):
-                for column in range(self.column_count):
-                    for found in pattern.finditer(self._rows[row][column]):
-                        match = CellMatch(row, column, found.start(), found.end())
-                        self._matches.append(match)
-                        self._by_cell.setdefault((row, column), []).append(match)
-        self._current = 0 if self._matches else -1
-        self.row_index = 0
-        self.column_index = 0
-        self.top = 0
-        self.left = 0
-        if self._matches:
-            self._land_on(self._matches[0])
-        return None
+        if pattern is None:
+            return
+        columns = (
+            range(self.column_count) if self.all_columns else [self.column_index]
+        )
+        for row in range(self.row_count):
+            for column in columns:
+                for found in pattern.finditer(self._rows[row][column]):
+                    match = CellMatch(row, column, found.start(), found.end())
+                    self._matches.append(match)
+                    self._by_cell.setdefault((row, column), []).append(match)
 
     def match_count(self) -> int:
         """How many matches the search has."""
@@ -707,17 +744,21 @@ class TableGrid:
         self._land_on(self._matches[self._current])
 
     def inherit(self, other: "TableGrid") -> None:
-        """Take over the search and the bar of a grid built from earlier output.
+        """Take over the search, its scope and the bar of an earlier grid.
 
         The rows and the columns can differ, so the bar is clamped to what
         this grid holds.
         """
+        self.column_index = min(other.column_index, max(self.column_count - 1, 0))
         self.set_search(
-            other.needle, other.match_case, other.use_regex, other.hide_non_matching
+            other.needle,
+            other.match_case,
+            other.use_regex,
+            other.hide_non_matching,
+            other.all_columns,
         )
         shown = self.shown_rows()
         self.row_index = min(other.row_index, max(len(shown) - 1, 0))
-        self.column_index = min(other.column_index, max(self.column_count - 1, 0))
         self.top = other.top
         self.left = other.left
         self.reveal()

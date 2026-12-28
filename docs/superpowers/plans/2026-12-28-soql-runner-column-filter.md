@@ -275,30 +275,36 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(grid.column_index, 1)
 
     def test_the_bar_stays_on_its_record_when_the_column_changes(self):
-        grid = self.grid()
-        grid.move_column(1)
-        grid.set_search("alpha", False, False, False, False)
+        grid = TableGrid(
+            ["Id", "Name"],
+            [["alpha", "x"], ["alpha", "alpha"], ["beta", "alpha"]],
+        )
+        grid.set_search("alpha", False, False, True, False)
         grid.move_row(1)
 
-        grid.move_column(-1)
+        self.assertEqual(grid.shown_rows(), [0, 1])
 
-        self.assertEqual((grid.row_index, grid.column_index), (2, 0))
+        grid.move_column(1)
+
+        self.assertEqual(grid.shown_rows(), [1, 2])
+        self.assertEqual((grid.row_index, grid.column_index), (0, 1))
 
     def test_the_current_match_follows_the_bar_after_a_column_move(self):
-        grid = self.grid()
-        grid.move_column(1)
-        grid.set_search("alpha", False, False, False, False)
+        grid = TableGrid(
+            ["Id", "Name"],
+            [["alpha", "x"], ["alpha", "alpha"], ["beta", "alpha"]],
+        )
+        grid.set_search("alpha", False, False, True, False)
         grid.move_row(1)
 
-        grid.move_column(-1)
         grid.move_column(1)
 
-        self.assertEqual(grid.match_count(), 2)
-        self.assertEqual(grid.row_index, 2)
-
+        # The bar is on the second record, which the new column keeps, so the
+        # current match is the one that sits there.
+        self.assertEqual(grid.row_index, 0)
         grid.next_match()
 
-        self.assertEqual(grid.row_index, 0)
+        self.assertEqual(grid.row_index, 1)
 ```
 
 Replace the whole `InheritTest` class with this one:
