@@ -776,7 +776,6 @@ class Tui:
         self._quit_timer = None
         self._ctrl_c_handled = False
         self._copy_failed = False
-        self.app.key_processor.before_key_press += self._before_key_press
         self.app.key_processor.after_key_press += self._after_key_press
 
         self._on_login_filter_changed(self.login_filter.buffer)
@@ -1756,16 +1755,6 @@ class Tui:
             return
         self._quit_armed = False
         self.app.invalidate()
-
-    def _before_key_press(self, _sender) -> None:
-        """A key is starting, so the press that armed the quit is over.
-
-        A Ctrl+C that waits for a second key is handed over when the wait runs
-        out, and no press of its own follows it. The flag that keeps a Ctrl+C
-        from dropping the arm it just set would then still be there when the
-        next key ends, and that key would be taken for the one that armed it.
-        """
-        self._ctrl_c_handled = False
 
     def _after_key_press(self, _sender) -> None:
         """Any key but Ctrl+C drops the armed quit."""
@@ -2918,7 +2907,11 @@ class Tui:
         def _quit(event):
             self.quit()
 
-        @bindings.add("c-c")
+        # Eager, so Ctrl+C is never held back as the start of prompt_toolkit's
+        # Ctrl+C then > sequence. A held-back key is handed over when the wait
+        # runs out, after the key press that follows it has already ended, and
+        # the armed quit would be dropped before this handler ever saw it.
+        @bindings.add("c-c", eager=True)
         def _copy_or_quit(event):
             self._ctrl_c(event)
 

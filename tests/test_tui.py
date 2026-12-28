@@ -4142,6 +4142,14 @@ class CopyAndQuitKeysTest(TuiTestCase):
 
         self.assertEqual(self.runners[0].stop_calls, 1)
 
+    async def test_two_ctrl_c_in_a_row_quit_with_a_selection(self):
+        with mock.patch("soqlrunner.tui.copy_text", return_value=True), mock.patch.object(
+            Tui, "quit"
+        ) as quit_call:
+            await self.editor_tui([S_LEFT, S_LEFT, S_LEFT, CTRL_C, CTRL_C])
+
+        quit_call.assert_called_once()
+
     async def test_a_key_between_the_two_presses_stops_the_quit(self):
         await self.output_tui([CTRL_C, "x", CTRL_C], runner_factory=self.hanging())
 
