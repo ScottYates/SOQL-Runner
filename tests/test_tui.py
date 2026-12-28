@@ -970,7 +970,7 @@ class BoxesAndColourTest(TuiTestCase):
         await self.drive([], output=PlainTextOutput(buffer))
 
         screen = buffer.getvalue()
-        self.assertIn("┌─ Login ", screen)
+        self.assertIn("┌─ ▶ Login ", screen)
         self.assertIn("┌─ History (pick a login) ", screen)
         self.assertIn("┌─ SOQL ", screen)
         self.assertIn("└", screen)
@@ -983,14 +983,14 @@ class BoxesAndColourTest(TuiTestCase):
         tui = await self.drive([ENTER], settings=settings, history=history)
 
         self.assertEqual(tui.history_box.border_class(), "class:border.history.focus")
-        self.assertEqual(tui.login_box.border_class(), "class:border.login")
-        self.assertEqual(tui.editor_box.border_class(), "class:border.editor")
+        self.assertEqual(tui.login_box.border_class(), "class:idle")
+        self.assertEqual(tui.editor_box.border_class(), "class:idle")
 
     async def test_each_area_has_its_own_colour(self):
         from soqlrunner.tui import STYLE
 
         colours = {
-            area: STYLE.get_attrs_for_style_str(f"class:border.{area}").color
+            area: STYLE.get_attrs_for_style_str(f"class:border.{area}.focus").color
             for area in ("login", "history", "editor", "output")
         }
 
@@ -1006,7 +1006,40 @@ class BoxesAndColourTest(TuiTestCase):
         self.assertTrue(
             STYLE.get_attrs_for_style_str("class:border.login.focus").bold
         )
-        self.assertFalse(STYLE.get_attrs_for_style_str("class:border.login").bold)
+        # A box that can take the focus is dim, and carries no colour, while
+        # another one holds it.
+        idle = STYLE.get_attrs_for_style_str("class:idle")
+        self.assertEqual(idle.color, "")
+        self.assertTrue(idle.dim)
+
+    async def test_the_focused_box_carries_the_marker_and_the_others_do_not(self):
+        tui = await self.drive([])
+
+        self.assertIn("┌─ ▶ Login ", row_text(tui.login_box.top_line(80)))
+        self.assertNotIn("▶", row_text(tui.history_box.top_line(80)))
+        self.assertNotIn("▶", row_text(tui.editor_box.top_line(80)))
+
+    async def test_the_marker_is_drawn_in_the_border_class(self):
+        tui = await self.drive([])
+
+        marked = [style for style, text in tui.login_box.top_line(80) if "▶" in text]
+
+        self.assertEqual(marked, ["class:border.login.focus"])
+
+    async def test_a_box_that_never_takes_the_focus_keeps_its_colour(self):
+        tui = await self.drive([])
+
+        self.assertEqual(tui.output_box.border_class(), "class:border.output")
+        self.assertEqual(tui.cell_box.border_class(), "class:border.output")
+
+    async def test_a_narrow_box_clips_the_marker_with_its_name(self):
+        tui = await self.drive([])
+
+        top = row_text(tui.login_box.top_line(8))
+
+        self.assertIn("▶", top)
+        self.assertNotIn("Login", top)
+        self.assertTrue(top.endswith("┐"))
 
     async def test_the_highlighted_row_is_reverse_across_its_width(self):
         tui = await self.drive([])
@@ -1097,7 +1130,7 @@ class MainLayoutTest(TuiTestCase):
         await self.drive([], output=PlainTextOutput(buffer))
 
         lines = buffer.getvalue().split("\n")
-        top = next(index for index, line in enumerate(lines) if "┌─ Login " in line)
+        top = next(index for index, line in enumerate(lines) if "┌─ ▶ Login " in line)
         editor = next(index for index, line in enumerate(lines) if "┌─ SOQL " in line)
 
         self.assertIn("┌─ History", lines[top])
@@ -1125,7 +1158,7 @@ class MainLayoutTest(TuiTestCase):
             await task
 
         tail = buffer.getvalue()[mark:]
-        self.assertIn("┌─ Login", tail)
+        self.assertIn("┌─ ▶ Login", tail)
         self.assertIn("┌─ History", tail)
         self.assertIn("┌─ SOQL", tail)
 

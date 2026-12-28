@@ -74,6 +74,7 @@ STYLE = Style.from_dict(
     {
         "title": "bold",
         "label": "dim",
+        "idle": "dim",
         "hint": "dim",
         "status.warn": "ansiyellow",
         "border.login": "ansicyan",
@@ -213,6 +214,7 @@ class BoxedArea:
     ) -> None:
         self._name = name
         self._area = area
+        self._can_focus = focused is not None
         self._focused = focused if focused is not None else (lambda: False)
         self._right = right
         # The size the box was last drawn at, known only when it is drawn.
@@ -247,12 +249,27 @@ class BoxedArea:
         return self._name()
 
     def border_class(self) -> str:
-        return f"class:border.{self._area}" + (".focus" if self._focused() else "")
+        """The class the border is drawn in.
+
+        A box that can take the focus is dim while another one holds it, and
+        keeps its own colour and its bold border while it has the focus. A box
+        that never takes the focus — the output, the cell and the problem
+        screen — keeps its colour, because there is nothing to tell it apart
+        from.
+        """
+        if self._focused():
+            return f"class:border.{self._area}.focus"
+        if not self._can_focus:
+            return f"class:border.{self._area}"
+        return "class:idle"
 
     def top_line(self, width: int) -> StyleAndTextTuples:
         self.width = width
         border = self.border_class()
-        label = f" {self.name()} "
+        if self._focused():
+            label = f" ▶ {self.name()} "
+        else:
+            label = f" {self.name()} "
         room = width - 3
         if get_cwidth(label) > room:
             label = _clip(label, max(0, room))
