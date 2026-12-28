@@ -71,6 +71,8 @@ class OutputView:
         self.match_case = False
         self.use_regex = False
         self.hide_non_matching = False
+        # Whether the search looks at every column or only the bar's.
+        self.search_all_columns = False
         self.top = 0
         self.follow = True
         self.height = 1
@@ -130,7 +132,11 @@ class OutputView:
             grid.inherit(self.grid)
         else:
             grid.set_search(
-                self.needle, self.match_case, self.use_regex, self.hide_non_matching
+                self.needle,
+                self.match_case,
+                self.use_regex,
+                self.hide_non_matching,
+                self.search_all_columns,
             )
         # A filter whose column has gone, or is no longer a true/false one,
         # cannot be kept.
@@ -174,7 +180,11 @@ class OutputView:
         self.message = ""
         if self.table and self.grid is not None:
             error = self.grid.set_search(
-                needle, self.match_case, self.use_regex, self.hide_non_matching
+                needle,
+                self.match_case,
+                self.use_regex,
+                self.hide_non_matching,
+                self.search_all_columns,
             )
             self.error = error or ""
             return
@@ -305,6 +315,11 @@ class OutputView:
         self.hide_non_matching = not self.hide_non_matching
         self.apply_search(self.needle)
 
+    def toggle_search_scope(self) -> None:
+        """F7: search every column, or only the one the bar is on."""
+        self.search_all_columns = not self.search_all_columns
+        self.apply_search(self.needle)
+
     def scroll(self, lines: int) -> None:
         """Scroll by a number of lines. At the bottom the pane follows again."""
         most = max(0, len(self.buffer.visible_rows()) - self._room())
@@ -392,14 +407,27 @@ class OutputView:
         """The columns and the rows the pane is showing, or None without a table.
 
         The search, F4 hide and the true/false filters all apply, exactly as
-        they do for the CSV.
+        they do for the CSV. The search follows the scope of the table on
+        screen; with the table off there is no column for the bar to be on,
+        so it looks at every column.
         """
         data = table_data("\n".join(self.buffer.lines()))
         if data is None:
             return None
         grid = TableGrid(*data)
+        if self.grid is None:
+            all_columns = True
+        else:
+            grid.column_index = min(
+                self.grid.column_index, max(grid.column_count - 1, 0)
+            )
+            all_columns = self.search_all_columns
         grid.set_search(
-            self.needle, self.match_case, self.use_regex, self.hide_non_matching
+            self.needle,
+            self.match_case,
+            self.use_regex,
+            self.hide_non_matching,
+            all_columns,
         )
         grid.set_filters(self.filters)
         grid.set_sort(self.sort_column, self.sort_descending)

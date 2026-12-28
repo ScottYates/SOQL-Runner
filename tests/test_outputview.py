@@ -204,9 +204,10 @@ class TableViewTest(unittest.TestCase):
         self.assertIsNone(view.grid)
         self.assertIs(view.active, view.buffer)
 
-    def test_searching_looks_at_the_whole_cell_values(self):
+    def test_searching_looks_at_the_whole_cell_under_the_bar(self):
         view = self.filled_json()
         view.toggle_table()
+        view.select_column(1)
 
         view.apply_search("Second")
 
@@ -325,6 +326,7 @@ class TableHeaderTest(unittest.TestCase):
 
     def test_hide_leaves_only_the_rows_with_a_match(self):
         view = self.table_view()
+        view.select_column(1)
         view.toggle_hide()
 
         view.apply_search("row 1")
@@ -828,6 +830,7 @@ class ExportTableTest(unittest.TestCase):
 
     def test_a_hiding_search_leaves_only_the_matching_rows(self):
         view = self.view()
+        view.select_column(1)
         view.apply_search("b")
         view.toggle_hide()
 
@@ -938,3 +941,67 @@ class SortTest(unittest.TestCase):
         _columns, rows = view.export_table()
 
         self.assertEqual([row[1] for row in rows], ["a", "b", "c"])
+class SearchScopeTest(unittest.TestCase):
+    """The output table searches the column the bar is on, or every column."""
+
+    RECORDS = '[{"Id": "1", "Name": "alpha"}, {"Id": "2", "Name": "beta"}]'
+
+    def view(self):
+        view = OutputView()
+        view.append_lines([self.RECORDS])
+        view.toggle_table()
+        return view
+
+    def test_the_scope_starts_on_the_column_of_the_bar(self):
+        view = self.view()
+
+        self.assertFalse(view.search_all_columns)
+
+    def test_only_the_column_of_the_bar_is_searched(self):
+        view = self.view()
+        view.select_column(1)
+
+        view.apply_search("alpha")
+
+        self.assertEqual(view.match_count(), 1)
+
+        view.select_column(-1)
+
+        self.assertEqual(view.match_count(), 0)
+
+    def test_toggling_the_scope_searches_every_column(self):
+        view = self.view()
+
+        view.toggle_search_scope()
+        view.apply_search("alpha")
+
+        self.assertTrue(view.search_all_columns)
+        self.assertEqual(view.match_count(), 1)
+
+    def test_the_scope_survives_more_output(self):
+        view = self.view()
+        view.toggle_search_scope()
+
+        view.append_lines([self.RECORDS])
+
+        self.assertTrue(view.grid.all_columns)
+
+    def test_the_export_follows_the_column_of_the_bar(self):
+        view = self.view()
+        view.select_column(1)
+        view.apply_search("alpha")
+        view.toggle_hide()
+
+        _columns, rows = view.export_table()
+
+        self.assertEqual(rows, [["1", "alpha"]])
+
+    def test_the_export_searches_every_column_with_the_table_off(self):
+        view = OutputView()
+        view.append_lines([self.RECORDS])
+        view.toggle_hide()
+        view.apply_search("alpha")
+
+        _columns, rows = view.export_table()
+
+        self.assertEqual(rows, [["1", "alpha"]])
