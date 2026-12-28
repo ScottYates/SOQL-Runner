@@ -24,3 +24,81 @@ def open_folder(path: Path) -> None:
         subprocess.Popen(["open", target])
     else:
         subprocess.Popen(["xdg-open", target])
+
+
+def copy_text(text: str) -> bool:
+    """Put text on the system clipboard and say whether it got there.
+
+    Never raises: a clipboard the app cannot reach is not worth an error, and
+    the caller keeps its own copy of the text either way.
+    """
+    try:
+        if sys.platform.startswith("win"):
+            return _copy_windows(text)
+        if sys.platform == "darwin":
+            return _copy_command(["pbcopy"], text)
+        return _copy_command(
+            ["xclip", "-selection", "clipboard"], text
+        ) or _copy_command(["xsel", "--clipboard", "--input"], text)
+    except Exception:
+        return False
+
+
+def _copy_command(argv: list[str], text: str) -> bool:
+    """Hand the text to a command that takes it on its standard input."""
+    try:
+        subprocess.run(
+            argv,
+            input=text.encode("utf-8"),
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
+def _windows_libraries():
+    """The pieces of ctypes the Windows clipboard needs."""
+    import ctypes
+
+    return ctypes.windll.user32, ctypes.windll.kernel32, ctypes
+
+
+def _copy_windows(text: str, libraries=None) -> bool:
+    """Put the text on the Windows clipboard as CF_UNICODETEXT.
+
+    `libraries` is the `(user32, kernel32, ctypes)` triple the caller wants
+    used, so a test can hand over fakes; the real ones are loaded when it is
+    left out.
+    """
+    user32, kernel32, ctypes = (
+        libraries if libraries is not None else _windows_libraries()
+    )
+    CF_UNICODETEXT = 13
+    GMEM_MOVEABLE = 0x0002
+    if not user32.OpenClipboard(None):
+        return False
+    try:
+        user32.EmptyClipboard()
+        data = text + "\0"
+        size = len(data) * ctypes.sizeof(ctypes.c_wchar)
+        handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, size)
+        if not handle:
+            return False
+        lock = kernel32.GlobalLock(handle)
+        if not lock:
+            kernel32.GlobalFree(handle)
+            return False
+        try:
+            ctypes.memmove(lock, ctypes.c_wchar_p(data), size)
+        finally:
+            kernel32.GlobalUnlock(handle)
+        if not user32.SetClipboardData(CF_UNICODETEXT, handle):
+            # The clipboard never took the block, so it is still ours to free.
+            kernel32.GlobalFree(handle)
+            return False
+        return True
+    finally:
+        user32.CloseClipboard()

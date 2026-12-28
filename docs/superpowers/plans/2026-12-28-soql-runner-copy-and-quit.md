@@ -86,19 +86,13 @@ class FakeCtypes:
 
 
 class CopyTextTest(unittest.TestCase):
-    def libraries(self, user32=None, kernel32=None):
-        return (
-            user32 if user32 is not None else FakeLibrary(),
-            kernel32 if kernel32 is not None else FakeLibrary(
-                {"GlobalAlloc": 4242, "GlobalLock": 777}
-            ),
-            FakeCtypes(),
-        )
-
     def test_windows_opens_empties_fills_and_closes_the_clipboard(self):
-        user32, kernel32, ctypes_module = self.libraries()
+        user32 = FakeLibrary()
+        kernel32 = FakeLibrary({"GlobalAlloc": 4242, "GlobalLock": 777})
 
-        self.assertTrue(desktop._copy_windows("héllo", (user32, kernel32, ctypes_module)))
+        self.assertTrue(
+            desktop._copy_windows("héllo", (user32, kernel32, FakeCtypes()))
+        )
 
         self.assertEqual(
             user32.names(),
@@ -126,14 +120,16 @@ class CopyTextTest(unittest.TestCase):
         self.assertEqual(kernel32.names(), [])
 
     def test_windows_frees_a_block_it_could_not_lock(self):
+        user32 = FakeLibrary()
         kernel32 = FakeLibrary({"GlobalAlloc": 4242, "GlobalLock": 0})
 
         self.assertFalse(
-            desktop._copy_windows("x", self.libraries(kernel32=kernel32))
+            desktop._copy_windows("x", (user32, kernel32, FakeCtypes()))
         )
 
         self.assertIn(("GlobalFree", (4242,)), kernel32.calls)
-        self.assertNotIn("SetClipboardData", self.libraries()[0].names())
+        self.assertNotIn("SetClipboardData", user32.names())
+        self.assertIn("CloseClipboard", user32.names())
 
     def test_windows_frees_a_block_the_clipboard_refused(self):
         user32 = FakeLibrary({"SetClipboardData": 0})
@@ -288,7 +284,7 @@ def _copy_windows(text: str, libraries=None) -> bool:
 
 Run: `python -m unittest tests.test_desktop`
 
-Expected: PASS, 10 tests.
+Expected: PASS, 9 tests.
 
 - [ ] **Step 5: Commit**
 
