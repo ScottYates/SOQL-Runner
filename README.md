@@ -165,7 +165,8 @@ rows.
 | F8 | three boxes | opens the objects picker for the selected login |
 | F2 | three boxes | next script, when more than one is configured |
 | Esc | history or editor | moves up one box; with no saved queries the editor goes straight back to the login box; at the top it clears the filter |
-| Ctrl+Q or Ctrl+C | anywhere | quits |
+| Ctrl+Q | anywhere | quits |
+| Ctrl+C | any text box | copies the selected text to the clipboard; twice in a row quits |
 
 A login with no saved queries puts you straight in the editor, and the
 history box says `(no queries yet)`. The query you run is saved to that
@@ -180,6 +181,15 @@ the row you picked, and F5 in the box runs the row on show and keeps it.
 A filter matches when the letters you typed appear in order, ignoring case
 and spaces, so `adu` finds `ABC-DEV-UAT` and `sel acc` finds
 `SELECT Id, Name FROM Account`. The best match is highlighted first.
+
+Shift with the arrows, Ctrl+Shift with the arrows, or Ctrl+Space and then
+movement selects text in any box — the login and history filters, the query
+editor, the Find line, and the filters of the field picker, the objects picker
+and the SQL Server view. Ctrl+C copies what is selected to the Windows
+clipboard and to the app's own, so Ctrl+V and Ctrl+Y paste it back inside the
+app, and the selection stays where it is. A single Ctrl+C no longer quits: it
+says `Ctrl+C again to quit` in the status line, and a second press within
+three seconds, with no other key in between, leaves the tool.
 
 The output view is full screen while the script runs.
 
