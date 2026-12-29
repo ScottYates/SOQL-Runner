@@ -221,6 +221,10 @@ The output view is full screen while the script runs.
 The option row names the key that flips each box in front of it, as
 `F2 [x] case   F3 [ ] regex   F4 [ ] hide   F5 [x] table   F6 [ ] all columns`.
 
+Every key the tool names is drawn in bold bright cyan, so the keys on a hint
+line read as keys to press. A status line that does not fit the terminal wraps
+onto up to three rows instead of being cut short.
+
 The table shows one column per top-level field that is not an object or a
 list, so a Salesforce record's `attributes` block is left out. A column starts
 at the width of its widest cell, capped at 30, and a cell that does not fit

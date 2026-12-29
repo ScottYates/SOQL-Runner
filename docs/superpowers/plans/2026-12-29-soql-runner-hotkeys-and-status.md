@@ -1163,3 +1163,15 @@ git rev-list --left-right --count origin/main...HEAD
 ```
 
 Expected: `0	0`.
+
+---
+
+## Notes from the build
+
+The plan was followed task by task; these are the places where the build taught it something, recorded here so the document matches the code.
+
+- **Task 2 normalised the SQL prompt lines further than the plan's code block.** `_sql_prompt_lines()` returns one row of fragments per line, and every line that carries the database's or the prefix's own words is built as plain text rather than through `_hotkey_fragments()`, so nothing the server or the settings say can be read as a key. A new `_indent_fragments()` puts the three spaces in front of a row, which the plan's block did not have.
+- **Task 3 needed the main view's rows to be counted, not assumed.** `OneThirdRow` took `FIXED_ROWS` (3) as the rows the title, the status line and the hint line spend. The hint line now takes two rows at 80 columns, so the editor was squeezed by a row. `OneThirdRow` takes a `fixed_rows` callable and the Tui passes `_main_strip_rows(width)`, which counts the rows the status line and the hint line need at that width. `FIXED_ROWS` stays as the fallback.
+- **The short-terminal threshold moved by one row.** At 80 columns the strip takes four rows, so a 12-row terminal no longer has room for the row of boxes; 13 rows still draws them. `MainLayoutTest` says so, and `test_twelve_rows_leaves_no_room_for_the_boxes` was added.
+- **`test_a_long_query_is_wrapped_and_not_cut` no longer leans on the diff stream.** It searched the output buffer for the whole query and passed only because the unchanged rails between the editor's two rows were not written again. The rails are now stripped before the search.
+- **The suite has 1208 tests, not the 1207 the plan predicted** — one more, the twelve-row test above.
