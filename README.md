@@ -218,8 +218,8 @@ The output view is full screen while the script runs.
 | F6 | in the table, switches the search between the column under the bar and every column |
 | F12 | clears every true/false filter |
 
-Under the option row, a dim line names the key that flips each box: F2 case,
-F3 regex, F4 hide, F5 table and, while the table is on, F6 all columns.
+The option row names the key that flips each box in front of it, as
+`F2 [x] case   F3 [ ] regex   F4 [ ] hide   F5 [x] table   F6 [ ] all columns`.
 
 The table shows one column per top-level field that is not an object or a
 list, so a Salesforce record's `attributes` block is left out. A column starts
