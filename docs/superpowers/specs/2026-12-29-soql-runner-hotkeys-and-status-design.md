@@ -33,8 +33,9 @@ The status lines have the same problem in another shape. A status line is one ro
 
 ## The status bar never cuts
 
-- Status rows and hint lines are drawn by the same wrapping control. It is `HintLines` today and is renamed `WrappedLines`, because it now draws status rows too.
-- A row that does not fit is wrapped the way a hint is wrapped: the parts are the ones the three spaces between them mark out, every line starts with a space, and a row that needs more than `HINT_ROWS` (3) lines has its last line cut short with an ellipsis. Nothing is dropped before that.
+- Status rows are drawn by a new control, `StatusLines`, which wraps them the way a hint is wrapped — the parts are the ones the three spaces between them mark out, every line starts with a space, at most `HINT_ROWS` (3) lines — and goes further: a part too long for the row is broken at its spaces across rows instead of being cut. A part that fits a row of its own is kept whole.
+- Hint lines keep `HintLines` and keep their own rule, that a part is never broken: a hint's parts are short key-and-meaning pairs.
+- A row that needs more than `HINT_ROWS` lines has its last line cut short with an ellipsis. Nothing is dropped before that.
 - `_status_row()` no longer cuts its own text to make room for the tail. It appends the tail — `Could not reach the clipboard`, `Ctrl+C again to quit` — and the whole row wraps. `_status_room()` goes with it.
 - Every status row may take up to `HINT_ROWS` rows: the main status line, the option row, the cell legend, and the fields, objects and SQL status lines.
 - The main screen's hint line grows from one row to up to `HINT_ROWS`, the way the other views' hint lines already behave.
@@ -55,9 +56,10 @@ The strip under the boxes can take up to six rows instead of two — three for t
   - `_hotkey_fragments()` sits beside `_wrap_hint_fragments()`
   - the six hint callables, `_search_line_text()`, `_quit_hint()`, `_sql_prompt_lines()` and the text of `ask_config_action()` carry braces around their keys and are drawn through `_hotkey_fragments()`
   - `_sql_rows()` draws the prompt lines as fragments and cuts them with `_clip_fragments()`
-  - `HintLines` becomes `WrappedLines`; every status window and the main hint window use it with `height=Dimension(min=1, max=HINT_ROWS)` and `dont_extend_height=True`
+  - `StatusLines` and `_wrap_status_fragments()` sit beside `HintLines` and `_wrap_hint_fragments()`; every status window uses `StatusLines` and the main hint window uses `HintLines`, both with `height=Dimension(min=1, max=HINT_ROWS)` and `dont_extend_height=True`
+  - `ask_config_action()` draws its text through a module-level `_config_action_text()`, so the marking can be tested
   - `_status_row()` appends the tail and cuts nothing; `_status_room()` is removed
-- `tests/test_tui.py` - the new tests, the status-tail tests moved to the new behaviour, and the import of the renamed control.
+- `tests/test_tui.py` - the new tests; `StatusTailTest` moves to the new behaviour and `StatusRoomTest` goes, because nothing is cut to make room any more.
 - `README.md` - one line.
 
 ## Tests
