@@ -163,16 +163,21 @@ class HintLines(UIControl):
     """Draws a hint wrapped to the width it is given.
 
     The rows the hint needs are asked for by the window, so a hint that does
-    not fit on one line takes the rows it needs, up to HINT_ROWS.
+    not fit on one line takes the rows it needs, up to HINT_ROWS. A hint
+    whose fragments carry more than one style keeps each part's style; a hint
+    of one style is drawn in that style, the way it always was.
     """
 
     def __init__(self, hint: Callable[[], StyleAndTextTuples]) -> None:
         self._hint = hint
 
-    def _text(self) -> tuple[str, str]:
+    def _rows(self, width: int) -> list[StyleAndTextTuples]:
         fragments = self._hint()
+        if len({style for style, _text in fragments}) > 1:
+            return _wrap_hint_fragments(fragments, width)
         style = fragments[0][0] if fragments else "class:hint"
-        return style, "".join(part for _style, part in fragments)
+        text = "".join(part for _style, part in fragments)
+        return [[(style, line)] for line in _wrap_hint(text, width)]
 
     def preferred_height(
         self,
@@ -181,11 +186,10 @@ class HintLines(UIControl):
         wrap_lines: bool,
         get_line_prefix,
     ) -> int:
-        return len(_wrap_hint(self._text()[1], width))
+        return len(self._rows(width))
 
     def create_content(self, width: int, height: int) -> UIContent:
-        style, text = self._text()
-        rows = [[(style, line)] for line in _wrap_hint(text, width)]
+        rows = self._rows(width)
         return UIContent(
             get_line=lambda index: rows[index] if index < len(rows) else [],
             line_count=len(rows),
@@ -406,6 +410,90 @@ def _wrap_hint(text: str, width: int) -> list[str]:
         rest = "   ".join(line.strip() for line in lines[HINT_ROWS - 1 :])
         lines = [*lines[: HINT_ROWS - 1], _clip(" " + rest, width)]
     return [_clip(line, width) for line in lines]
+
+
+def _hint_cells(fragments: StyleAndTextTuples) -> list[tuple[str, str]]:
+    """The characters of a hint, each with the style it was drawn in."""
+    return [(style, character) for style, text in fragments for character in text]
+
+
+def _hint_text(cells: list[tuple[str, str]]) -> str:
+    """The words of the cells, without their styles."""
+    return "".join(character for _style, character in cells)
+
+
+def _hint_fragments(cells: list[tuple[str, str]]) -> StyleAndTextTuples:
+    """The cells as fragments, neighbouring characters of a style joined."""
+    fragments: StyleAndTextTuples = []
+    for style, character in cells:
+        if fragments and fragments[-1][0] == style:
+            fragments[-1] = (style, fragments[-1][1] + character)
+        else:
+            fragments.append((style, character))
+    return fragments
+
+
+def _hint_row(parts: list[list[tuple[str, str]]], base: str) -> list[tuple[str, str]]:
+    """The cells of one line: a space, then the parts three spaces apart."""
+    cells = [(base, " ")]
+    for number, part in enumerate(parts):
+        if number:
+            cells.extend([(base, " ")] * 3)
+        cells.extend(part)
+    return cells
+
+
+def _strip_cells(cells: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """The cells without the whitespace at either end."""
+    start = 0
+    end = len(cells)
+    while start < end and cells[start][1].isspace():
+        start += 1
+    while end > start and cells[end - 1][1].isspace():
+        end -= 1
+    return cells[start:end]
+
+
+def _wrap_hint_fragments(
+    fragments: StyleAndTextTuples, width: int
+) -> list[StyleAndTextTuples]:
+    """A hint of styled parts broken into lines, as _wrap_hint breaks words.
+
+    The parts are the ones the three spaces between them mark out, every line
+    starts with a space, and a hint that needs more lines than HINT_ROWS has
+    its last line cut short with an ellipsis. Each part keeps its own styles;
+    the space a line starts with and the three spaces between parts take the
+    style of the hint's first fragment.
+    """
+    base = fragments[0][0] if fragments else "class:hint"
+    text = "".join(part for _style, part in fragments)
+    lead = len(text) - len(text.lstrip())
+    cells = _hint_cells(fragments)[lead : lead + len(text.strip())]
+    words = _hint_text(cells)
+    parts: list[list[tuple[str, str]]] = []
+    index = 0
+    while True:
+        cut = words.find("   ", index)
+        if cut == -1:
+            parts.append(cells[index:])
+            break
+        parts.append(cells[index:cut])
+        index = cut + 3
+    lines: list[list[tuple[str, str]]] = []
+    current: list[list[tuple[str, str]]] = []
+    for part in parts:
+        joined = "   ".join(_hint_text(each) for each in [*current, part])
+        if current and get_cwidth(" " + joined) > width:
+            lines.append(_hint_row(current, base))
+            current = [part]
+        else:
+            current.append(part)
+    if current:
+        lines.append(_hint_row(current, base))
+    if len(lines) > HINT_ROWS:
+        rest = [_strip_cells(line) for line in lines[HINT_ROWS - 1 :]]
+        lines = [*lines[: HINT_ROWS - 1], _hint_row(rest, base)]
+    return [_clip_fragments(_hint_fragments(line), width) for line in lines]
 
 
 def _reveal(count: int, index: int, top: int, height: int) -> int:

@@ -40,7 +40,14 @@ from soqlrunner.settings import (
     SqlServerEntry,
 )
 from tests.test_sqlserver import FakeConnection
-from soqlrunner.tui import Tui, _clip_fragments, _wrap_hint, ask_config_action
+from soqlrunner.tui import (
+    HintLines,
+    Tui,
+    _clip_fragments,
+    _wrap_hint,
+    _wrap_hint_fragments,
+    ask_config_action,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 TMP_ROOT = PROJECT_ROOT / "tests" / ".tmp"
@@ -3748,6 +3755,115 @@ class WrapHintTest(unittest.TestCase):
         self.assertEqual(len(lines), 3)
         self.assertTrue(lines[-1].endswith("..."))
         self.assertLessEqual(len(lines[-1]), 20)
+
+
+class WrapHintFragmentsTest(unittest.TestCase):
+    """The styled wrapper draws the lines _wrap_hint draws, and keeps styles."""
+
+    TABLE_HINT = (
+        " Enter cell   F8 next   Shift+F8 previous   Ctrl+S save   "
+        "Ctrl+X stop   Ctrl+Left/Right width   Ctrl+0/F9 auto   "
+        "F10 true/false   F1 sort   F12 clear filters   Esc back"
+    )
+
+    def plain(self, line):
+        return "".join(text for _style, text in line)
+
+    def test_a_one_style_hint_lays_out_as_the_plain_wrapper_does(self):
+        for width in range(4, 121):
+            lines = _wrap_hint_fragments([("class:hint", self.TABLE_HINT)], width)
+
+            self.assertEqual(
+                [self.plain(line) for line in lines],
+                _wrap_hint(self.TABLE_HINT, width),
+                width,
+            )
+
+    def test_a_long_one_style_hint_lays_out_as_the_plain_wrapper_does(self):
+        text = "   ".join(f"part {index}" for index in range(10))
+
+        for width in range(4, 121):
+            lines = _wrap_hint_fragments([("class:hint", text)], width)
+
+            self.assertEqual(
+                [self.plain(line) for line in lines], _wrap_hint(text, width), width
+            )
+
+    def test_a_hint_of_two_rows_keeps_its_hotkeys_on_both(self):
+        fragments = [
+            ("class:hint", " Save: "),
+            ("class:hotkey", "R"),
+            ("class:hint", " raw output (.txt)   "),
+            ("class:hotkey", "T"),
+            ("class:hint", " table (.csv)"),
+        ]
+
+        lines = _wrap_hint_fragments(fragments, 40)
+
+        self.assertEqual(
+            [self.plain(line) for line in lines],
+            [" Save: R raw output (.txt)", " T table (.csv)"],
+        )
+        self.assertEqual(
+            [text for style, text in lines[0] if style == "class:hotkey"], ["R"]
+        )
+        self.assertEqual(
+            [text for style, text in lines[1] if style == "class:hotkey"], ["T"]
+        )
+
+    def test_a_hint_too_long_for_three_rows_is_cut_short(self):
+        fragments = []
+        for index in range(10):
+            fragments.append(("class:hint", f"part {index} "))
+            fragments.append(("class:hotkey", "K"))
+            fragments.append(("class:hint", "   " if index < 9 else ""))
+
+        lines = _wrap_hint_fragments(fragments, 20)
+
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(self.plain(lines[-1]).endswith("..."))
+        for line in lines:
+            self.assertLessEqual(len(self.plain(line)), 20)
+            for style, text in line:
+                if text.strip(" .") == "K":
+                    self.assertEqual(style, "class:hotkey")
+
+
+class HintLinesTest(unittest.TestCase):
+    """The hint control draws a one-style hint the way it always did."""
+
+    def test_a_one_style_hint_is_drawn_in_that_one_style(self):
+        control = HintLines(lambda: [("class:hint", " Enter   Esc")])
+
+        content = control.create_content(80, 3)
+
+        self.assertEqual(content.line_count, 1)
+        self.assertEqual(content.get_line(0), [("class:hint", " Enter   Esc")])
+
+    def test_a_one_style_hint_takes_the_rows_it_needs(self):
+        control = HintLines(lambda: [("class:hint", " A one   B two   C three")])
+
+        self.assertEqual(control.preferred_height(12, 3, False, None), 3)
+
+    def test_a_styled_hint_keeps_each_style(self):
+        control = HintLines(
+            lambda: [
+                ("class:hint", " Save: "),
+                ("class:hotkey", "R"),
+                ("class:hint", " raw output"),
+            ]
+        )
+
+        content = control.create_content(80, 3)
+
+        self.assertEqual(
+            content.get_line(0),
+            [
+                ("class:hint", " Save: "),
+                ("class:hotkey", "R"),
+                ("class:hint", " raw output"),
+            ],
+        )
 
 
 class HintOnScreenTest(TuiTestCase):
