@@ -3591,8 +3591,7 @@ class WrapHintTest(unittest.TestCase):
     """A hint is broken into lines that fit the pane."""
 
     TABLE_HINT = (
-        " Enter cell   F8 next   Shift+F8 previous   F2 case   "
-        "F3 regex   F4 hide   F5 table   Ctrl+S save   "
+        " Enter cell   F8 next   Shift+F8 previous   Ctrl+S save   "
         "Ctrl+X stop   Ctrl+Left/Right width   Ctrl+0/F9 auto   "
         "F10 true/false   F1 sort   F12 clear filters   Esc back"
     )
@@ -3766,10 +3765,10 @@ class OutputScopeKeysTest(TuiTestCase):
 
         self.assertIn("[x] all columns", row_text(tui._search_line_text()))
 
-    async def test_the_hint_names_the_key(self):
+    async def test_the_row_names_the_key(self):
         tui = await self.table([])
 
-        self.assertIn("F6 all columns", row_text(tui._output_hint_text()))
+        self.assertIn("F6 [ ] all columns", row_text(tui._search_line_text()))
 
     async def test_a_new_run_opens_column_limited(self):
         tui = await self.table([F6, ESCAPE, CTRL_ENTER, F5])
@@ -4643,7 +4642,7 @@ class StatusRoomTest(TuiTestCase):
 
 
 class OptionRowKeysTest(TuiTestCase):
-    """The key that flips each option sits under its own checkbox."""
+    """Each option's key stands on the row, directly in front of its checkbox."""
 
     RECORDS = '[{"Id": "1", "Name": "alpha"}, {"Id": "2", "Name": "beta"}]'
 
@@ -4658,99 +4657,133 @@ class OptionRowKeysTest(TuiTestCase):
             output=output,
         )
 
-    def assert_keys_under_flags(self, tui):
-        flags = row_text(tui._search_line_text())
-        keys = row_text(tui._search_keys_text())
+    async def test_every_key_stands_in_front_of_its_own_checkbox(self):
+        for chunks in ((), (F5,)):
+            tui = await self.output_tui(chunks)
 
-        for text, key in tui._search_flags():
-            column = flags.index(text)
-            self.assertEqual(keys[column : column + len(key)], key)
+            row = row_text(tui._search_line_text())
 
-    async def test_every_key_starts_under_its_own_flag_in_the_text_view(self):
-        tui = await self.output_tui()
-
-        self.assert_keys_under_flags(tui)
-
-    async def test_every_key_starts_under_its_own_flag_in_the_table(self):
-        tui = await self.output_tui([F5])
-
-        self.assert_keys_under_flags(tui)
+            for text, key in tui._search_flags():
+                self.assertIn(f"{key} {text}", row)
 
     async def test_the_text_view_shows_four_keys(self):
         tui = await self.output_tui()
 
-        keys = row_text(tui._search_keys_text())
+        row = row_text(tui._search_line_text())
 
         for key in ("F2", "F3", "F4", "F5"):
-            self.assertIn(key, keys)
-        self.assertNotIn("F6", keys)
+            self.assertEqual(row.count(key), 1)
+        self.assertNotIn("F6", row)
 
-    async def test_the_table_adds_the_all_columns_key(self):
+    async def test_the_table_shows_five_keys(self):
         tui = await self.output_tui([F5])
 
-        self.assertIn("F6", row_text(tui._search_keys_text()))
+        row = row_text(tui._search_line_text())
 
-    async def test_the_keys_are_drawn_in_the_hint_colour(self):
+        for key in ("F2", "F3", "F4", "F5", "F6"):
+            self.assertEqual(row.count(key), 1)
+
+    async def test_the_keys_are_dim_and_the_boxes_are_not(self):
         tui = await self.output_tui()
+
+        fragments = tui._search_line_text()
 
         self.assertEqual(
-            {style for style, _text in tui._search_keys_text()}, {"class:hint"}
+            [text for style, text in fragments if style == "class:hint"],
+            ["F2", "F3", "F4", "F5"],
         )
-
-    async def test_the_flags_row_is_unchanged(self):
-        tui = await self.output_tui()
-
         self.assertTrue(
-            row_text(tui._search_line_text()).startswith(
-                " [ ] case   [ ] regex   [ ] hide   [ ] table   "
+            any(
+                "[ ] case" in text
+                for style, text in fragments
+                if style != "class:hint"
             )
         )
 
-        tui = await self.output_tui([F5])
-
-        self.assertTrue(
-            row_text(tui._search_line_text()).startswith(
-                " [ ] case   [ ] regex   [ ] hide   [x] table   [ ] all columns   "
+    async def output_screen(self, chunks=()):
+        """Every row of the output view as it is drawn, with no gaps."""
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        with create_pipe_input() as pipe_input:
+            tui = Tui(
+                settings,
+                history,
+                runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+                input=pipe_input,
+                output=DummyOutput(),
             )
-        )
+            task = asyncio.create_task(tui.app.run_async())
+            try:
+                for chunk in [ENTER, ENTER, CTRL_ENTER, *chunks]:
+                    pipe_input.send_text(chunk)
+                    await asyncio.sleep(PAUSE)
+                await asyncio.sleep(PAUSE)
+                screen = tui.app.renderer.last_rendered_screen
+                rows = screen.data_buffer
+                lines = [
+                    "".join(rows[y][x].char for x in sorted(rows[y]))
+                    for y in range(screen.height)
+                ]
+            finally:
+                if tui.app.future is not None and not tui.app.future.done():
+                    tui.app.exit()
+                await task
+        return lines
 
-    async def test_the_keys_line_carries_no_tail(self):
-        tui = await self.output_tui()
-        tui._quit_armed = True
-        tui._copy_failed = True
-
-        keys = row_text(tui._search_keys_text())
-
-        self.assertNotIn("Ctrl+C again to quit", keys)
-        self.assertNotIn("Could not reach the clipboard", keys)
-
-    async def test_a_cut_flags_row_takes_its_keys_with_it(self):
-        tui = await self.output_tui()
-        tui._quit_armed = True
-
-        with mock.patch.object(
-            tui.app.output, "get_size", return_value=Size(rows=40, columns=30)
-        ):
-            flags = row_text(tui._search_line_text())
-            keys = row_text(tui._search_keys_text())
-
-        tail = "   Ctrl+C again to quit"
-        self.assertTrue(flags.endswith(tail))
-        # The tail takes 23 of the 30 columns, so the flags row shows seven
-        # and the keys line may not reach past them.
-        self.assertLessEqual(len(keys), 30 - len(tail))
-        self.assertNotIn("F3", keys)
-
-    async def test_the_keys_line_is_drawn_under_the_flags_row(self):
+    async def test_the_option_row_sits_directly_above_the_hint_line(self):
         for chunks in ((), (F5,)):
-            buffer = StringIO()
-
-            await self.output_tui(chunks, output=PlainTextOutput(buffer))
-
-            lines = buffer.getvalue().splitlines()
+            lines = await self.output_screen(chunks)
             flags_at = next(
                 index for index, line in enumerate(lines) if "[ ] case" in line
             )
 
-            self.assertIn("F2", lines[flags_at + 1])
-            self.assertIn("F3", lines[flags_at + 1])
+            self.assertIn("F2 [ ] case", lines[flags_at])
+            self.assertIn("F8 next", lines[flags_at + 1])
+
+    async def test_the_hint_line_does_not_repeat_the_option_keys(self):
+        tui = await self.output_tui()
+
+        hint = row_text(tui._output_hint_text())
+
+        for word in ("case", "regex", "hide", "table"):
+            self.assertNotIn(word, hint)
+        for key in (
+            "F8 next",
+            "Shift+F8 previous",
+            "Ctrl+S save",
+            "Ctrl+X stop",
+            "Esc back",
+        ):
+            self.assertIn(key, hint)
+
+        tui = await self.output_tui([F5])
+
+        hint = row_text(tui._output_hint_text())
+
+        self.assertNotIn("all columns", hint)
+        for key in (
+            "Enter cell",
+            "F8 next",
+            "Shift+F8 previous",
+            "Ctrl+S save",
+            "Ctrl+X stop",
+            "Ctrl+Left/Right width",
+            "Ctrl+0/F9 auto",
+            "F10 true/false",
+            "F1 sort",
+            "F12 clear filters",
+            "Esc back",
+        ):
+            self.assertIn(key, hint)
+
+    async def test_the_tail_still_wins(self):
+        tui = await self.output_tui()
+        tui._quit_armed = True
+
+        with mock.patch.object(
+            tui.app.output, "get_size", return_value=Size(rows=40, columns=40)
+        ):
+            row = row_text(tui._search_line_text())
+
+        self.assertTrue(row.endswith("   Ctrl+C again to quit"))
+        self.assertIn("...", row)

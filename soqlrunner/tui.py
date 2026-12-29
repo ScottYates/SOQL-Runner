@@ -672,7 +672,6 @@ class Tui:
                 self.output_box,
                 self.search_field,
                 Window(FormattedTextControl(self._search_line_text), height=1),
-                Window(FormattedTextControl(self._search_keys_text), height=1),
                 Window(
                     HintLines(self._output_hint_text),
                     height=Dimension(min=1, max=HINT_ROWS),
@@ -1053,28 +1052,29 @@ class Tui:
             )
         return flags
 
-    def _search_keys_text(self) -> StyleAndTextTuples:
-        """The key under each flag, at the column where its own flag starts."""
-        keys = [key.ljust(get_cwidth(text)) for text, key in self._search_flags()]
-        line = " " + "   ".join(keys)
-        return _clip_fragments([("class:hint", line)], self._status_room())
-
     def _search_line_text(self) -> StyleAndTextTuples:
+        """The option row: each flag with the key that flips it in front of it."""
         view = self._output_view
-        parts = "   ".join(text for text, _key in self._search_flags())
-        parts += f"   {view.match_count()} matches"
+        fragments: StyleAndTextTuples = [("", " ")]
+        for index, (text, key) in enumerate(self._search_flags()):
+            if index:
+                fragments.append(("", "   "))
+            fragments.append(("class:hint", key))
+            fragments.append(("", f" {text}"))
+        rest = f"   {view.match_count()} matches"
         if view.table:
-            parts += "   arrows move the bar"
+            rest += "   arrows move the bar"
             summary = view.filter_summary()
             if summary:
-                parts += f"   filter {summary}"
+                rest += f"   filter {summary}"
             summary = view.sort_summary()
             if summary:
-                parts += f"   {summary}"
+                rest += f"   {summary}"
         note = view.error or view.message
         if note:
-            parts += f"   {note}"
-        return self._status_row([("", " " + parts)])
+            rest += f"   {note}"
+        fragments.append(("", rest))
+        return self._status_row(fragments)
 
     def _output_hint_text(self) -> StyleAndTextTuples:
         if self._save_offer:
@@ -1089,18 +1089,15 @@ class Tui:
             return [
                 (
                     "class:hint",
-                    " Enter cell   F8 next   Shift+F8 previous   F2 case   "
-                    "F3 regex   F4 hide   F5 table   Ctrl+S save   "
+                    " Enter cell   F8 next   Shift+F8 previous   Ctrl+S save   "
                     "Ctrl+X stop   Ctrl+Left/Right width   Ctrl+0/F9 auto   "
-                    "F10 true/false   F1 sort   F6 all columns   "
-                    "F12 clear filters   Esc back",
+                    "F10 true/false   F1 sort   F12 clear filters   Esc back",
                 )
             ]
         return [
             (
                 "class:hint",
-                " Enter next   F8 next   Shift+F8 previous   F2 case   "
-                "F3 regex   F4 hide   F5 table   Ctrl+S save   "
+                " Enter next   F8 next   Shift+F8 previous   Ctrl+S save   "
                 "Ctrl+X stop   Esc back",
             )
         ]
