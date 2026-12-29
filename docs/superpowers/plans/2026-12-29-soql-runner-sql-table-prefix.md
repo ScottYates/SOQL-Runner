@@ -59,6 +59,12 @@ Add these tests to `SqlSaveTest`:
     def styles_of(self, row):
         return {style for style, _text in row}
 
+    def rows_by_text(self, tui):
+        return {
+            row_text(row).strip().removeprefix("> "): self.styles_of(row)
+            for row in tui._sql_rows(10, 60)
+        }
+
     async def test_a_table_without_the_prefix_is_greyed(self):
         connection = FakeConnection(tables=[("dbo", "Orders"), ("dbo", "SFEX_Orders")])
 
@@ -66,11 +72,11 @@ Add these tests to `SqlSaveTest`:
             [ENTER], connection=connection, servers=[self.server()]
         )
 
-        rows = {row_text(row): self.styles_of(row) for row in tui._sql_rows(10, 60)}
+        rows = self.rows_by_text(tui)
 
-        self.assertIn("class:row.dimmed", rows["  dbo.Orders"])
-        self.assertNotIn("class:row.dimmed", rows["  dbo.SFEX_Orders"])
-        self.assertNotIn("class:row.dimmed", rows["  + create a new table"])
+        self.assertIn("class:row.dimmed", rows["dbo.Orders"])
+        self.assertNotIn("class:row.dimmed", rows["dbo.SFEX_Orders"])
+        self.assertNotIn("class:row.dimmed", rows["+ create a new table"])
 
     async def test_a_greyed_row_carries_no_match_highlight(self):
         connection = FakeConnection(tables=[("dbo", "Orders"), ("dbo", "SFEX_Orders")])
@@ -94,9 +100,9 @@ Add these tests to `SqlSaveTest`:
             [ENTER], connection=connection, servers=[self.server()]
         )
 
-        rows = tui._sql_rows(10, 60)
-
-        self.assertNotIn("class:row.dimmed", self.styles_of(rows[1]))
+        self.assertNotIn(
+            "class:row.dimmed", self.rows_by_text(tui)["dbo.sfex_orders"]
+        )
 
     async def test_an_empty_prefix_greys_nothing(self):
         connection = FakeConnection(tables=[("dbo", "Orders")])
