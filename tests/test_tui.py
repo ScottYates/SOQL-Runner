@@ -2789,8 +2789,10 @@ class SqlSaveTest(TuiTestCase):
             settings = replace(settings, servers=tuple(servers))
         return settings
 
-    async def table_tui(self, chunks, connection=None, servers=None):
+    async def table_tui(self, chunks, connection=None, servers=None, prefix=None):
         settings = self.settings_with(servers)
+        if prefix is not None:
+            settings = replace(settings, sql_table_prefix=prefix)
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
         return await self.drive(
             [ENTER, ENTER, CTRL_ENTER, F5, CTRL_S, "s", *chunks],
@@ -2909,17 +2911,17 @@ class SqlSaveTest(TuiTestCase):
         self.assertIn("CREATE TABLE [dbo].[SFEX_Orders]", connection.sql())
         self.assertIn("INSERT INTO [dbo].[SFEX_Orders]", connection.sql())
 
-    async def test_a_table_without_the_prefix_cannot_be_dropped(self):
-        connection = FakeConnection(
-            tables=[("dbo", "Orders")],
-            columns=[("Id", "nvarchar"), ("Name", "nvarchar"), ("Active", "bit")],
-        )
+    async def test_the_drop_guard_still_refuses_a_table_without_the_prefix(self):
+        connection = FakeConnection(tables=[("dbo", "Orders")])
 
         tui = await self.table_tui(
-            [ENTER, DOWN, ENTER, "y", "d"],
-            connection=connection,
-            servers=[self.server()],
+            [ENTER], connection=connection, servers=[self.server()]
         )
+        # The picker can no longer reach this, so the guard is called directly.
+        tui._sql_table = ("dbo", "Orders")
+        tui._sql_state = "mode"
+
+        tui._sql_choose_recreate()
 
         self.assertEqual(tui._sql_state, "mode")
         self.assertEqual(
@@ -3052,16 +3054,135 @@ class SqlSaveTest(TuiTestCase):
         self.assertEqual(tui.sql_name.buffer.cursor_position, 4)
 
     async def test_ctrl_arrows_leave_the_sql_prompt_alone(self):
-        connection = FakeConnection(tables=[("dbo", "Orders")])
+        connection = FakeConnection(tables=[("dbo", "SFEX_Orders")])
 
         tui = await self.table_tui(
-            [ENTER, "Orders", ENTER, CTRL_LEFT],
+            [ENTER, "SFEX_Orders", ENTER, CTRL_LEFT],
             connection=connection,
             servers=[self.server()],
         )
 
         self.assertEqual(tui._sql_state, "verify")
-        self.assertEqual(tui.sql_filter.text, "Orders")
+        self.assertEqual(tui.sql_filter.text, "SFEX_Orders")
+
+    def styles_of(self, row):
+        return {style for style, _text in row}
+
+    def rows_by_text(self, tui):
+        return {
+            row_text(row).strip().removeprefix("> "): self.styles_of(row)
+            for row in tui._sql_rows(10, 60)
+        }
+
+    async def test_a_table_without_the_prefix_is_greyed(self):
+        connection = FakeConnection(tables=[("dbo", "Orders"), ("dbo", "SFEX_Orders")])
+
+        tui = await self.table_tui(
+            [ENTER], connection=connection, servers=[self.server()]
+        )
+
+        rows = self.rows_by_text(tui)
+
+        self.assertIn("class:row.dimmed", rows["dbo.Orders"])
+        self.assertNotIn("class:row.dimmed", rows["dbo.SFEX_Orders"])
+        self.assertNotIn("class:row.dimmed", rows["+ create a new table"])
+
+    async def test_a_greyed_row_carries_no_match_highlight(self):
+        connection = FakeConnection(tables=[("dbo", "Orders"), ("dbo", "SFEX_Orders")])
+
+        tui = await self.table_tui(
+            [ENTER, "Orders"], connection=connection, servers=[self.server()]
+        )
+
+        greyed = [
+            row
+            for row in tui._sql_rows(10, 60)
+            if "class:row.dimmed" in self.styles_of(row)
+        ]
+
+        self.assertTrue(greyed)
+        for row in greyed:
+            self.assertNotIn("class:match.sql", self.styles_of(row))
+
+    async def test_the_match_ignores_case(self):
+        connection = FakeConnection(tables=[("dbo", "sfex_orders")])
+
+        tui = await self.table_tui(
+            [ENTER], connection=connection, servers=[self.server()]
+        )
+
+        self.assertNotIn(
+            "class:row.dimmed", self.rows_by_text(tui)["dbo.sfex_orders"]
+        )
+
+    async def test_an_empty_prefix_greys_nothing(self):
+        connection = FakeConnection(tables=[("dbo", "Orders")])
+
+        tui = await self.table_tui(
+            [ENTER], connection=connection, servers=[self.server()], prefix=""
+        )
+
+        for row in tui._sql_rows(10, 60):
+            self.assertNotIn("class:row.dimmed", self.styles_of(row))
+
+    async def test_a_greyed_row_cannot_be_chosen(self):
+        connection = FakeConnection(tables=[("dbo", "Orders")])
+
+        tui = await self.table_tui(
+            [ENTER, DOWN, ENTER], connection=connection, servers=[self.server()]
+        )
+
+        self.assertEqual(tui._sql_state, "tables")
+        self.assertEqual(
+            tui._sql_message, "only tables starting with SFEX_ can be used"
+        )
+        self.assertEqual(connection.batches, [])
+
+    async def test_the_refusal_goes_when_the_filter_changes(self):
+        connection = FakeConnection(tables=[("dbo", "Orders")])
+
+        tui = await self.table_tui(
+            [ENTER, DOWN, ENTER, "x"], connection=connection, servers=[self.server()]
+        )
+
+        self.assertEqual(tui._sql_message, "")
+
+    async def test_a_prefixed_table_comes_first_even_when_filtered(self):
+        connection = FakeConnection(tables=[("dbo", "Orders"), ("dbo", "SFEX_Orders")])
+
+        tui = await self.table_tui(
+            [ENTER, "Orders"], connection=connection, servers=[self.server()]
+        )
+
+        texts = [match.text for match in tui._sql_matches]
+
+        self.assertLess(texts.index("dbo.SFEX_Orders"), texts.index("dbo.Orders"))
+
+    async def test_the_filter_prompt_names_the_prefix(self):
+        connection = FakeConnection(tables=[("dbo", "Orders")])
+
+        tui = await self.table_tui(
+            [ENTER], connection=connection, servers=[self.server()]
+        )
+
+        self.assertEqual(
+            row_text(tui._sql_filter_prompt()), " tables starting with SFEX_: "
+        )
+
+    async def test_the_filter_prompt_is_plain_on_the_server_list(self):
+        tui = await self.table_tui([], servers=[self.server()])
+
+        self.assertEqual(tui._sql_state, "server")
+        self.assertEqual(row_text(tui._sql_filter_prompt()), " filter ")
+
+    async def test_the_filter_prompt_is_plain_when_the_prefix_is_off(self):
+        connection = FakeConnection(tables=[("dbo", "Orders")])
+
+        tui = await self.table_tui(
+            [ENTER], connection=connection, servers=[self.server()], prefix=""
+        )
+
+        self.assertEqual(row_text(tui._sql_filter_prompt()), " filter ")
 
 
 class HistoryDeleteTest(TuiTestCase):

@@ -104,6 +104,7 @@ STYLE = Style.from_dict(
         "match.sql": "ansicyan bold",
         "match.history": "ansimagenta bold",
         "row.selected": "reverse",
+        "row.dimmed": "fg:#767676",
         "cell.selected": "reverse",
         "cell.space": "bg:#3c3c3c",
         "cell.marked": "bg:#3c3c3c",
@@ -573,7 +574,7 @@ class Tui:
             multiline=False, prompt=self._objects_filter_prompt
         )
         self.sql_filter = TextArea(
-            multiline=False, prompt=[("class:label", " filter ")]
+            multiline=False, prompt=self._sql_filter_prompt
         )
         self.sql_name = TextArea(
             multiline=False, prompt=[("class:label", " table ")]
@@ -1469,20 +1470,38 @@ class Tui:
         height: int,
         width: int,
         area: str,
+        dimmed: Callable[[str], bool] | None = None,
     ) -> list[StyleAndTextTuples]:
         if not matches:
             return [[("", "   (no match)")]]
         rows = []
         for offset, match in enumerate(matches[top : top + height]):
-            rows.append(self._match_row(match, top + offset == index, width, area))
+            rows.append(
+                self._match_row(
+                    match,
+                    top + offset == index,
+                    width,
+                    area,
+                    dimmed is not None and dimmed(match.text),
+                )
+            )
         return rows
 
     def _match_row(
-        self, match: FuzzyMatch, selected: bool, width: int, area: str
+        self,
+        match: FuzzyMatch,
+        selected: bool,
+        width: int,
+        area: str,
+        dimmed: bool = False,
     ) -> StyleAndTextTuples:
         text = _clip(match.text, max(1, width - 2))
-        marked = set(match.positions)
+        # A row that cannot be chosen shows no match highlight at all, so the
+        # whole of it reads as switched off.
+        marked = set() if dimmed else set(match.positions)
         row_class = "class:row.selected" if selected else ""
+        if dimmed:
+            row_class = f"{row_class} class:row.dimmed".strip()
         match_class = f"class:match.{area}"
         fragments: StyleAndTextTuples = [
             (row_class, "> " if selected else "  ")
@@ -2558,9 +2577,14 @@ class Tui:
         self.app.layout.focus(self.sql_filter)
 
     def _refresh_sql_matches(self) -> None:
-        self._sql_matches = fuzzy_filter(self.sql_filter.text, self._sql_items)
+        matches = fuzzy_filter(self.sql_filter.text, self._sql_items)
+        # The tables the tool may use come first, however the filter ranked
+        # them. The sort is stable, so the ranking stands inside each group.
+        matches.sort(key=lambda match: self._sql_dimmed(match.text))
+        self._sql_matches = matches
         self._sql_index = 0
         self._sql_top = 0
+        self._sql_message = ""
 
     def _on_sql_filter_changed(self, _buffer) -> None:
         self._refresh_sql_matches()
@@ -2571,6 +2595,7 @@ class Tui:
         self._sql_top = _reveal(
             count, self._sql_index, self._sql_top, self._sql_height
         )
+        self._sql_message = ""
 
     def _page_sql(self, direction: int) -> None:
         self._move_sql(direction * self._sql_height)
@@ -2593,6 +2618,12 @@ class Tui:
             self._sql_message = ""
             self.sql_name.text = ""
             self.app.layout.focus(self.sql_name)
+            return
+        if not has_prefix(second, self.settings.sql_table_prefix):
+            self._sql_message = (
+                "only tables starting with "
+                f"{self.settings.sql_table_prefix} can be used"
+            )
             return
         self._sql_table = (first, second)
         self._sql_create = False
@@ -2805,6 +2836,20 @@ class Tui:
             return lines
         return []
 
+    def _sql_dimmed(self, text: str) -> bool:
+        """Whether a row of the SQL list is a table the tool may not use."""
+        choice = self._sql_by_text.get(text)
+        if choice is None or choice[0] != "table":
+            return False
+        return not has_prefix(choice[2], self.settings.sql_table_prefix)
+
+    def _sql_filter_prompt(self) -> StyleAndTextTuples:
+        """What sits in front of the SQL filter box: what may be chosen."""
+        prefix = self.settings.sql_table_prefix
+        if self._sql_state == "tables" and prefix:
+            return [("class:label", f" tables starting with {prefix}: ")]
+        return [("class:label", " filter ")]
+
     def _sql_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
         self._sql_height = max(1, height)
         if self._sql_state in ("server", "tables"):
@@ -2815,6 +2860,7 @@ class Tui:
                 height,
                 width,
                 "sql",
+                dimmed=self._sql_dimmed,
             )
         return [
             [("", _clip("   " + line, max(1, width - 2)))]
