@@ -1,7 +1,9 @@
 # The save hotkeys stand out
 
 **Date:** 2026-12-29
-**Status:** approved
+**Status:** approved, and superseded in part by `2026-12-29-soql-runner-hotkeys-and-status-design.md`
+
+> Every key on screen is picked out now, `Esc` included, so the line below that leaves `Esc` dim no longer holds. The rest of this design stands.
 
 ## What this adds
 
