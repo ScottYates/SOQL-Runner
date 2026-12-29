@@ -364,6 +364,12 @@ already has the prefix can be dropped and made again. A prefix written with
 nothing after it turns the rule off, which lets the tool drop any table you
 pick, so leave the prefix in place unless you mean it.
 
+The picker lists every table in the database, the ones with the prefix first,
+but only a table whose name starts with the prefix can be chosen. The others
+are shown in a darker grey, and the filter box says which prefix is in force.
+A prefix written as nothing turns this off as well, so every table can be
+chosen.
+
 Dropping a table and making it again replaces its columns and types with the
 ones worked out from the rows being sent. It is one transaction, so a send
 that fails leaves the table as it was.
