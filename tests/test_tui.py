@@ -43,12 +43,14 @@ from tests.test_sqlserver import FakeConnection
 from soqlrunner.tui import (
     HintLines,
     STYLE,
+    StatusLines,
     Tui,
     _clip_fragments,
     _config_action_text,
     _hotkey_fragments,
     _wrap_hint,
     _wrap_hint_fragments,
+    _wrap_status_fragments,
     ask_config_action,
 )
 
@@ -1101,15 +1103,18 @@ class MainLayoutTest(TuiTestCase):
 
         row = tui.login_box.height
         editor = tui.editor_box.height
+        strip = tui._main_strip_rows(80)
 
-        # The headless terminal is 40 rows. The title, the status line and the
-        # hint line take three, and the row and the editor share the rest.
-        self.assertEqual(row + editor, 40 - 3)
+        # The headless terminal is 40 rows and 80 columns. The title takes one
+        # row, the status line one and the hint line two, because its text does
+        # not fit one row; the row and the editor share the rest.
+        self.assertEqual(strip, 4)
+        self.assertEqual(row + editor, 40 - strip)
         self.assertEqual(row, 12)
-        self.assertEqual(editor, 25)
+        self.assertEqual(editor, 24)
 
     async def test_the_row_is_a_third_at_every_height(self):
-        for rows, row, editor in ((30, 9, 18), (24, 7, 14), (20, 5, 12), (16, 4, 9)):
+        for rows, row, editor in ((30, 8, 18), (24, 6, 14), (20, 5, 11), (16, 4, 8)):
             with self.subTest(rows=rows):
                 tui = await self.drive([], output=ShortOutput(rows))
 
@@ -1117,7 +1122,7 @@ class MainLayoutTest(TuiTestCase):
                 self.assertEqual(tui.editor_box.height, editor)
 
     async def test_the_row_keeps_four_rows_when_a_third_is_less(self):
-        for rows, editor in ((14, 7), (13, 6)):
+        for rows, editor in ((14, 6), (13, 5)):
             with self.subTest(rows=rows):
                 tui = await self.drive([], output=ShortOutput(rows))
 
@@ -1141,10 +1146,19 @@ class MainLayoutTest(TuiTestCase):
         self.assertLessEqual(abs(history - 2 * login), 2)
 
     async def test_the_editor_keeps_its_three_lines_on_a_short_terminal(self):
-        tui = await self.drive([], output=ShortOutput(12))
+        tui = await self.drive([], output=ShortOutput(13))
 
         self.assertEqual(tui.editor_box.height, 5)
         self.assertEqual(tui.login_box.height, 4)
+
+    async def test_twelve_rows_leaves_no_room_for_the_boxes(self):
+        tui = await self.drive([], output=ShortOutput(12))
+
+        # The strip takes four rows at this width and the editor keeps its
+        # five, so the row of boxes has nothing left to be drawn in. Nothing
+        # on the status bar is cut short to make room for it.
+        self.assertEqual(tui.editor_box.height, 5)
+        self.assertEqual(tui.login_box.height, 1)
 
     async def test_the_boxes_are_drawn_side_by_side_with_the_editor_below(self):
         buffer = StringIO()
@@ -1484,6 +1498,10 @@ class HistoryPreviewTest(TuiTestCase):
 
         self.assertEqual(tui.editor.text, query)
         frame = "".join(buffer.getvalue().split())
+        # The editor wraps the query across its rows, and the rails between
+        # those rows are not part of the text.
+        for rail in "│┌┐└┘─":
+            frame = frame.replace(rail, "")
         self.assertIn("".join(query.split()), frame)
 
     async def test_esc_from_the_editor_shows_the_row_at_once(self):
@@ -4160,6 +4178,96 @@ class HotkeyRowsTest(TuiTestCase):
             " R retry   O open config folder   any other key exit", row_text(fragments)
         )
 
+class WrapStatusFragmentsTest(unittest.TestCase):
+    """A status row keeps every word: it wraps instead of being cut."""
+
+    def plain(self, line):
+        return "".join(text for _style, text in line)
+
+    def test_a_row_that_fits_stays_on_one_line(self):
+        lines = _wrap_status_fragments([("", " 4 fields   1 in the query")], 80)
+
+        self.assertEqual(
+            [self.plain(line) for line in lines], [" 4 fields   1 in the query"]
+        )
+
+    def test_a_part_that_fits_a_row_of_its_own_is_kept_whole(self):
+        fragments = [
+            ("", " 4 fields   1 in the query"),
+            ("class:status.warn", "   "),
+            ("class:hotkey", "Ctrl+C"),
+            ("class:status.warn", " again to quit"),
+        ]
+
+        lines = _wrap_status_fragments(fragments, 30)
+
+        self.assertEqual(
+            [self.plain(line) for line in lines],
+            [" 4 fields   1 in the query", " Ctrl+C again to quit"],
+        )
+
+    def test_a_part_too_long_for_the_row_is_broken_at_its_spaces(self):
+        text = " Will run: python C:/work/export.py --login ABC-DEV-UAT"
+
+        lines = _wrap_status_fragments([("", text)], 30)
+
+        self.assertEqual(
+            " ".join(self.plain(line) for line in lines).split(), text.split()
+        )
+        self.assertGreater(len(lines), 1)
+
+    def test_a_key_keeps_its_style_on_every_row(self):
+        fragments = [
+            ("", " {arrows} move the bar and "),
+            ("class:hotkey", "F8"),
+            ("", " goes to the next one"),
+        ]
+
+        lines = _wrap_status_fragments(fragments, 20)
+
+        self.assertGreater(len(lines), 1)
+        for line in lines:
+            for style, text in line:
+                if text.strip() in ("arrows", "F8"):
+                    self.assertEqual(style, "class:hotkey")
+
+    def test_a_word_too_long_for_the_row_is_cut_short(self):
+        lines = _wrap_status_fragments([("", " Will run: " + "x" * 100)], 40)
+
+        self.assertTrue(self.plain(lines[-1]).endswith("..."))
+
+    def test_a_row_that_needs_more_than_three_lines_is_cut_short(self):
+        text = "   ".join(f"part {index} word" for index in range(20))
+
+        lines = _wrap_status_fragments([("", text)], 20)
+
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(self.plain(lines[-1]).endswith("..."))
+
+    def test_no_line_is_wider_than_the_pane(self):
+        text = "   ".join(f"part {index} word" for index in range(20))
+
+        for width in (10, 20, 40, 80):
+            for line in _wrap_status_fragments([("", text)], width):
+                self.assertLessEqual(len(self.plain(line)), width)
+
+
+class StatusLinesTest(unittest.TestCase):
+    """The status control takes the rows its text needs."""
+
+    def test_a_row_that_fits_is_one_row(self):
+        control = StatusLines(lambda: [("", " 4 fields   1 in the query")])
+
+        content = control.create_content(80, 3)
+
+        self.assertEqual(content.line_count, 1)
+        self.assertEqual(content.get_line(0), [("", " 4 fields   1 in the query")])
+
+    def test_the_height_is_the_rows_the_text_needs(self):
+        control = StatusLines(lambda: [("", " A one   B two   C three")])
+
+        self.assertEqual(control.preferred_height(12, 3, False, None), 3)
+
 class HintLinesTest(unittest.TestCase):
     """The hint control draws a one-style hint the way it always did."""
 
@@ -4798,49 +4906,46 @@ class ClipFragmentsTest(unittest.TestCase):
 
 
 class StatusTailTest(TuiTestCase):
-    """The status line keeps its tail: nothing pushes the hint off the end."""
+    """A status row keeps its tail and loses no word: the row wraps instead."""
 
     async def main_tui(self):
         settings = make_settings(self.tmp)
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
         return await self.drive([ENTER, ENTER], settings=settings, history=history)
 
-    async def test_the_hint_survives_a_status_line_too_long_for_it(self):
+    async def test_a_row_too_long_for_one_row_keeps_every_word(self):
         tui = await self.main_tui()
-        tui._status = "Will run: " + "x" * 100
+        tui._status = (
+            "Will run: python C:/work/export.py --login ABC-DEV-UAT "
+            "--soql SELECT Id FROM Account"
+        )
         tui._quit_armed = True
 
-        with mock.patch.object(
-            tui.app.output, "get_size", return_value=Size(rows=40, columns=40)
-        ):
-            row = row_text(tui._status_text())
+        rows = StatusLines(tui._status_text).create_content(40, 3)
+        lines = [row_text(rows.get_line(index)) for index in range(rows.line_count)]
 
-        self.assertTrue(row.endswith("   Ctrl+C again to quit"))
-        self.assertIn("...", row)
-        self.assertEqual(len(row), 40)
+        self.assertGreater(len(lines), 1)
+        self.assertEqual(
+            " ".join(lines).split(),
+            [*tui._status.split(), "Ctrl+C", "again", "to", "quit"],
+        )
+        self.assertNotIn("...", " ".join(lines))
 
-    async def test_the_tail_is_cut_when_the_row_cannot_hold_it(self):
+    async def test_the_tail_sits_at_the_end_of_the_last_row(self):
         tui = await self.main_tui()
-        tui._status = "Will run: " + "x" * 100
+        tui._status = "Will run: python C:/work/export.py --login ABC-DEV-UAT"
         tui._quit_armed = True
 
-        with mock.patch.object(
-            tui.app.output, "get_size", return_value=Size(rows=40, columns=10)
-        ):
-            row = row_text(tui._status_text())
+        rows = StatusLines(tui._status_text).create_content(40, 3)
+        lines = [row_text(rows.get_line(index)) for index in range(rows.line_count)]
 
-        self.assertEqual(row, "   Ctrl...")
+        self.assertTrue(lines[-1].endswith("Ctrl+C again to quit"))
 
     async def test_a_row_with_no_tail_is_left_alone(self):
         tui = await self.main_tui()
-        tui._status = "Will run: " + "x" * 100
+        tui._status = "Will run: " + "x" * 10
 
-        with mock.patch.object(
-            tui.app.output, "get_size", return_value=Size(rows=40, columns=40)
-        ):
-            row = row_text(tui._status_text())
-
-        self.assertEqual(row, " Will run: " + "x" * 100)
+        self.assertEqual(row_text(tui._status_text()), " Will run: xxxxxxxxxx")
 
 
 class CopyFailureNoteTest(TuiTestCase):
@@ -5174,39 +5279,7 @@ class MarkedColumnsTest(TuiTestCase):
         self.assertEqual(switch.set.call_args_list, [mock.call(True), mock.call(False)])
 
 
-class StatusRoomTest(TuiTestCase):
-    """A status row's own text is cut to the columns the tail leaves."""
 
-    async def main_tui(self):
-        settings = make_settings(self.tmp)
-        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
-        return await self.drive([ENTER, ENTER], settings=settings, history=history)
-
-    async def test_the_room_is_the_whole_row_without_a_tail(self):
-        tui = await self.main_tui()
-
-        with mock.patch.object(
-            tui.app.output, "get_size", return_value=Size(rows=40, columns=40)
-        ):
-            self.assertEqual(tui._status_room(), 40)
-
-    async def test_the_room_is_the_row_less_the_tail(self):
-        tui = await self.main_tui()
-        tui._quit_armed = True
-
-        with mock.patch.object(
-            tui.app.output, "get_size", return_value=Size(rows=40, columns=40)
-        ):
-            self.assertEqual(tui._status_room(), 40 - len("   Ctrl+C again to quit"))
-
-    async def test_the_room_is_nothing_when_the_tail_fills_the_row(self):
-        tui = await self.main_tui()
-        tui._quit_armed = True
-
-        with mock.patch.object(
-            tui.app.output, "get_size", return_value=Size(rows=40, columns=10)
-        ):
-            self.assertEqual(tui._status_room(), 0)
 
 
 class OptionRowKeysTest(TuiTestCase):
@@ -5298,15 +5371,18 @@ class OptionRowKeysTest(TuiTestCase):
                 await task
         return lines
 
-    async def test_the_option_row_sits_directly_above_the_hint_line(self):
+    async def test_the_option_row_sits_above_the_hint_line(self):
         for chunks in ((), (F5,)):
             lines = await self.output_screen(chunks)
             flags_at = next(
                 index for index, line in enumerate(lines) if "[ ] case" in line
             )
+            hint_at = next(
+                index for index, line in enumerate(lines) if "F8 next" in line
+            )
 
             self.assertIn("F2 [ ] case", lines[flags_at])
-            self.assertIn("F8 next", lines[flags_at + 1])
+            self.assertLess(flags_at, hint_at)
 
     async def test_the_hint_line_does_not_repeat_the_option_keys(self):
         tui = await self.output_tui()
@@ -5344,14 +5420,11 @@ class OptionRowKeysTest(TuiTestCase):
         ):
             self.assertIn(key, hint)
 
-    async def test_the_tail_still_wins(self):
+    async def test_the_tail_is_appended_whole(self):
         tui = await self.output_tui()
         tui._quit_armed = True
 
-        with mock.patch.object(
-            tui.app.output, "get_size", return_value=Size(rows=40, columns=40)
-        ):
-            row = row_text(tui._search_line_text())
+        row = row_text(tui._search_line_text())
 
         self.assertTrue(row.endswith("   Ctrl+C again to quit"))
-        self.assertIn("...", row)
+        self.assertNotIn("...", row)

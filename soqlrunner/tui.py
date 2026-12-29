@@ -49,8 +49,8 @@ from .scriptdef import build_argv, build_objects_argv, build_schema_argv, descri
 from .settings import ObjectsEntry, SchemaEntry, ScriptEntry, Settings, SqlServerEntry
 from .soql import add_fields, field_names, remove_fields, set_table, table_name
 
-# Rows the main view always spends outside the two lists: the title line, the
-# status line and the hint line.
+# The rows a main view spends outside the two lists when nothing says
+# otherwise: the title line, the status line and the hint line.
 FIXED_ROWS = 3
 # The editor box needs its top and bottom lines and three lines of text.
 EDITOR_BOX_ROWS = 5
@@ -198,6 +198,36 @@ class HintLines(UIControl):
         )
 
 
+class StatusLines(UIControl):
+    """Draws a status row wrapped to the width it is given.
+
+    The row takes the rows it needs, up to HINT_ROWS, and no word is cut short
+    before that.
+    """
+
+    def __init__(self, row: Callable[[], StyleAndTextTuples]) -> None:
+        self._row = row
+
+    def _rows(self, width: int) -> list[StyleAndTextTuples]:
+        return _wrap_status_fragments(self._row(), width)
+
+    def preferred_height(
+        self,
+        width: int,
+        max_available_height: int,
+        wrap_lines: bool,
+        get_line_prefix,
+    ) -> int:
+        return len(self._rows(width))
+
+    def create_content(self, width: int, height: int) -> UIContent:
+        rows = self._rows(width)
+        return UIContent(
+            get_line=lambda index: rows[index] if index < len(rows) else [],
+            line_count=len(rows),
+            show_cursor=False,
+        )
+
 def _every_row(dimension: Dimension) -> Dimension:
     """The same dimension, preferring every row it is offered."""
     return Dimension(
@@ -228,10 +258,23 @@ class OneThirdRow(VSplit):
     prompt_toolkit hands out every child's minimum first and only then shares
     what is left by weight, so a weight of one against two is not a third. An
     exact height is.
+
+    The rows the rest of the view spends are asked for rather than assumed,
+    because the status line and the hint line take the rows their text needs.
     """
 
+    def __init__(
+        self,
+        children: list,
+        fixed_rows: Callable[[int], int] | None = None,
+    ) -> None:
+        super().__init__(children)
+        self._fixed_rows = (
+            fixed_rows if fixed_rows is not None else (lambda width: FIXED_ROWS)
+        )
+
     def preferred_height(self, width: int, max_available_height: int) -> Dimension:
-        room = max_available_height - FIXED_ROWS
+        room = max_available_height - self._fixed_rows(width)
         if room < ROW_BOX_ROWS + EDITOR_BOX_ROWS:
             # Too short for both boxes to be drawn: the editor keeps its rows
             # and the row takes what is left, which is what it has always done.
@@ -496,6 +539,97 @@ def _wrap_hint_fragments(
         lines = [*lines[: HINT_ROWS - 1], _hint_row(rest, base)]
     return [_clip_fragments(_hint_fragments(line), width) for line in lines]
 
+
+def _status_parts(fragments: StyleAndTextTuples) -> list[list[tuple[str, str]]]:
+    """The parts of a status row: the ones the three spaces between them mark out."""
+    text = "".join(part for _style, part in fragments)
+    lead = len(text) - len(text.lstrip())
+    cells = _hint_cells(fragments)[lead : lead + len(text.strip())]
+    words = _hint_text(cells)
+    parts: list[list[tuple[str, str]]] = []
+    index = 0
+    while True:
+        cut = words.find("   ", index)
+        if cut == -1:
+            parts.append(cells[index:])
+            break
+        parts.append(cells[index:cut])
+        index = cut + 3
+    return parts
+
+
+def _status_words(part: list[tuple[str, str]]) -> list[list[tuple[str, str]]]:
+    """The words of a part, every character keeping the style it was drawn in."""
+    words: list[list[tuple[str, str]]] = []
+    current: list[tuple[str, str]] = []
+    for style, character in part:
+        if character == " ":
+            if current:
+                words.append(current)
+                current = []
+            continue
+        current.append((style, character))
+    if current:
+        words.append(current)
+    return words
+
+
+def _cells_width(cells: list[tuple[str, str]]) -> int:
+    """The columns the cells take."""
+    return get_cwidth(_hint_text(cells))
+
+
+def _wrap_status_fragments(
+    fragments: StyleAndTextTuples, width: int
+) -> list[StyleAndTextTuples]:
+    """A status row broken into lines, every word kept.
+
+    The parts are the ones the three spaces between them mark out, as they are
+    for a hint, and a part that fits a row of its own is kept whole. A part too
+    long for the row is broken at its spaces across rows, so no word is cut
+    short. A row that needs more lines than HINT_ROWS has its last line cut
+    with an ellipsis. Every line starts with a space, and the styles are the
+    ones the text was written with.
+    """
+    base = fragments[0][0] if fragments else ""
+    lines: list[list[tuple[str, str]]] = []
+    current: list[tuple[str, str]] = [(base, " ")]
+    used = 1
+
+    def newline() -> None:
+        nonlocal current, used
+        lines.append(current)
+        current = [(base, " ")]
+        used = 1
+
+    for part in _status_parts(fragments):
+        words = _status_words(part)
+        if not words:
+            continue
+        whole = sum(_cells_width(word) for word in words) + len(words) - 1
+        if used > 1 and used + 3 + whole > width and 1 + whole <= width:
+            newline()
+        for position, word in enumerate(words):
+            gap = 0 if used == 1 else (3 if position == 0 else 1)
+            if used > 1 and used + gap + _cells_width(word) > width:
+                newline()
+                gap = 0
+            if gap:
+                current.extend([(base, " ")] * gap)
+                used += gap
+            current.extend(word)
+            used += _cells_width(word)
+    if used > 1 or not lines:
+        lines.append(current)
+    if len(lines) > HINT_ROWS:
+        rest = [_strip_cells(line) for line in lines[HINT_ROWS - 1 :]]
+        joined = [(base, " ")]
+        for number, line in enumerate(rest):
+            if number:
+                joined.extend([(base, " ")] * 3)
+            joined.extend(line)
+        lines = [*lines[: HINT_ROWS - 1], joined]
+    return [_clip_fragments(_hint_fragments(line), width) for line in lines]
 
 def _hotkey_fragments(text: str, style: str = "class:hint") -> StyleAndTextTuples:
     """The text as fragments, every key written in braces in class:hotkey.
@@ -785,17 +919,32 @@ class Tui:
         main = HSplit(
             [
                 Window(FormattedTextControl(self._title_text), height=1),
-                OneThirdRow([self.login_box, self.history_box]),
+                OneThirdRow(
+                    [self.login_box, self.history_box],
+                    fixed_rows=self._main_strip_rows,
+                ),
                 self.editor_box,
-                Window(FormattedTextControl(self._status_text), height=1),
-                Window(HintLines(self._hint_text), height=1),
+                Window(
+                    StatusLines(self._status_text),
+                    height=Dimension(min=1, max=HINT_ROWS),
+                    dont_extend_height=True,
+                ),
+                Window(
+                    HintLines(self._hint_text),
+                    height=Dimension(min=1, max=HINT_ROWS),
+                    dont_extend_height=True,
+                ),
             ]
         )
         output_view = HSplit(
             [
                 self.output_box,
                 self.search_field,
-                Window(FormattedTextControl(self._search_line_text), height=1),
+                Window(
+                    StatusLines(self._search_line_text),
+                    height=Dimension(min=1, max=HINT_ROWS),
+                    dont_extend_height=True,
+                ),
                 Window(
                     HintLines(self._output_hint_text),
                     height=Dimension(min=1, max=HINT_ROWS),
@@ -807,7 +956,11 @@ class Tui:
             [
                 self.fields_box,
                 self.fields_filter,
-                Window(FormattedTextControl(self._fields_status_text), height=1),
+                Window(
+                    StatusLines(self._fields_status_text),
+                    height=Dimension(min=1, max=HINT_ROWS),
+                    dont_extend_height=True,
+                ),
                 Window(
                     HintLines(self._fields_hint_text),
                     height=Dimension(min=1, max=HINT_ROWS),
@@ -818,7 +971,11 @@ class Tui:
         cell_view = HSplit(
             [
                 self.cell_box,
-                Window(FormattedTextControl(self._cell_legend_text), height=1),
+                Window(
+                    StatusLines(self._cell_legend_text),
+                    height=Dimension(min=1, max=HINT_ROWS),
+                    dont_extend_height=True,
+                ),
                 Window(
                     HintLines(self._cell_hint_text),
                     height=Dimension(min=1, max=HINT_ROWS),
@@ -830,7 +987,11 @@ class Tui:
             [
                 self.objects_box,
                 self.objects_filter,
-                Window(FormattedTextControl(self._objects_status_text), height=1),
+                Window(
+                    StatusLines(self._objects_status_text),
+                    height=Dimension(min=1, max=HINT_ROWS),
+                    dont_extend_height=True,
+                ),
                 Window(
                     HintLines(self._objects_hint_text),
                     height=Dimension(min=1, max=HINT_ROWS),
@@ -845,7 +1006,11 @@ class Tui:
                 ConditionalContainer(
                     self.sql_name, filter=Condition(lambda: self._sql_state == "name")
                 ),
-                Window(FormattedTextControl(self._sql_status_text), height=1),
+                Window(
+                    StatusLines(self._sql_status_text),
+                    height=Dimension(min=1, max=HINT_ROWS),
+                    dont_extend_height=True,
+                ),
                 Window(
                     HintLines(self._sql_hint_text),
                     height=Dimension(min=1, max=HINT_ROWS),
@@ -1058,26 +1223,21 @@ class Tui:
         tail.extend(self._quit_hint())
         return tail
 
-    def _status_room(self) -> int:
-        """The columns a status row's own text may use."""
-        width = self.app.output.get_size().columns
-        tail = self._status_tail()
-        if not tail:
-            return width
-        tail_width = sum(get_cwidth(text) for _style, text in tail)
-        if tail_width >= width:
-            return 0
-        return width - tail_width
+    def _main_strip_rows(self, width: int) -> int:
+        """The rows the main view spends outside the two lists at this width.
+
+        The title takes one, and the status line and the hint line take the
+        rows their text needs.
+        """
+        return (
+            1
+            + len(_wrap_status_fragments(self._status_text(), width))
+            + len(_wrap_hint_fragments(self._hint_text(), width))
+        )
 
     def _status_row(self, fragments: StyleAndTextTuples) -> StyleAndTextTuples:
-        """A status line: its own text cut short to leave room for the tail."""
-        tail = self._status_tail()
-        if not tail:
-            return fragments
-        room = self._status_room()
-        if room <= 0:
-            return _clip_fragments(tail, self.app.output.get_size().columns)
-        return [*_clip_fragments(fragments, room), *tail]
+        """A status row: its own text, then the tail, wrapped by the control."""
+        return [*fragments, *self._status_tail()]
 
     def _status_text(self) -> StyleAndTextTuples:
         if self._message:
