@@ -86,6 +86,7 @@ STYLE = Style.from_dict(
         "label": "dim",
         "idle": "dim",
         "hint": "dim",
+        "hotkey": "ansicyan bold",
         "status.warn": "ansiyellow",
         "border.login": "ansicyan",
         "border.login.focus": "ansicyan bold",
@@ -1168,11 +1169,13 @@ class Tui:
     def _output_hint_text(self) -> StyleAndTextTuples:
         if self._save_offer:
             return [
-                (
-                    "class:hint",
-                    " Save: R raw output (.txt)   T table (.csv)   "
-                    "S SQL Server   Esc cancel",
-                )
+                ("class:hint", " Save: "),
+                ("class:hotkey", "R"),
+                ("class:hint", " raw output (.txt)   "),
+                ("class:hotkey", "T"),
+                ("class:hint", " table (.csv)   "),
+                ("class:hotkey", "S"),
+                ("class:hint", " SQL Server   Esc cancel"),
             ]
         if self._output_view.table:
             return [

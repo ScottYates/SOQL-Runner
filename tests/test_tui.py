@@ -42,6 +42,7 @@ from soqlrunner.settings import (
 from tests.test_sqlserver import FakeConnection
 from soqlrunner.tui import (
     HintLines,
+    STYLE,
     Tui,
     _clip_fragments,
     _wrap_hint,
@@ -3191,6 +3192,62 @@ class SqlSaveTest(TuiTestCase):
 
         self.assertEqual(row_text(tui._sql_filter_prompt()), " filter ")
 
+
+class SaveHotkeysTest(TuiTestCase):
+    """The save line picks out the three keys that choose a save."""
+
+    RECORDS = '[{"Id": "1", "Name": "a"}]'
+    OFFER = " Save: R raw output (.txt)   T table (.csv)   S SQL Server   Esc cancel"
+
+    async def offer(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        return await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F5, CTRL_S],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+        )
+
+    async def test_the_three_keys_are_hotkeys(self):
+        tui = await self.offer()
+
+        keys = [
+            text
+            for style, text in tui._output_hint_text()
+            if style == "class:hotkey"
+        ]
+
+        self.assertEqual(keys, ["R", "T", "S"])
+
+    async def test_no_other_character_is_a_hotkey(self):
+        tui = await self.offer()
+
+        styled = "".join(
+            text
+            for style, text in tui._output_hint_text()
+            if style == "class:hotkey"
+        )
+
+        self.assertEqual(styled, "RTS")
+
+    async def test_esc_stays_dim(self):
+        tui = await self.offer()
+
+        styles = [style for style, text in tui._output_hint_text() if "Esc" in text]
+
+        self.assertEqual(styles, ["class:hint"])
+
+    async def test_the_line_still_reads_the_same(self):
+        tui = await self.offer()
+
+        self.assertEqual(row_text(tui._output_hint_text()), self.OFFER)
+
+    async def test_the_hotkey_style_is_bold_cyan(self):
+        attrs = STYLE.get_attrs_for_style_str("class:hotkey")
+
+        self.assertEqual(attrs.color, "ansicyan")
+        self.assertTrue(attrs.bold)
 
 class HistoryDeleteTest(TuiTestCase):
     """Ctrl+Delete takes the query under the history bar out of the file."""
