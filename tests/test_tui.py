@@ -45,6 +45,7 @@ from soqlrunner.tui import (
     STYLE,
     Tui,
     _clip_fragments,
+    _config_action_text,
     _hotkey_fragments,
     _wrap_hint,
     _wrap_hint_fragments,
@@ -2950,7 +2951,10 @@ class SqlSaveTest(TuiTestCase):
             servers=[self.server()],
         )
 
-        self.assertIn("D drop and recreate", " ".join(tui._sql_prompt_lines()))
+        self.assertIn(
+            "D drop and recreate",
+            " ".join(row_text(line) for line in tui._sql_prompt_lines()),
+        )
 
     async def test_a_missing_column_stops_the_send(self):
         connection = FakeConnection(
@@ -3002,7 +3006,7 @@ class SqlSaveTest(TuiTestCase):
 
         def spy(self, done, total):
             result = original(self, done, total)
-            seen.append(" ".join(self._sql_prompt_lines()))
+            seen.append(" ".join(row_text(line) for line in self._sql_prompt_lines()))
             return result
 
         with mock.patch.object(Tui, "_sql_report_progress", spy):
@@ -4080,6 +4084,81 @@ class HotkeyHintsTest(TuiTestCase):
 
         self.assertEqual(self.keys(fragments), [])
         self.assertEqual(row_text(fragments), " Enter a SOQL query first.")
+
+class HotkeyRowsTest(TuiTestCase):
+    """The keys on the rows that are not hint lines are hotkeys too."""
+
+    RECORDS = '[{"Id": "1", "Name": "a"}]'
+
+    def keys(self, fragments):
+        return [text for style, text in fragments if style == "class:hotkey"]
+
+    async def output_tui(self, chunks=()):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        return await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+        )
+
+    async def test_the_option_row_marks_its_keys_and_arrows(self):
+        tui = await self.output_tui([F5])
+
+        fragments = tui._search_line_text()
+
+        self.assertEqual(
+            self.keys(fragments), ["F2", "F3", "F4", "F5", "F6", "arrows"]
+        )
+        self.assertIn("arrows move the bar", row_text(fragments))
+
+    async def test_a_note_in_the_option_row_is_not_marked(self):
+        tui = await self.output_tui()
+        tui._output_view.message = "not a true/false column"
+
+        fragments = tui._search_line_text()
+
+        self.assertEqual(self.keys(fragments), ["F2", "F3", "F4", "F5"])
+        self.assertIn("not a true/false column", row_text(fragments))
+
+    async def test_the_quit_note_marks_ctrl_c(self):
+        tui = await self.drive([])
+        tui._quit_armed = True
+
+        fragments = tui._status_text()
+
+        self.assertEqual(self.keys(fragments), ["Ctrl+C"])
+        self.assertEqual(
+            [text for style, text in fragments if style == "class:status.warn"],
+            ["   ", " again to quit"],
+        )
+
+    async def test_the_sql_prompt_lines_mark_their_keys(self):
+        tui = await self.drive([])
+        tui._sql_state = "verify"
+        tui._sql_table = ("dbo", "SFEX_Orders")
+        tui._sql_entry = None
+
+        lines = tui._sql_prompt_lines()
+
+        self.assertEqual(
+            [self.keys(line) for line in lines],
+            [[], [], ["Y", "N", "Esc"]],
+        )
+        self.assertIn("Y use it   N choose another   Esc cancel", row_text(lines[2]))
+
+    async def test_the_configuration_screen_marks_its_keys(self):
+        fragments = _config_action_text(
+            Path("C:/work/soql-runner.ini"), "file not found", ""
+        )
+
+        self.assertEqual(
+            [text for style, text in fragments if style == "class:hotkey"], ["R", "O"]
+        )
+        self.assertIn(
+            " R retry   O open config folder   any other key exit", row_text(fragments)
+        )
 
 class HintLinesTest(unittest.TestCase):
     """The hint control draws a one-style hint the way it always did."""
@@ -5172,20 +5251,20 @@ class OptionRowKeysTest(TuiTestCase):
         for key in ("F2", "F3", "F4", "F5", "F6"):
             self.assertEqual(row.count(key), 1)
 
-    async def test_the_keys_are_dim_and_the_boxes_are_not(self):
+    async def test_the_keys_are_hotkeys_and_the_boxes_are_not(self):
         tui = await self.output_tui()
 
         fragments = tui._search_line_text()
 
         self.assertEqual(
-            [text for style, text in fragments if style == "class:hint"],
+            [text for style, text in fragments if style == "class:hotkey"],
             ["F2", "F3", "F4", "F5"],
         )
         self.assertTrue(
             any(
                 "[ ] case" in text
                 for style, text in fragments
-                if style != "class:hint"
+                if style != "class:hotkey"
             )
         )
 

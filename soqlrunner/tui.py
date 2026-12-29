@@ -521,6 +521,16 @@ def _hotkey_fragments(text: str, style: str = "class:hint") -> StyleAndTextTuple
     return fragments
 
 
+def _indent_fragments(
+    fragments: StyleAndTextTuples, text: str
+) -> StyleAndTextTuples:
+    """The fragments with text put in front of the first one."""
+    if not fragments:
+        return [("", text)]
+    style, first = fragments[0]
+    return [(style, text + first), *fragments[1:]]
+
+
 def _reveal(count: int, index: int, top: int, height: int) -> int:
     """The first row to draw so the bar is visible, moving the window only at the edges."""
     most = max(count - height, 0)
@@ -1034,7 +1044,11 @@ class Tui:
         """What a status line adds while one more Ctrl+C would quit."""
         if not self._quit_armed:
             return []
-        return [("class:status.warn", "   Ctrl+C again to quit")]
+        return [
+            ("class:status.warn", "   "),
+            ("class:hotkey", "Ctrl+C"),
+            ("class:status.warn", " again to quit"),
+        ]
 
     def _status_tail(self) -> StyleAndTextTuples:
         """What every status line adds at its end: a failed copy, then the hint."""
@@ -1173,21 +1187,20 @@ class Tui:
         for index, (text, key) in enumerate(self._search_flags()):
             if index:
                 fragments.append(("", "   "))
-            fragments.append(("class:hint", key))
+            fragments.append(("class:hotkey", key))
             fragments.append(("", f" {text}"))
-        rest = f"   {view.match_count()} matches"
+        fragments.extend(_hotkey_fragments(f"   {view.match_count()} matches", ""))
         if view.table:
-            rest += "   arrows move the bar"
+            fragments.extend(_hotkey_fragments("   {arrows} move the bar", ""))
             summary = view.filter_summary()
             if summary:
-                rest += f"   filter {summary}"
+                fragments.append(("", f"   filter {summary}"))
             summary = view.sort_summary()
             if summary:
-                rest += f"   {summary}"
+                fragments.append(("", f"   {summary}"))
         note = view.error or view.message
         if note:
-            rest += f"   {note}"
-        fragments.append(("", rest))
+            fragments.append(("", f"   {note}"))
         return self._status_row(fragments)
 
     def _output_hint_text(self) -> StyleAndTextTuples:
@@ -2893,42 +2906,71 @@ class Tui:
             )
         return f"SQL Server - {entry.name}"
 
-    def _sql_prompt_lines(self) -> list[str]:
+    def _sql_prompt_lines(self) -> list[StyleAndTextTuples]:
+        """The lines the SQL box shows when it is not a list.
+
+        Only the lines written here are marked: a line that carries the
+        database's or the prefix's own words is left in one style, so nothing
+        the server or the settings say is ever read as a key.
+        """
         entry = self._sql_entry
         database = entry.database if entry is not None else ""
         table = self._sql_table
         prefix = self.settings.sql_table_prefix
         if self._sql_state == "loading":
-            return [f"loading the tables of {database} ..."]
+            return [[("", f"loading the tables of {database} ...")]]
         if self._sql_state == "failed":
-            return [self._sql_note or "the server could not be reached"]
+            return [[("", self._sql_note or "the server could not be reached")]]
         if self._sql_state == "name":
-            lines = [f"Name the new table in {database}.", ""]
+            lines: list[StyleAndTextTuples] = [
+                [("", f"Name the new table in {database}.")],
+                [("", "")],
+            ]
             if prefix:
-                lines.append(f"It is created as {prefix}<name>.")
-            lines.append("Type a name, or schema.name, then press Enter.")
-            lines.append("Esc cancels.")
+                lines.append([("", f"It is created as {prefix}<name>.")])
+            lines.append(
+                _hotkey_fragments(
+                    "Type a name, or schema.name, then press {Enter}.", ""
+                )
+            )
+            lines.append(_hotkey_fragments("{Esc} cancels.", ""))
             return lines
         if self._sql_state == "verify" and table is not None:
             return [
-                f"{table[0]}.{table[1]} already exists in {database}.",
-                "",
-                "Y use it   N choose another   Esc cancel",
+                [("", f"{table[0]}.{table[1]} already exists in {database}.")],
+                [("", "")],
+                _hotkey_fragments(
+                    "{Y} use it   {N} choose another   {Esc} cancel", ""
+                ),
             ]
         if self._sql_state == "mode" and table is not None:
-            lines = ["How should the rows go in?", ""]
+            lines = [
+                [("", "How should the rows go in?")],
+                [("", "")],
+            ]
             if has_prefix(table[1], prefix):
-                lines.append("I insert as is   D drop and recreate   Esc cancel")
-                lines.append("D removes the table and makes it again from these rows.")
+                lines.append(
+                    _hotkey_fragments(
+                        "{I} insert as is   {D} drop and recreate   {Esc} cancel", ""
+                    )
+                )
+                lines.append(
+                    _hotkey_fragments(
+                        "{D} removes the table and makes it again from these rows.",
+                        "",
+                    )
+                )
             else:
-                lines.append("I insert as is   Esc cancel")
-                lines.append(f"only tables starting with {prefix} can be dropped")
+                lines.append(_hotkey_fragments("{I} insert as is   {Esc} cancel", ""))
+                lines.append(
+                    [("", f"only tables starting with {prefix} can be dropped")]
+                )
             return lines
         if self._sql_state == "sending" and table is not None:
             lines = [f"sending the rows to {table[0]}.{table[1]} ..."]
             if self._sql_progress:
                 lines.append(self._sql_progress)
-            return lines
+            return [[("", line)] for line in lines]
         return []
 
     def _sql_dimmed(self, text: str) -> bool:
@@ -2958,7 +3000,7 @@ class Tui:
                 dimmed=self._sql_dimmed,
             )
         return [
-            [("", _clip("   " + line, max(1, width - 2)))]
+            _clip_fragments(_indent_fragments(line, "   "), max(1, width - 2))
             for line in self._sql_prompt_lines()[:height]
         ]
 
@@ -3557,16 +3599,22 @@ class Tui:
         return bindings
 
 
+def _config_action_text(path: Path, message: str, note: str) -> StyleAndTextTuples:
+    """The configuration-problem screen: the problem, then the keys that answer it."""
+    parts: StyleAndTextTuples = [("", f" {path}\n\n {message}\n\n")]
+    if note:
+        parts.append(("class:status.warn", f" {note}\n\n"))
+    parts.extend(
+        _hotkey_fragments(" {R} retry   {O} open config folder   any other key exit", "")
+    )
+    return parts
+
 def ask_config_action(path: Path, message: str, input=None, output=None) -> str:
     """Show a configuration problem and return "retry" or "exit"."""
     state = {"choice": "exit", "note": ""}
 
     def text() -> StyleAndTextTuples:
-        parts: StyleAndTextTuples = [("", f" {path}\n\n {message}\n\n")]
-        if state["note"]:
-            parts.append(("class:status.warn", f" {state['note']}\n\n"))
-        parts.append(("", " R retry   O open config folder   any other key exit"))
-        return parts
+        return _config_action_text(path, message, state["note"])
 
     bindings = KeyBindings()
 
