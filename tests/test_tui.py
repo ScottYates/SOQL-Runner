@@ -45,6 +45,7 @@ from soqlrunner.tui import (
     STYLE,
     Tui,
     _clip_fragments,
+    _hotkey_fragments,
     _wrap_hint,
     _wrap_hint_fragments,
     ask_config_action,
@@ -3209,7 +3210,7 @@ class SaveHotkeysTest(TuiTestCase):
             runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
         )
 
-    async def test_the_three_keys_are_hotkeys(self):
+    async def test_the_keys_are_hotkeys(self):
         tui = await self.offer()
 
         keys = [
@@ -3218,7 +3219,7 @@ class SaveHotkeysTest(TuiTestCase):
             if style == "class:hotkey"
         ]
 
-        self.assertEqual(keys, ["R", "T", "S"])
+        self.assertEqual(keys, ["R", "T", "S", "Esc"])
 
     async def test_no_other_character_is_a_hotkey(self):
         tui = await self.offer()
@@ -3229,14 +3230,14 @@ class SaveHotkeysTest(TuiTestCase):
             if style == "class:hotkey"
         )
 
-        self.assertEqual(styled, "RTS")
+        self.assertEqual(styled, "RTSEsc")
 
-    async def test_esc_stays_dim(self):
+    async def test_esc_is_a_hotkey_too(self):
         tui = await self.offer()
 
-        styles = [style for style, text in tui._output_hint_text() if "Esc" in text]
+        esc = [style for style, text in tui._output_hint_text() if "Esc" in text]
 
-        self.assertEqual(styles, ["class:hint"])
+        self.assertEqual(esc, ["class:hotkey"])
 
     async def test_the_line_still_reads_the_same(self):
         tui = await self.offer()
@@ -3885,6 +3886,200 @@ class WrapHintFragmentsTest(unittest.TestCase):
                 if text.strip(" .") == "K":
                     self.assertEqual(style, "class:hotkey")
 
+
+class HotkeyFragmentsTest(unittest.TestCase):
+    """A key is marked where it is written, and the braces never show."""
+
+    def test_text_with_no_braces_keeps_one_style(self):
+        self.assertEqual(
+            _hotkey_fragments(" Enter   Esc"), [("class:hint", " Enter   Esc")]
+        )
+
+    def test_a_key_in_braces_becomes_a_hotkey(self):
+        self.assertEqual(
+            _hotkey_fragments(" {Ctrl+S} save"),
+            [("class:hint", " "), ("class:hotkey", "Ctrl+S"), ("class:hint", " save")],
+        )
+
+    def test_the_braces_never_reach_the_screen(self):
+        self.assertEqual(
+            row_text(_hotkey_fragments(" {Y} use it   {N} choose another")),
+            " Y use it   N choose another",
+        )
+
+    def test_a_brace_with_no_partner_is_drawn_as_itself(self):
+        self.assertEqual(_hotkey_fragments(" {oops"), [("class:hint", " {oops")])
+
+    def test_the_style_it_is_given_is_kept(self):
+        self.assertEqual(
+            _hotkey_fragments(" {R} retry", ""),
+            [("", " "), ("class:hotkey", "R"), ("", " retry")],
+        )
+
+
+class HotkeyHintsTest(TuiTestCase):
+    """Every key a hint line names is a hotkey, and the words do not change."""
+
+    RECORDS = '[{"Id": "1", "Name": "a"}]'
+
+    def keys(self, fragments):
+        return [text for style, text in fragments if style == "class:hotkey"]
+
+    async def output_tui(self, chunks=()):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        return await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+        )
+
+    async def test_the_main_hint_marks_every_key(self):
+        tui = await self.drive([])
+
+        fragments = tui._hint_text()
+
+        self.assertEqual(
+            self.keys(fragments),
+            [
+                "Enter",
+                "Esc",
+                "Ctrl+Enter",
+                "F5",
+                "F7",
+                "F8",
+                "Ctrl+Delete",
+                "Ctrl+Q",
+            ],
+        )
+        self.assertEqual(
+            row_text(fragments),
+            " Enter select / down   Esc up   Ctrl+Enter run   F5 run   F7 fields   "
+            "F8 objects   Ctrl+Delete delete   Ctrl+Q quit",
+        )
+
+    async def test_the_table_hint_marks_every_key(self):
+        tui = await self.output_tui([F5])
+
+        fragments = tui._output_hint_text()
+
+        self.assertEqual(
+            self.keys(fragments),
+            [
+                "Enter",
+                "F8",
+                "Shift+F8",
+                "Ctrl+S",
+                "Ctrl+X",
+                "Ctrl+Left/Right",
+                "Ctrl+0/F9",
+                "F10",
+                "F1",
+                "F12",
+                "Esc",
+            ],
+        )
+        self.assertEqual(
+            row_text(fragments),
+            " Enter cell   F8 next   Shift+F8 previous   Ctrl+S save   "
+            "Ctrl+X stop   Ctrl+Left/Right width   Ctrl+0/F9 auto   "
+            "F10 true/false   F1 sort   F12 clear filters   Esc back",
+        )
+
+    async def test_the_text_hint_marks_every_key(self):
+        tui = await self.output_tui()
+
+        fragments = tui._output_hint_text()
+
+        self.assertEqual(
+            self.keys(fragments),
+            ["Enter", "F8", "Shift+F8", "Ctrl+S", "Ctrl+X", "Esc"],
+        )
+        self.assertEqual(
+            row_text(fragments),
+            " Enter next   F8 next   Shift+F8 previous   Ctrl+S save   "
+            "Ctrl+X stop   Esc back",
+        )
+
+    async def test_the_fields_hint_marks_every_key(self):
+        tui = await self.drive([])
+
+        fragments = tui._fields_hint_text()
+
+        self.assertEqual(
+            self.keys(fragments),
+            [
+                "Space",
+                "Ctrl+A",
+                "Enter",
+                "Esc",
+                "Up/Down",
+                "Left/Right",
+                "PgUp/PgDn",
+                "Home/End",
+                "F7",
+                "F5",
+                "Ctrl+Q",
+            ],
+        )
+
+    async def test_the_cell_hint_marks_every_key(self):
+        tui = await self.drive([])
+
+        fragments = tui._cell_hint_text()
+
+        self.assertEqual(self.keys(fragments), ["Up/Down", "PgUp/PgDn", "Enter", "Esc"])
+        self.assertEqual(
+            row_text(fragments),
+            " Up/Down scroll   PgUp/PgDn page   Enter or Esc close",
+        )
+
+    async def test_the_objects_hint_marks_every_key(self):
+        tui = await self.drive([])
+
+        fragments = tui._objects_hint_text()
+
+        self.assertEqual(
+            self.keys(fragments),
+            [
+                "Enter",
+                "Esc",
+                "Arrows",
+                "PgUp/PgDn",
+                "Home/End",
+                "Ctrl+Home/End",
+                "F1",
+                "F7",
+                "F5",
+                "Ctrl+Q",
+            ],
+        )
+
+    async def test_the_sql_hints_mark_every_key(self):
+        tui = await self.drive([])
+        expected = {
+            "server": ["Enter", "Esc", "Arrows", "PgUp/PgDn", "Ctrl+Q"],
+            "tables": ["Enter", "Esc", "Arrows", "PgUp/PgDn", "Ctrl+Q"],
+            "name": ["Enter", "Esc"],
+            "verify": ["Y", "N", "Esc"],
+            "mode": ["I", "D", "Esc"],
+            "sending": ["Esc", "Ctrl+Q"],
+        }
+
+        for state, keys in expected.items():
+            tui._sql_state = state
+
+            self.assertEqual(self.keys(tui._sql_hint_text()), keys, state)
+
+    async def test_a_status_message_is_never_marked(self):
+        tui = await self.drive([])
+        tui._message = "Enter a SOQL query first."
+
+        fragments = tui._status_text()
+
+        self.assertEqual(self.keys(fragments), [])
+        self.assertEqual(row_text(fragments), " Enter a SOQL query first.")
 
 class HintLinesTest(unittest.TestCase):
     """The hint control draws a one-style hint the way it always did."""

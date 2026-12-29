@@ -497,6 +497,30 @@ def _wrap_hint_fragments(
     return [_clip_fragments(_hint_fragments(line), width) for line in lines]
 
 
+def _hotkey_fragments(text: str, style: str = "class:hint") -> StyleAndTextTuples:
+    """The text as fragments, every key written in braces in class:hotkey.
+
+    A key is marked where it is read: {Ctrl+S} save. The braces never reach
+    the screen, so the words drawn are the words written without them. A brace
+    with no partner is drawn as itself, and text written without braces keeps
+    the one style it was given.
+    """
+    fragments: StyleAndTextTuples = []
+    rest = text
+    while "{" in rest:
+        start = rest.index("{")
+        end = rest.find("}", start)
+        if end == -1:
+            break
+        if start:
+            fragments.append((style, rest[:start]))
+        fragments.append(("class:hotkey", rest[start + 1 : end]))
+        rest = rest[end + 1 :]
+    if rest:
+        fragments.append((style, rest))
+    return fragments
+
+
 def _reveal(count: int, index: int, top: int, height: int) -> int:
     """The first row to draw so the bar is visible, moving the window only at the edges."""
     most = max(count - height, 0)
@@ -1048,18 +1072,18 @@ class Tui:
 
     def _hint_text(self) -> StyleAndTextTuples:
         hints = [
-            "Enter select / down",
-            "Esc up",
-            "Ctrl+Enter run",
-            "F5 run",
-            "F7 fields",
-            "F8 objects",
-            "Ctrl+Delete delete",
+            "{Enter} select / down",
+            "{Esc} up",
+            "{Ctrl+Enter} run",
+            "{F5} run",
+            "{F7} fields",
+            "{F8} objects",
+            "{Ctrl+Delete} delete",
         ]
         if len(self.settings.scripts) > 1:
-            hints.append("F2 next script")
-        hints.append("Ctrl+Q quit")
-        return [("class:hint", " " + "   ".join(hints))]
+            hints.append("{F2} next script")
+        hints.append("{Ctrl+Q} quit")
+        return _hotkey_fragments(" " + "   ".join(hints))
 
     def _output_name(self) -> str:
         title = f"Output - {self._login or ''}"
@@ -1168,42 +1192,28 @@ class Tui:
 
     def _output_hint_text(self) -> StyleAndTextTuples:
         if self._save_offer:
-            return [
-                ("class:hint", " Save: "),
-                ("class:hotkey", "R"),
-                ("class:hint", " raw output (.txt)   "),
-                ("class:hotkey", "T"),
-                ("class:hint", " table (.csv)   "),
-                ("class:hotkey", "S"),
-                ("class:hint", " SQL Server   Esc cancel"),
-            ]
-        if self._output_view.table:
-            return [
-                (
-                    "class:hint",
-                    " Enter cell   F8 next   Shift+F8 previous   Ctrl+S save   "
-                    "Ctrl+X stop   Ctrl+Left/Right width   Ctrl+0/F9 auto   "
-                    "F10 true/false   F1 sort   F12 clear filters   Esc back",
-                )
-            ]
-        return [
-            (
-                "class:hint",
-                " Enter next   F8 next   Shift+F8 previous   Ctrl+S save   "
-                "Ctrl+X stop   Esc back",
+            return _hotkey_fragments(
+                " Save: {R} raw output (.txt)   {T} table (.csv)   "
+                "{S} SQL Server   {Esc} cancel"
             )
-        ]
+        if self._output_view.table:
+            return _hotkey_fragments(
+                " {Enter} cell   {F8} next   {Shift+F8} previous   {Ctrl+S} save   "
+                "{Ctrl+X} stop   {Ctrl+Left/Right} width   {Ctrl+0/F9} auto   "
+                "{F10} true/false   {F1} sort   {F12} clear filters   {Esc} back"
+            )
+        return _hotkey_fragments(
+            " {Enter} next   {F8} next   {Shift+F8} previous   {Ctrl+S} save   "
+            "{Ctrl+X} stop   {Esc} back"
+        )
 
     def _cell_name(self) -> str:
         return self._cell_title
 
     def _cell_hint_text(self) -> StyleAndTextTuples:
-        return [
-            (
-                "class:hint",
-                " Up/Down scroll   PgUp/PgDn page   Enter or Esc close",
-            )
-        ]
+        return _hotkey_fragments(
+            " {Up/Down} scroll   {PgUp/PgDn} page   {Enter} or {Esc} close"
+        )
 
     def _cell_legend_text(self) -> StyleAndTextTuples:
         """What the marks in the value mean."""
@@ -1281,14 +1291,11 @@ class Tui:
         return self._status_row([("", " " + "   ".join(parts))])
 
     def _fields_hint_text(self) -> StyleAndTextTuples:
-        return [
-            (
-                "class:hint",
-                " Space tick / untick   Ctrl+A all   Enter apply   Esc cancel   "
-                "Up/Down move   Left/Right column   PgUp/PgDn page   "
-                "Home/End jump   F7 all columns   F5 refresh   Ctrl+Q quit",
-            )
-        ]
+        return _hotkey_fragments(
+            " {Space} tick / untick   {Ctrl+A} all   {Enter} apply   {Esc} cancel   "
+            "{Up/Down} move   {Left/Right} column   {PgUp/PgDn} page   "
+            "{Home/End} jump   {F7} all columns   {F5} refresh   {Ctrl+Q} quit"
+        )
 
     def _fields_would_hold(self) -> int:
         """How many fields the query would hold if Enter were pressed now."""
@@ -1455,14 +1462,11 @@ class Tui:
         return self._status_row([("", " " + "   ".join(parts))])
 
     def _objects_hint_text(self) -> StyleAndTextTuples:
-        return [
-            (
-                "class:hint",
-                " Enter use table   Esc cancel   Arrows move   PgUp/PgDn page   "
-                "Home/End column   Ctrl+Home/End row   F1 sort   "
-                "F7 all columns   F5 refresh   Ctrl+Q quit",
-            )
-        ]
+        return _hotkey_fragments(
+            " {Enter} use table   {Esc} cancel   {Arrows} move   {PgUp/PgDn} page   "
+            "{Home/End} column   {Ctrl+Home/End} row   {F1} sort   "
+            "{F7} all columns   {F5} refresh   {Ctrl+Q} quit"
+        )
 
     def _objects_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
         # The pane's own height is only known here, so it is kept for the keys
@@ -2963,22 +2967,21 @@ class Tui:
 
     def _sql_hint_text(self) -> StyleAndTextTuples:
         if self._sql_state in ("server", "tables"):
-            return [
-                (
-                    "class:hint",
-                    " Enter choose   Esc cancel   Arrows move   "
-                    "PgUp/PgDn page   Ctrl+Q quit",
-                )
-            ]
+            return _hotkey_fragments(
+                " {Enter} choose   {Esc} cancel   {Arrows} move   "
+                "{PgUp/PgDn} page   {Ctrl+Q} quit"
+            )
         if self._sql_state == "name":
-            return [("class:hint", " Enter create and send   Esc cancel")]
+            return _hotkey_fragments(" {Enter} create and send   {Esc} cancel")
         if self._sql_state == "verify":
-            return [("class:hint", " Y use it   N choose another   Esc cancel")]
+            return _hotkey_fragments(
+                " {Y} use it   {N} choose another   {Esc} cancel"
+            )
         if self._sql_state == "mode":
-            return [
-                ("class:hint", " I insert as is   D drop and recreate   Esc cancel")
-            ]
-        return [("class:hint", " Esc cancel   Ctrl+Q quit")]
+            return _hotkey_fragments(
+                " {I} insert as is   {D} drop and recreate   {Esc} cancel"
+            )
+        return _hotkey_fragments(" {Esc} cancel   {Ctrl+Q} quit")
 
     def _build_key_bindings(self) -> KeyBindings:
         bindings = KeyBindings()
