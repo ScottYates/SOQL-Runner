@@ -16,6 +16,7 @@ Hiding the other tables outright was the first thought, but the tables still exi
 ## The list
 
 - The picker still lists every base table the server has, `+ create a new table` first, then the tables in the order they come in today: the tables that already have the prefix first, the rest in the order the server gave them.
+- That order holds however the filter box is typed: a usable table always comes before a greyed one, and inside each group the filter's own ranking stands.
 - A table whose **name** does not start with `sql_table_prefix` is drawn in a darker grey. The schema is not part of the match, so `dbo.SFEX_Orders` is usable.
 - A greyed row carries no fuzzy-match highlight, so the whole row reads as switched off.
 - The match is the one the drop rule already uses, `has_prefix`: it ignores case, and an empty prefix turns the rule off, so nothing is greyed.
@@ -53,6 +54,7 @@ Hiding the other tables outright was the first thought, but the tables still exi
 - **A usable row still works:** Enter on a prefixed table reaches the verify step.
 - **The prompt names the prefix:** the filter prompt reads ` tables starting with <prefix>: ` in the table list, and ` filter ` on the server list and when the prefix is off.
 - **The order is unchanged:** prefixed tables still come first, the rest in the server's order.
+- **The order survives a filter:** with text typed in the filter box, a prefixed table still comes before a greyed one, whatever the filter scored them.
 - **The rest still works:** creating a table by name, the verify step and the insert and drop rules behave as before.
 
 ## Files
