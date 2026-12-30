@@ -17,7 +17,7 @@ One key in the output table. Ctrl+N switches between every row and only the rows
 
 - Ctrl+N, written `c-n`, in the output view while the table is on. In the text view it does nothing.
 - It is a switch: on shows the rows that hold a non-ASCII character, off shows every row again.
-- It appears in the option row as a flag beside the others, `[x] non-ASCII rows` with `Ctrl+N` in front of it, and in the table's hint line.
+- It appears in the option row as a flag beside the others, `[x] non-ASCII rows` with `Ctrl+N` in front of it. The hint line does not repeat it, because the hint line never repeats the keys of the option row.
 - The note at the end of the option row says which way it went: `non-ASCII rows only`, `all rows`, or `no row holds a non-ASCII character` when it is on and nothing qualifies.
 
 ## What counts
@@ -48,7 +48,6 @@ One key in the output table. Ctrl+N switches between every row and only the rows
 - `soqlrunner/tui.py`:
   - a `c-n` binding under `output & table`
   - a flag in `_search_flags()` beside `all columns`
-  - the key in `_output_hint_text()`
 - `tests/test_tablegrid.py`, `tests/test_outputview.py`, `tests/test_tui.py`
 - `README.md` - a key row for Ctrl+N and a short section.
 
@@ -76,7 +75,7 @@ One key in the output table. Ctrl+N switches between every row and only the rows
 - Ctrl+N in the table narrows the rows and says so.
 - Ctrl+N again shows every row.
 - Ctrl+N does nothing in the text view.
-- The option row and the hint line name the key.
+- The option row names the key and ticks the flag while the filter is on.
 
 ## What is not touched
 
@@ -84,6 +83,7 @@ One key in the output table. Ctrl+N switches between every row and only the rows
 - The Fields list and the Objects list.
 - F12, which still clears only the true/false filters.
 - The cell box, which already marks these characters.
+- The hint line of the output view, which does not repeat the keys of the option row.
 
 ## Files
 
