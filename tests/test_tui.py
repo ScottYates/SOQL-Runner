@@ -4316,10 +4316,14 @@ class HotkeyHintsTest(TuiTestCase):
 
         fragments = tui._cell_hint_text()
 
-        self.assertEqual(self.keys(fragments), ["Up/Down", "PgUp/PgDn", "Enter", "Esc"])
+        self.assertEqual(
+            self.keys(fragments),
+            ["Left/Right", "Up/Down", "Home/End", "PgUp/PgDn", "Enter", "Esc"],
+        )
         self.assertEqual(
             row_text(fragments),
-            " Up/Down scroll   PgUp/PgDn page   Enter or Esc close",
+            " Left/Right character   Up/Down line   Home/End line ends   "
+            "PgUp/PgDn page   Enter or Esc close",
         )
 
     async def test_the_objects_hint_marks_every_key(self):
