@@ -58,7 +58,14 @@ from .runner import ScriptRunner
 from .schema import Field, parse_schema
 from .scriptdef import build_argv, build_objects_argv, build_schema_argv, describe_command
 from .settings import ObjectsEntry, SchemaEntry, ScriptEntry, Settings, SqlServerEntry
-from .soql import add_fields, field_names, remove_fields, set_table, table_name
+from .soql import (
+    add_fields,
+    field_names,
+    remove_fields,
+    set_table,
+    table_name,
+    table_problem,
+)
 
 # The rows a main view spends outside the two lists when nothing says
 # otherwise: the title line, the status line and the hint line.
@@ -2809,7 +2816,11 @@ class Tui:
         else:
             result = set_table(query, name)
             if result is None:
-                self._objects_message = "The query has no SELECT to put a table in."
+                # set_table() refuses for exactly the reasons table_problem()
+                # names, so the note always says why.
+                self._objects_message = table_problem(query) or (
+                    "The query has no SELECT to put a table in."
+                )
                 return
             query, cursor = result
         self.editor.text = query

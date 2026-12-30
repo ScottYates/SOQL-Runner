@@ -9,6 +9,7 @@ from soqlrunner.soql import (
     remove_fields,
     set_table,
     table_name,
+    table_problem,
 )
 
 
@@ -206,8 +207,42 @@ class SetTableTest(unittest.TestCase):
             set_table("SELECT Id FROM (SELECT Name FROM Contact)", "Account")
         )
 
-    def test_a_from_with_nothing_after_it_is_left_alone(self):
-        self.assertIsNone(set_table("SELECT Id FROM", "Contact"))
+    def test_a_from_with_nothing_after_it_gets_the_name(self):
+        text, cursor = set_table("SELECT Id FROM", "Contact")
+
+        self.assertEqual(text, "SELECT Id FROM Contact")
+        self.assertEqual(cursor, len("SELECT Id FROM Contact"))
+
+    def test_the_whitespace_after_a_bare_from_is_dropped(self):
+        text, _cursor = set_table("SELECT id, name from ", "Contact")
+
+        self.assertEqual(text, "SELECT id, name from Contact")
+
+    def test_a_from_that_holds_something_else_is_left_alone(self):
+        self.assertIsNone(set_table("SELECT Id FROM 'x'", "Contact"))
+
+
+class TableProblemTest(unittest.TestCase):
+    def test_a_query_that_names_a_table_has_no_problem(self):
+        self.assertIsNone(table_problem("SELECT Id FROM Account"))
+
+    def test_a_query_with_no_from_has_no_problem(self):
+        self.assertIsNone(table_problem("SELECT Id"))
+
+    def test_a_bare_from_has_no_problem(self):
+        self.assertIsNone(table_problem("SELECT id, name from"))
+
+    def test_a_query_with_no_select_says_so(self):
+        self.assertEqual(
+            table_problem("FROM Account"),
+            "The query has no SELECT to put a table in.",
+        )
+
+    def test_a_from_that_holds_something_else_says_so(self):
+        self.assertEqual(
+            table_problem("SELECT Id FROM (SELECT Name FROM Contact)"),
+            "The query's FROM already holds something a table name cannot replace.",
+        )
 
 
 class RemoveFieldsTest(unittest.TestCase):

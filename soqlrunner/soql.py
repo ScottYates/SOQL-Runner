@@ -218,18 +218,12 @@ def remove_fields(query: str, names: Iterable[str]) -> tuple[str, int] | None:
     return text, found.start + len(lead) + len(core)
 
 
-def set_table(query: str, name: str) -> tuple[str, int] | None:
-    """Name the table the query reads from. Returns the new query and the cursor spot.
+def _select_and_from(query: str) -> tuple[int | None, int | None]:
+    """The end of the first SELECT and the end of the first FROM after it.
 
-    The name replaces the table the query already has, and the cursor spot is
-    the end of the new name. A query with a SELECT and no FROM gets
-    ` FROM <name>` at its end. None comes back when the name cannot be placed:
-    no SELECT at all, or a FROM that names no table, such as a subquery.
+    Either is None when the query does not hold that word outside quotes and
+    brackets.
     """
-    found = find_select(query)
-    if found is not None:
-        text = query[: found.table_start] + name + query[found.table_end :]
-        return text, found.table_start + len(name)
     select_end = None
     for _start, end, word in _words_outside(query):
         if select_end is None:
@@ -237,9 +231,50 @@ def set_table(query: str, name: str) -> tuple[str, int] | None:
                 select_end = end
             continue
         if word.lower() == "from":
-            # A FROM that names no table has nothing to replace.
-            return None
+            return select_end, end
+    return select_end, None
+
+
+def table_problem(query: str) -> str | None:
+    """Why a table cannot be put in this query, or None when it can.
+
+    The reasons are the ones set_table() refuses: no SELECT at all, or a FROM
+    that already holds something a table name cannot replace, such as a
+    subquery.
+    """
+    if find_select(query) is not None:
+        return None
+    select_end, from_end = _select_and_from(query)
+    if select_end is None:
+        return "The query has no SELECT to put a table in."
+    if from_end is not None and query[from_end:].strip():
+        return "The query's FROM already holds something a table name cannot replace."
+    return None
+
+
+def set_table(query: str, name: str) -> tuple[str, int] | None:
+    """Name the table the query reads from. Returns the new query and the cursor spot.
+
+    The name replaces the table the query already has, and the cursor spot is
+    the end of the new name. A query with a SELECT and no FROM gets
+    ` FROM <name>` at its end, and a FROM with nothing after it yet gets the
+    name right after it. None comes back when the name cannot be placed: no
+    SELECT at all, or a FROM that already holds something else, such as a
+    subquery.
+    """
+    found = find_select(query)
+    if found is not None:
+        text = query[: found.table_start] + name + query[found.table_end :]
+        return text, found.table_start + len(name)
+    select_end, from_end = _select_and_from(query)
     if select_end is None:
         return None
-    text = query.rstrip() + f" FROM {name}"
+    if from_end is None:
+        text = query.rstrip() + f" FROM {name}"
+        return text, len(text)
+    if query[from_end:].strip():
+        # A FROM that already holds something has nothing to replace.
+        return None
+    # Nothing follows the FROM yet, so the name goes where the table goes.
+    text = query[:from_end] + f" {name}"
     return text, len(text)
