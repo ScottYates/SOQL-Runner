@@ -198,7 +198,10 @@ cannot be reached, the status line says `Could not reach the clipboard` for as
 long as it shows `Ctrl+C again to quit`, and the text is still on the app's own
 clipboard.
 
-The output view is full screen while the script runs.
+The output view is full screen while the script runs. While the script is
+pulling data the top line of the box says `working` and turns through
+`|`, `/`, `-` and `\`, so a slow pull can be told from a stuck one;
+it goes when the run ends.
 
 | Key | What it does |
 | --- | --- |
