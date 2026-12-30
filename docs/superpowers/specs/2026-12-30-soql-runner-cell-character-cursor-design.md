@@ -25,7 +25,7 @@ A cursor in the cell dialog. It sits on one character of the value, and a line u
 - It sits between the value and the legend.
 - The wording is `<glyph>  U+XXXX  <number>  ASCII|non-ASCII  <NAME>`, as `é  U+00E9  233  non-ASCII  LATIN SMALL LETTER E WITH ACUTE`.
 - A character with no glyph - a space, a tab, a control - has no glyph slot: `U+0009  9  ASCII  CHARACTER TABULATION`.
-- A character with no Unicode name ends at the code point.
+- A control character is named by its Unicode alias, since Unicode gives it no name of its own; a character with no name at all ends at the code point.
 - A character is ASCII when its number is under 128, which is the rule the marks already use.
 
 ## The keys

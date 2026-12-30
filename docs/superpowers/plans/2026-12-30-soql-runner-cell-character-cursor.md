@@ -592,3 +592,7 @@ Expected: `0	0`.
 
 - Up, Down, PgUp, PgDn, Ctrl+Home and Ctrl+End used to scroll the dialog and now move the cursor, so `test_the_arrows_scroll_the_dialog` and the Ctrl+Home/Ctrl+End test were rewritten around the cursor.
 - The pane keeps the cursor in view while drawing rather than in the key handlers, so a resize cannot leave the cursor off screen.
+- `unicodedata.name()` reports no name for a control character, so `celltext._CONTROL_NAMES` holds the Unicode aliases and `tests/test_celltext.py` checks every one of them against `unicodedata.lookup()`. The spec's line about names was amended to say so.
+- The test that Down moves a line asks `line_spans` for the width the pane was drawn at rather than a fixed 80, so it holds whatever width the terminal gives the box.
+- `test_the_cell_hint_marks_every_key` in `HotkeyHintsTest` was updated with the new hint line, and the two mark tests in `CellDialogTest` now expect the cursor class on the first character.
+- A test for PgUp and PgDn was added, which the plan's list of tests did not carry.

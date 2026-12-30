@@ -296,8 +296,8 @@ and the same for `ctrl+numpad_0` if you want the number pad too.
 
 Enter on a cell opens a full-screen box titled with the column name, `row N of
 M` and how many characters the value holds, where M counts the data rows of
-the table. The value is wrapped to the box and scrolls with Up, Down, PageUp
-and PageDown, and Ctrl+Home and Ctrl+End take it to the top and the bottom.
+the table. The value is wrapped to the box and a cursor sits on one of its
+characters; the pane scrolls just far enough to keep that character in view.
 Enter or Esc closes it and leaves the bar where it was. An empty
 cell shows `(empty)`.
 
@@ -306,6 +306,18 @@ box, after a space where it can be, and nothing is dropped. Spaces and tabs
 are drawn on a slightly lighter grey background and every character outside
 ASCII on an amber one, so a trailing space or an accented letter cannot hide.
 The line under the box says which mark is which.
+
+A cursor sits on one character of the value, and the line between the value
+and the legend says what it is: the character itself when it has a glyph, its
+code point, its number, whether it is ASCII, and its Unicode name, as
+`é  U+00E9  233  non-ASCII  LATIN SMALL LETTER E WITH ACUTE`. A space, a tab
+or a control has no glyph to show, so the line starts at the code point:
+`U+0009  9  ASCII  CHARACTER TABULATION`. Left and Right move the cursor one
+character, Up and Down one line, Home and End to the ends of the line,
+Ctrl+Home and Ctrl+End to the ends of the value, and PgUp and PgDn a page. A
+control character is named by its Unicode alias, and a character with no name
+at all ends at the code point. An empty cell has no cursor and the line says
+`the cell is empty`.
 
 F8 moves to the next match and Shift+F8 to the previous one, and the bar lands
 on the cell holding it; a match hidden past column 30 is still found. The
