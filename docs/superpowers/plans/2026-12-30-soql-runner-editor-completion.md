@@ -467,7 +467,7 @@ class EditorCompletionTest(TuiTestCase):
         settings = self.cached_settings()
 
         tui = await self.drive(
-            [ENTER, "SELECT Id FROM Account", HOME, "Nam"], settings=settings
+            [ENTER, "SELECT Id FROM Account WHERE Nam"], settings=settings
         )
 
         self.assertIn("Name", self.offered(tui))
@@ -490,7 +490,7 @@ class EditorCompletionTest(TuiTestCase):
         settings = self.cached_settings(fields=False)
 
         tui = await self.drive(
-            [ENTER, "SELECT Id FROM Account", HOME, "Nam"], settings=settings
+            [ENTER, "SELECT Id FROM Account WHERE Nam"], settings=settings
         )
 
         self.assertNotIn("Name", self.offered(tui))
@@ -499,7 +499,7 @@ class EditorCompletionTest(TuiTestCase):
         settings = self.cached_settings()
 
         await self.drive(
-            [ENTER, "SELECT Id FROM Account", HOME, "Nam"], settings=settings
+            [ENTER, "SELECT Id FROM Account WHERE Nam"], settings=settings
         )
 
         self.assertEqual(self.runners, [])
@@ -670,17 +670,17 @@ Add these tests to `EditorCompletionTest`, after `offered`:
         settings = self.cached_settings()
 
         tui = await self.drive(
-            [ENTER, "SELECT Id FROM Account", HOME, "Nam", DOWN], settings=settings
+            [ENTER, "SELECT Id FROM Account WHERE Nam", DOWN], settings=settings
         )
 
-        self.assertEqual(tui.editor.text, "Name SELECT Id FROM Account")
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account WHERE Name")
         self.assertEqual(self.marked(tui), 0)
 
     async def test_up_marks_the_last_name(self):
         settings = self.cached_settings()
 
         tui = await self.drive(
-            [ENTER, "SELECT Id FROM Account", HOME, "c", UP], settings=settings
+            [ENTER, "SELECT Id FROM Account WHERE c", UP], settings=settings
         )
 
         self.assertGreater(len(self.offered(tui)), 1)
@@ -690,32 +690,32 @@ Add these tests to `EditorCompletionTest`, after `offered`:
         settings = self.cached_settings()
 
         tui = await self.drive(
-            [ENTER, "SELECT Id FROM Account", HOME, "Nam", DOWN, ENTER],
+            [ENTER, "SELECT Id FROM Account WHERE Nam", DOWN, ENTER],
             settings=settings,
         )
 
-        self.assertEqual(tui.editor.text, "Name SELECT Id FROM Account")
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account WHERE Name")
         self.assertIsNone(tui.editor.buffer.complete_state)
 
     async def test_tab_takes_the_marked_name(self):
         settings = self.cached_settings()
 
         first = await self.drive(
-            [ENTER, "SELECT Id FROM Account", HOME, "c"], settings=settings
+            [ENTER, "SELECT Id FROM Account WHERE c"], settings=settings
         )
         name = self.offered(first)[0]
         tui = await self.drive(
-            [ENTER, "SELECT Id FROM Account", HOME, "c", DOWN, TAB], settings=settings
+            [ENTER, "SELECT Id FROM Account WHERE c", DOWN, TAB], settings=settings
         )
 
-        self.assertEqual(tui.editor.text, f"{name} SELECT Id FROM Account")
+        self.assertEqual(tui.editor.text, f"SELECT Id FROM Account WHERE {name}")
         self.assertIsNone(tui.editor.buffer.complete_state)
 
     async def test_tab_marks_the_first_name_when_none_is_marked(self):
         settings = self.cached_settings()
 
         tui = await self.drive(
-            [ENTER, "SELECT Id FROM Account", HOME, "Nam", TAB], settings=settings
+            [ENTER, "SELECT Id FROM Account WHERE Nam", TAB], settings=settings
         )
 
         self.assertEqual(self.marked(tui), 0)
@@ -724,7 +724,7 @@ Add these tests to `EditorCompletionTest`, after `offered`:
         settings = self.cached_settings()
 
         tui = await self.drive(
-            [ENTER, "SELECT Id FROM Account", HOME, "Nam", LEFT, TAB],
+            [ENTER, "SELECT Id FROM Account WHERE Nam", LEFT, TAB],
             settings=settings,
         )
 
@@ -753,7 +753,7 @@ Add these tests to `EditorCompletionTest`, after `offered`:
         settings = self.cached_settings()
 
         tui = await self.drive(
-            [ENTER, "SELECT Id FROM Account", HOME, "Nam", ESCAPE], settings=settings
+            [ENTER, "SELECT Id FROM Account WHERE Nam", ESCAPE], settings=settings
         )
 
         self.assertIsNone(tui.editor.buffer.complete_state)
@@ -770,10 +770,10 @@ Add these tests to `EditorCompletionTest`, after `offered`:
         settings = self.cached_settings()
 
         tui = await self.drive(
-            [ENTER, "SELECT Id FROM Account", HOME, "Nam", ENTER], settings=settings
+            [ENTER, "SELECT Id FROM Account WHERE Nam", ENTER], settings=settings
         )
 
-        self.assertEqual(tui.editor.text, "Nam\n SELECT Id FROM Account")
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account WHERE Nam\n")
 
     async def test_up_moves_a_line_when_no_list_is_open(self):
         settings = make_settings(self.tmp)
@@ -993,3 +993,8 @@ git rev-list --left-right --count origin/main...HEAD
 ```
 
 Expected: `0\t0`.
+
+## Notes from the build
+
+- The tests type the word at the end of a query that already names its table, `SELECT Id FROM Account WHERE Nam`. The first draft moved the cursor to the start of the line and typed there, which ran the word into `SELECT` and left the query with no table in it, so no fields could be looked up. The feature was right; the test text was not.
+- The `prompt_toolkit.layout.containers` import is written over several lines: `Float` and `FloatContainer` made the one-line form long.
