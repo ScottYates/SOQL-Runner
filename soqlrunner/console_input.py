@@ -33,6 +33,10 @@ from prompt_toolkit.mouse_events import (
 # The console reports Shift+F8 as a plain F8, and prompt_toolkit has no key
 # name for it, so the pair Escape then F8 stands for it.
 VK_F8 = 0x77
+# The console reports Ctrl+Space as a key with no character, and
+# prompt_toolkit's record reader drops a key with no character unless its
+# virtual key code is in its own table, which the space bar is not.
+VK_SPACE = 0x20
 SHIFT_PRESSED = 0x0010
 CTRL_PRESSED = 0x0008 | 0x0004
 ALT_PRESSED = 0x0002 | 0x0001
@@ -113,6 +117,25 @@ def shift_f8_presses(
     if control_key_state & (CTRL_PRESSED | ALT_PRESSED):
         return None
     return [KeyPress(Keys.Escape, ""), KeyPress(Keys.F8, "")]
+
+
+def ctrl_space_presses(
+    virtual_key_code: int, control_key_state: int
+) -> list[KeyPress] | None:
+    """The key press for Ctrl+Space on its own, or None for any other key.
+
+    Without this Ctrl+Space never reaches the interface: the console sends no
+    character for it, so prompt_toolkit's record reader drops the key, and the
+    SOQL box can never open its list with it. Ctrl+Space with Shift or Alt as
+    well is left alone, so nothing the console already handles is taken over.
+    """
+    if virtual_key_code != VK_SPACE:
+        return None
+    if not control_key_state & CTRL_PRESSED:
+        return None
+    if control_key_state & (SHIFT_PRESSED | ALT_PRESSED):
+        return None
+    return [KeyPress(Keys.ControlAt, "")]
 
 
 # The console's input mode flags for mouse events. Quick Edit has to be off
@@ -272,6 +295,9 @@ if sys.platform == "win32":
                 if presses is not None:
                     return presses
                 presses = ctrl_digit_presses(ev.VirtualKeyCode, ev.ControlKeyState)
+                if presses is not None:
+                    return presses
+                presses = ctrl_space_presses(ev.VirtualKeyCode, ev.ControlKeyState)
                 if presses is not None:
                     return presses
             if (

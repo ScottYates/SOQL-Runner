@@ -17,9 +17,11 @@ from soqlrunner.console_input import (
     NUMLOCK_ON,
     SHIFT_PRESSED,
     VK_F8,
+    VK_SPACE,
     ConsoleMouseInput,
     console_mouse_input,
     ctrl_digit_presses,
+    ctrl_space_presses,
     mouse_aware,
     mouse_data_with_state,
     mouse_input_mode,
@@ -107,6 +109,15 @@ class CtrlEnterReaderTest(unittest.TestCase):
         )
 
         self.assertEqual([key.key for key in keys], [Keys.Escape, Keys.F8])
+
+    def test_ctrl_space_in_the_reader_becomes_control_at(self):
+        keys = self.keys_for(
+            virtual_key=VK_SPACE,
+            char="\x00",
+            control_state=ConsoleInputReader.LEFT_CTRL_PRESSED,
+        )
+
+        self.assertEqual([key.key for key in keys], [Keys.ControlAt])
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows console input only")
@@ -247,6 +258,28 @@ class CtrlDigitTest(unittest.TestCase):
 
     def test_ctrl_alt_0_is_left_alone(self):
         self.assertIsNone(ctrl_digit_presses(0x30, CTRL_PRESSED | ALT_PRESSED))
+
+
+class CtrlSpaceTest(unittest.TestCase):
+    """Ctrl+Space has to be turned into a press before it can be bound."""
+
+    def test_ctrl_space_is_control_at(self):
+        presses = ctrl_space_presses(VK_SPACE, CTRL_PRESSED)
+
+        self.assertEqual([press.key for press in presses], [Keys.ControlAt])
+
+    def test_a_space_without_ctrl_is_left_alone(self):
+        self.assertIsNone(ctrl_space_presses(VK_SPACE, 0))
+
+    def test_another_key_with_ctrl_is_left_alone(self):
+        self.assertIsNone(ctrl_space_presses(0x41, CTRL_PRESSED))
+
+    def test_ctrl_shift_space_is_left_alone(self):
+        self.assertIsNone(ctrl_space_presses(VK_SPACE, CTRL_PRESSED | SHIFT_PRESSED))
+
+    def test_ctrl_alt_space_is_left_alone(self):
+        self.assertIsNone(ctrl_space_presses(VK_SPACE, CTRL_PRESSED | ALT_PRESSED))
+
 
 class MouseInputModeTest(unittest.TestCase):
     """The console only hands mouse events over when Quick Edit is off."""
