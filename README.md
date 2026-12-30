@@ -346,6 +346,14 @@ the list is showing, and stop at the first and the last name.
 The list stays shut for the text a name you took leaves behind, and opens
 again with the next keystroke or with Tab.
 
+## Colours in the query
+
+The SOQL box colours the query as you type it: keywords in bold cyan, quoted
+strings in green, and numbers, decimals and dates such as `2026-01-01` in
+yellow. Field and table names are left as they are, and nothing inside a
+quoted string is picked out. The colours come from the text alone, so they
+need no login and no cached schema.
+
 ## Sending the table to SQL Server
 
 Ctrl+S then S sends the rows the pane is showing to a SQL Server named in the
