@@ -209,7 +209,7 @@ it goes when the run ends.
 | Enter | next match in the text view; opens the cell under the bar in the table |
 | F8 / Shift+F8 | next / previous match; Shift+Tab also goes back |
 | F2 / F3 / F4 | match case, regex, hide non-matching lines |
-| F5 | turns a JSON list of records into a table, and back |
+| F5 | moves the output through its three views: raw, formatted, table, then raw again |
 | Ctrl+S | offers to save: R the raw output as .txt, T the table as .csv, S the table to SQL Server, Esc cancels |
 | Ctrl+X | stops the script |
 | Esc | back to the three boxes, stopping a running script |
@@ -227,7 +227,19 @@ it goes when the run ends.
 | Ctrl+N | in the table, shows only the rows with a character outside ASCII in one of their values, and back |
 
 The option row names the key that flips each box in front of it, as
-`F2 [x] case   F3 [ ] regex   F4 [ ] hide   F5 [x] table   F6 [ ] all columns   Ctrl+N [ ] non-ASCII rows`.
+`F2 [x] case   F3 [ ] regex   F4 [ ] hide   F5 view: table   F6 [ ] all columns   Ctrl+N [ ] non-ASCII rows`.
+
+F5 moves the output through three views, and the option row names the one on
+screen: `view: raw`, `view: formatted` or `view: table`. The raw view is the
+output exactly as the script printed it. The formatted view lays out every JSON
+value in it the way `json.dumps` writes it with an indent of two, keys in the
+order they came and characters outside ASCII kept as they are, and it lines the
+colons up: every key at one indent is padded to the widest key at that indent,
+so an object's colons sit in one column even where a nested object sits between
+two of its keys. Text that is not JSON is left exactly as it was. The table
+view is the JSON list of records as a grid; output that holds no JSON list of
+records skips it, says `not a JSON list of records` and lands back on the raw
+view.
 
 Every key the tool names is drawn in bold bright cyan, so the keys on a hint
 line read as keys to press. A status line that does not fit the terminal wraps
