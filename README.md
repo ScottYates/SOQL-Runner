@@ -148,6 +148,7 @@ rows.
 | --- | --- | --- |
 | typing | login or history filter | narrows the list by fuzzy match as you type |
 | Up / Down | login or history filter | moves the highlight |
+| PgUp / PgDn | login or history filter | moves the highlight a page |
 | Home / End | login or history filter | jumps the highlight to the first or the last match |
 | Ctrl+Home / Ctrl+End | login or history filter | jumps the highlight to the first or the last match |
 | Home / End | editor | start or end of the line |
