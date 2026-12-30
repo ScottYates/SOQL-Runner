@@ -14,6 +14,7 @@ The tool already knows the fields of a table and the objects of a login: F7 and 
 ## What is offered
 
 - **Field names** - the fields of the selected login and the table the query names, when that entry is in the cache. The table is the word after the first `FROM` that is not inside a quoted string or a subquery, the same one F7 reads.
+  - The table has to be in the query already, the way F7 needs it. A query typed from nothing offers keywords and table names until its `FROM` is written; a query that names a table offers that table's fields wherever the cursor is.
 - **Table names** - the objects of the selected login, when that entry is in the cache.
 - **Keywords** - a fixed list in the code: `SELECT`, `FROM`, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`, `OFFSET`, `ALL ROWS`, `AND`, `OR`, `NOT`, `IN`, `LIKE`, `INCLUDES`, `EXCLUDES`, `NULL`, `TRUE`, `FALSE`, `ASC`, `DESC`, `NULLS FIRST`, `NULLS LAST`, `WITH`, `TYPEOF`, `END`, `USING SCOPE`.
 - Nothing is ever fetched. Typing in the editor never starts the schema tool or the objects tool.
@@ -28,6 +29,7 @@ The cache's own rule, the one F7 and F8 follow: an entry younger than a day, loo
 - The word before the cursor is matched fuzzily against every name, ignoring case, and the best matches come first.
 - Names that score the same keep a fixed order: fields, then tables, then keywords.
 - An empty word offers nothing, so the list never opens on a space or a new line.
+- A word inside a quoted string offers nothing: a string literal takes text, not names. A quote written as `\'` does not open or close one.
 - The list opens as soon as one character of a word is typed, and it does not open again for the text an accepted name leaves behind; the next keystroke brings it back.
 
 ## The list
@@ -81,6 +83,7 @@ Ctrl+Enter and F5 still run the query, list or no list. With the list closed eve
 - **Nothing is fetched:** completing reads the cache and starts no tool.
 - **The match is fuzzy and ranked:** a name matched out of order comes back, best first, with the matched positions.
 - **An empty word offers nothing.**
+- **A word inside a quoted string offers nothing.**
 - **The keys do what the table says:** Down and Up mark names, Tab and Enter take the marked one, Esc closes the list and leaves the cursor in the editor.
 - **The editor is unchanged with the list closed:** Up, Down, Enter and Esc behave as they do today.
 - **The list stays shut after a name is taken:** it comes back with the next keystroke.
