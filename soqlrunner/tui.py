@@ -131,6 +131,9 @@ STYLE = Style.from_dict(
 # The most rows a hint may take; a longer one has its last line cut short.
 HINT_ROWS = 3
 
+# The most rows the completion list of the editor may show.
+COMPLETION_ROWS = 8
+
 
 class SlicedLines(UIControl):
     """Draws the rows a callable builds for the height and width it is given.
@@ -1057,16 +1060,17 @@ class Tui:
             ]
         )
 
+        # The completion list, kept so the page keys can ask how many rows it
+        # is showing.
+        self._completion_menu = CompletionsMenu(
+            max_height=COMPLETION_ROWS, scroll_offset=1
+        )
         self.app = Application(
             layout=Layout(
                 FloatContainer(
                     root,
                     floats=[
-                        Float(
-                            xcursor=True,
-                            ycursor=True,
-                            content=CompletionsMenu(max_height=8, scroll_offset=1),
-                        )
+                        Float(xcursor=True, ycursor=True, content=self._completion_menu)
                     ],
                 ),
                 focused_element=self.login_filter,
@@ -1864,6 +1868,26 @@ class Tui:
             return
         buffer.apply_completion(state.completions[state.complete_index])
         self._completion_held = buffer.text
+
+    def _completion_rows(self) -> int:
+        """How many rows the completion list is showing."""
+        info = self._completion_menu.content.render_info
+        if info is None:
+            return COMPLETION_ROWS
+        return max(1, info.window_height)
+
+    def _page_completion(self, direction: int) -> None:
+        """Move the mark in the completion list a page of its rows."""
+        state = self.editor.buffer.complete_state
+        if state is None or not state.completions:
+            return
+        last = len(state.completions) - 1
+        index = state.complete_index
+        if index is None:
+            target = 0 if direction > 0 else last
+        else:
+            target = min(max(index + direction * self._completion_rows(), 0), last)
+        self.editor.buffer.go_to_completion(target)
 
     def _on_search_changed(self, _buffer) -> None:
         self._output_view.apply_search(self.search_field.text)
@@ -3834,6 +3858,14 @@ class Tui:
         @bindings.add("escape", filter=main & editor & menu_open)
         def _menu_escape(event):
             self.editor.buffer.complete_state = None
+
+        @bindings.add("pageup", filter=main & editor & menu_open)
+        def _menu_page_up(event):
+            self._page_completion(-1)
+
+        @bindings.add("pagedown", filter=main & editor & menu_open)
+        def _menu_page_down(event):
+            self._page_completion(1)
 
         # The save offer. These come last on purpose: of two bindings for the
         # same key the later one wins, so while the offer is open Esc cancels

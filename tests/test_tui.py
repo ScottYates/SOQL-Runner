@@ -5699,3 +5699,69 @@ class EditorCompletionTest(TuiTestCase):
 
         self.assertEqual(tui.editor.text, "zzz\nzzz")
         self.assertEqual(tui.editor.buffer.cursor_position, 3)
+
+    async def test_page_down_marks_the_first_name_when_none_is_marked(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE c", PAGE_DOWN], settings=settings
+        )
+
+        self.assertEqual(self.marked(tui), 0)
+
+    async def test_page_up_marks_the_last_name_when_none_is_marked(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE c", PAGE_UP], settings=settings
+        )
+
+        self.assertEqual(self.marked(tui), len(self.offered(tui)) - 1)
+
+    async def test_page_down_moves_the_mark_a_page(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE c", DOWN, PAGE_DOWN],
+            settings=settings,
+        )
+
+        # The list is drawn eight rows tall and holds eleven names.
+        self.assertEqual(self.marked(tui), 8)
+
+    async def test_the_page_keys_stop_at_the_ends(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE c", PAGE_DOWN, PAGE_DOWN, PAGE_DOWN],
+            settings=settings,
+        )
+
+        self.assertEqual(self.marked(tui), len(self.offered(tui)) - 1)
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE c", PAGE_UP, PAGE_UP, PAGE_UP],
+            settings=settings,
+        )
+
+        self.assertEqual(self.marked(tui), 0)
+
+    async def test_a_page_uses_the_maximum_when_the_drawn_height_is_unknown(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE c", DOWN], settings=settings
+        )
+        tui._completion_menu.content.render_info = None
+
+        tui._page_completion(1)
+
+        self.assertEqual(self.marked(tui), 8)
+
+    async def test_the_page_keys_do_nothing_when_no_list_is_open(self):
+        settings = make_settings(self.tmp)
+
+        tui = await self.drive([ENTER, "zzz", PAGE_DOWN, PAGE_UP], settings=settings)
+
+        self.assertEqual(tui.editor.text, "zzz")
+        self.assertEqual(tui.editor.buffer.cursor_position, 3)
