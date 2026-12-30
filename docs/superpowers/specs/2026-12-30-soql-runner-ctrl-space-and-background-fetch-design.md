@@ -19,7 +19,7 @@ This supersedes the rule in the completion design that nothing is ever fetched w
 
 ## Ctrl+Space
 
-- The key is the one prompt_toolkit reports for Ctrl+Space, which is also Ctrl+@: `c-@`. Windows sends that for Ctrl+Space.
+- The key is the one prompt_toolkit reports for Ctrl+Space, which is also Ctrl+@: `c-@`. On Windows the console hands Ctrl+Space over as a key record with no character, which prompt_toolkit's record reader drops, so the tool's own reader turns that record into the key.
 - In the SOQL box it opens the completion list and marks the first name, the way Tab does when it opens.
 - With a list already open it does nothing.
 - It never arms a selection in the SOQL box, and it does not change the query text.
