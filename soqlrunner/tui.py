@@ -1462,7 +1462,7 @@ class Tui:
             (f"[{'x' if view.match_case else ' '}] case", "F2"),
             (f"[{'x' if view.use_regex else ' '}] regex", "F3"),
             (f"[{'x' if view.hide_non_matching else ' '}] hide", "F4"),
-            (f"[{'x' if view.table else ' '}] table", "F5"),
+            (f"view: {view.view_name()}", "F5"),
         ]
         if view.table:
             flags.append(
@@ -3794,8 +3794,8 @@ class Tui:
             self._output_view.toggle_hide()
 
         @bindings.add("f5", filter=output)
-        def _table(event):
-            self._output_view.toggle_table()
+        def _view(event):
+            self._output_view.toggle_view()
 
         # Ctrl+R used to be regex. It is dropped, and bound to nothing so that
         # prompt_toolkit's own reverse incremental search does not start in
