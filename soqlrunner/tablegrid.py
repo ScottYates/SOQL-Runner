@@ -159,6 +159,8 @@ class TableGrid:
         # The true/false filters, by column name. The mapping is the one the
         # owner handed in, so every change made here is seen by the owner too.
         self.filters: dict[str, str] = {}
+        # Whether only the rows with a non-ASCII character in a value show.
+        self.non_ascii_only = False
         # Which columns are true/false ones, worked out once.
         self._boolean: list[bool] | None = None
         # The first row and the first column drawn. The pane's size is known
@@ -284,6 +286,12 @@ class TableGrid:
                     for index in rows
                     if cell_value(self._rows[index][column]) == state
                 ]
+            if self.non_ascii_only:
+                rows = [
+                    index
+                    for index in rows
+                    if any(not value.isascii() for value in self._rows[index])
+                ]
             self._shown = self._ordered(rows)
         return self._shown
 
@@ -354,6 +362,27 @@ class TableGrid:
         self.filters.clear()
         self._after_filter_change()
         return True
+
+    def set_non_ascii_only(self, on: bool) -> None:
+        """Show only the rows with a non-ASCII character in a value, or all.
+
+        Only the values are looked at, never a column name. The bar stays on
+        the record it was on when that record survives, and is kept inside
+        the rows left when it does not.
+        """
+        row = self._bar_row()
+        self.non_ascii_only = on
+        self._shown = None
+        shown = self.shown_rows()
+        if row is not None and row in shown:
+            self.row_index = shown.index(row)
+        self._clamp()
+        self.reveal()
+
+    def toggle_non_ascii(self) -> bool:
+        """Flip the filter and say whether it is on now."""
+        self.set_non_ascii_only(not self.non_ascii_only)
+        return self.non_ascii_only
 
     def prune_filters(self) -> bool:
         """Drop the filters whose column has gone or is no longer true/false."""

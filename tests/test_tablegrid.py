@@ -808,6 +808,113 @@ class BooleanFilterTest(unittest.TestCase):
         self.assertEqual(grid.shown_rows(), [3])
 
 
+class NonAsciiRowsTest(unittest.TestCase):
+    def grid(self):
+        return TableGrid(
+            ["Id", "Name"],
+            [["1", "plain"], ["2", "café"], ["3", "other"], ["4", "5 €"]],
+        )
+
+    def test_every_row_is_shown_to_begin_with(self):
+        grid = self.grid()
+
+        self.assertFalse(grid.non_ascii_only)
+        self.assertEqual(grid.shown_rows(), [0, 1, 2, 3])
+
+    def test_only_the_rows_with_a_non_ascii_value_are_kept(self):
+        grid = self.grid()
+
+        grid.set_non_ascii_only(True)
+
+        self.assertEqual(grid.shown_rows(), [1, 3])
+
+    def test_a_column_name_is_not_looked_at(self):
+        grid = TableGrid(["Café"], [["plain"], ["café"]])
+
+        grid.set_non_ascii_only(True)
+
+        self.assertEqual(grid.shown_rows(), [1])
+
+    def test_an_empty_value_holds_nothing(self):
+        grid = TableGrid(["Name"], [[""], ["é"]])
+
+        grid.set_non_ascii_only(True)
+
+        self.assertEqual(grid.shown_rows(), [1])
+
+    def test_toggling_flips_it_and_says_which_way_it_went(self):
+        grid = self.grid()
+
+        self.assertTrue(grid.toggle_non_ascii())
+        self.assertEqual(grid.shown_rows(), [1, 3])
+
+        self.assertFalse(grid.toggle_non_ascii())
+        self.assertEqual(grid.shown_rows(), [0, 1, 2, 3])
+
+    def test_it_composes_with_a_true_false_filter(self):
+        grid = TableGrid(
+            ["Name", "Active"],
+            [["café", "true"], ["plain", "true"], ["thé", "false"]],
+        )
+        grid.move_column(1)
+        grid.cycle_filter()
+
+        grid.set_non_ascii_only(True)
+
+        self.assertEqual(grid.shown_rows(), [0])
+
+    def test_it_composes_with_a_hiding_search(self):
+        grid = self.grid()
+        grid.move_column(1)
+
+        grid.set_search("a", False, False, True, False)
+        grid.set_non_ascii_only(True)
+
+        self.assertEqual(grid.shown_rows(), [1])
+
+    def test_it_composes_with_the_sort(self):
+        grid = TableGrid(["Name"], [["b"], ["é"], ["ä"]])
+        grid.set_sort("Name", False)
+
+        grid.set_non_ascii_only(True)
+
+        self.assertEqual(grid.shown_rows(), [2, 1])
+
+    def test_the_bar_stays_on_the_record_it_was_on(self):
+        grid = self.grid()
+        grid.move_row(1)
+
+        grid.set_non_ascii_only(True)
+
+        self.assertEqual(grid.shown_rows(), [1, 3])
+        self.assertEqual(grid.row_index, 0)
+
+    def test_the_bar_is_kept_inside_the_rows_left(self):
+        grid = self.grid()
+        grid.move_row(2)
+
+        grid.set_non_ascii_only(True)
+
+        self.assertEqual(grid.shown_rows(), [1, 3])
+        self.assertEqual(grid.row_index, 1)
+
+    def test_a_filter_that_leaves_no_rows_shows_none(self):
+        grid = TableGrid(["Name"], [["plain"], ["other"]])
+
+        grid.set_non_ascii_only(True)
+
+        self.assertEqual(grid.shown_rows(), [])
+        self.assertFalse(grid.has_selection())
+        self.assertEqual(grid.row_index, 0)
+
+    def test_the_csv_rows_follow_the_filter(self):
+        grid = self.grid()
+
+        grid.set_non_ascii_only(True)
+
+        self.assertEqual(grid.csv_rows(), [["2", "café"], ["4", "5 €"]])
+
+
 class SortTest(unittest.TestCase):
     def grid(self):
         return TableGrid(
