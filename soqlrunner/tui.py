@@ -13,7 +13,9 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from prompt_toolkit.application import Application
+from prompt_toolkit.buffer import CompletionState
 from prompt_toolkit.clipboard import ClipboardData
+from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 from prompt_toolkit.key_binding import KeyBindings
@@ -2023,6 +2025,51 @@ class Tui:
             return f"fetching the fields of {self._fetch_table} ..."
         return self._fetch_note
 
+    def _refresh_completions(self) -> None:
+        """Rebuild an open completion list from the cache, keeping the mark.
+
+        The list is rebuilt for the word it was opened for, because a marked
+        name is written into the query as it is marked and would otherwise be
+        taken for a word the user typed. A list that is closed is left closed,
+        and a list that comes back with no names in it closes.
+        """
+        buffer = self.editor.buffer
+        state = buffer.complete_state
+        if state is None:
+            return
+        document = state.original_document
+        marked = None
+        if state.complete_index is not None:
+            marked = state.completions[state.complete_index].text
+        completions = list(
+            buffer.completer.get_completions(
+                document, CompleteEvent(completion_requested=True)
+            )
+        )
+        if not completions:
+            buffer.complete_state = None
+            self.app.invalidate()
+            return
+        index = None
+        if marked is not None:
+            index = next(
+                (
+                    place
+                    for place, item in enumerate(completions)
+                    if item.text == marked
+                ),
+                None,
+            )
+            if index is None:
+                index = min(state.complete_index, len(completions) - 1)
+        buffer.complete_state = CompletionState(
+            original_document=document,
+            completions=completions,
+            complete_index=index,
+        )
+        buffer.go_to_completion(index)
+        self.app.invalidate()
+
     def _on_search_changed(self, _buffer) -> None:
         self._output_view.apply_search(self.search_field.text)
 
@@ -2478,6 +2525,7 @@ class Tui:
             self._fetch_running = ""
             if note and self._fetch_tried.get(("fields", *key)) == self.editor.text:
                 self._fetch_note = f"could not fetch the fields of {key[1]}"
+            self._refresh_completions()
         if self._schema_key != key:
             # The picker has moved on to another table, so this result only
             # stays in the cache.
@@ -2967,6 +3015,7 @@ class Tui:
             self._fetch_running = ""
             if note and self._fetch_tried.get(("objects", key)) == self.editor.text:
                 self._fetch_note = "could not fetch the object list"
+            self._refresh_completions()
         if self._objects_login != key:
             # The picker has moved on to another login, so this result only
             # stays in the cache.

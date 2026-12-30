@@ -5884,6 +5884,16 @@ class EditorFetchTest(TuiTestCase):
     def hint_text(self, tui):
         return "".join(text for _style, text in tui._hint_text())
 
+    def offered(self, tui):
+        """The names in the list, or none when it is closed."""
+        state = tui.editor.buffer.complete_state
+        return [] if state is None else [item.text for item in state.completions]
+
+    def marked(self, tui):
+        """The place of the marked name, or None when none is marked."""
+        state = tui.editor.buffer.complete_state
+        return None if state is None else state.complete_index
+
     async def test_the_object_list_is_fetched_first_and_the_hint_says_so(self):
         settings = make_settings(self.tmp, schema=True, objects=True)
 
@@ -5970,3 +5980,52 @@ class EditorFetchTest(TuiTestCase):
         tui.editor.text = "SELECT Id "
 
         self.assertFalse(tui._fetch_settled(("objects", "ABC-DEV-UAT")))
+
+    async def test_an_open_list_is_rebuilt_when_the_fields_come_back(self):
+        settings = make_settings(self.tmp, schema=True, objects=True)
+        cache = ResultCache(default_cache_path(settings.config_path))
+        cache.put_objects("ABC-DEV-UAT", OBJECTS_ROWS)
+        cache.save()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE Re"],
+            settings=settings,
+            runner_factory=self.tool_factory(),
+            settle=self.SETTLE,
+        )
+
+        self.assertIn("Region__c", self.offered(tui))
+
+    async def test_a_closed_list_stays_closed(self):
+        settings = make_settings(self.tmp, schema=True, objects=True)
+        cache = ResultCache(default_cache_path(settings.config_path))
+        cache.put_objects("ABC-DEV-UAT", OBJECTS_ROWS)
+        cache.save()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE Re", ESCAPE],
+            settings=settings,
+            runner_factory=self.tool_factory(),
+            settle=self.SETTLE,
+        )
+
+        self.assertIsNone(tui.editor.buffer.complete_state)
+
+    async def test_the_mark_stays_on_the_name_it_was_on(self):
+        settings = make_settings(self.tmp, objects=True)
+        cache = ResultCache(default_cache_path(settings.config_path))
+        cache.put_objects("ABC-DEV-UAT", OBJECTS_ROWS)
+        cache.save()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE Re", DOWN], settings=settings
+        )
+        state = tui.editor.buffer.complete_state
+        before = state.completions[state.complete_index].text
+
+        tui._cache.put_fields("ABC-DEV-UAT", "Account", SCHEMA_ROWS)
+        tui._refresh_completions()
+
+        state = tui.editor.buffer.complete_state
+        self.assertIn("Region__c", [item.text for item in state.completions])
+        self.assertEqual(state.completions[state.complete_index].text, before)
