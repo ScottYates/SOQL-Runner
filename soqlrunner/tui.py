@@ -1856,6 +1856,15 @@ class Tui:
         objects = self._cache.objects(self._login) or ()
         return fields, objects
 
+    def _take_completion(self) -> None:
+        """Put the marked name into the query and close the list."""
+        buffer = self.editor.buffer
+        state = buffer.complete_state
+        if state is None or state.complete_index is None:
+            return
+        buffer.apply_completion(state.completions[state.complete_index])
+        self._completion_held = buffer.text
+
     def _on_search_changed(self, _buffer) -> None:
         self._output_view.apply_search(self.search_field.text)
 
@@ -3248,6 +3257,20 @@ class Tui:
         login = Condition(lambda: self.app.layout.has_focus(self.login_filter))
         history = Condition(lambda: self.app.layout.has_focus(self.history_filter))
         editor = Condition(lambda: self.app.layout.has_focus(self.editor))
+        # The completion list of the editor. While the editor holds a list with
+        # names in it, Up and Down walk the list instead of moving a line, Tab
+        # and Enter take the marked name, and Esc closes the list instead of
+        # leaving the editor.
+        menu_open = Condition(
+            lambda: bool(
+                self.editor.buffer.complete_state
+                and self.editor.buffer.complete_state.completions
+            )
+        )
+        menu_marked = Condition(
+            lambda: self.editor.buffer.complete_state is not None
+            and self.editor.buffer.complete_state.complete_index is not None
+        )
         many_scripts = Condition(lambda: len(self.settings.scripts) > 1)
 
         @bindings.add("up", filter=main & (login | history))
@@ -3296,7 +3319,7 @@ class Tui:
             self._leave_history()
             self.app.layout.focus(self.login_filter)
 
-        @bindings.add("escape", filter=main & editor)
+        @bindings.add("escape", filter=main & editor & ~menu_open)
         def _escape_editor(event):
             # An empty history has nothing to pick, so the editor goes back to
             # the login box instead of into it.
@@ -3777,13 +3800,40 @@ class Tui:
         def _word_right(event):
             move_word(event.current_buffer, 1)
 
-        @bindings.add("up", filter=main & editor)
+        @bindings.add("up", filter=main & editor & ~menu_open)
         def _editor_up(event):
             move_wrapped_line(self.editor.buffer, self.editor.window, -1)
 
-        @bindings.add("down", filter=main & editor)
+        @bindings.add("down", filter=main & editor & ~menu_open)
         def _editor_down(event):
             move_wrapped_line(self.editor.buffer, self.editor.window, 1)
+
+        @bindings.add("up", filter=main & editor & menu_open)
+        def _menu_up(event):
+            self.editor.buffer.complete_previous()
+
+        @bindings.add("down", filter=main & editor & menu_open)
+        def _menu_down(event):
+            self.editor.buffer.complete_next()
+
+        @bindings.add("c-i", filter=main & editor)
+        def _menu_tab(event):
+            buffer = self.editor.buffer
+            state = buffer.complete_state
+            if state is not None and state.complete_index is not None:
+                self._take_completion()
+            elif state is not None and state.completions:
+                buffer.complete_next()
+            else:
+                buffer.start_completion(select_first=True)
+
+        @bindings.add("enter", filter=main & editor & menu_marked)
+        def _menu_enter(event):
+            self._take_completion()
+
+        @bindings.add("escape", filter=main & editor & menu_open)
+        def _menu_escape(event):
+            self.editor.buffer.complete_state = None
 
         # The save offer. These come last on purpose: of two bindings for the
         # same key the later one wins, so while the offer is open Esc cancels

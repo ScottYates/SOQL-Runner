@@ -93,6 +93,7 @@ DELETE = "\x1b[3~"
 CTRL_DELETE = "\x1b[3;5~"
 CTRL_RIGHT = "\x1b[1;5C"
 CTRL_0 = "\x1b[1;5p"
+TAB = "\t"
 
 _EOF = object()
 
@@ -5576,3 +5577,125 @@ class EditorCompletionTest(TuiTestCase):
         tui = await self.drive(["ABC"], settings=settings)
 
         self.assertIsNone(tui.login_filter.buffer.complete_state)
+
+    def marked(self, tui):
+        """Where the mark sits in the list, or None when nothing is marked."""
+        state = tui.editor.buffer.complete_state
+        return None if state is None else state.complete_index
+
+    async def test_down_marks_the_first_name(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE Nam", DOWN], settings=settings
+        )
+
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account WHERE Name")
+        self.assertEqual(self.marked(tui), 0)
+
+    async def test_up_marks_the_last_name(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE c", UP], settings=settings
+        )
+
+        self.assertGreater(len(self.offered(tui)), 1)
+        self.assertEqual(self.marked(tui), len(self.offered(tui)) - 1)
+
+    async def test_enter_takes_the_marked_name(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE Nam", DOWN, ENTER],
+            settings=settings,
+        )
+
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account WHERE Name")
+        self.assertIsNone(tui.editor.buffer.complete_state)
+
+    async def test_tab_takes_the_marked_name(self):
+        settings = self.cached_settings()
+
+        first = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE c"], settings=settings
+        )
+        name = self.offered(first)[0]
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE c", DOWN, TAB], settings=settings
+        )
+
+        self.assertEqual(tui.editor.text, f"SELECT Id FROM Account WHERE {name}")
+        self.assertIsNone(tui.editor.buffer.complete_state)
+
+    async def test_tab_marks_the_first_name_when_none_is_marked(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE Nam", TAB], settings=settings
+        )
+
+        self.assertEqual(self.marked(tui), 0)
+
+    async def test_tab_opens_the_list_when_it_is_closed(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE Nam", LEFT, TAB],
+            settings=settings,
+        )
+
+        self.assertEqual(self.marked(tui), 0)
+
+    async def test_the_list_stays_shut_after_a_name_is_taken(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Acco", DOWN, ENTER], settings=settings
+        )
+
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account")
+        self.assertIsNone(tui.editor.buffer.complete_state)
+
+    async def test_the_next_keystroke_brings_the_list_back(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Acco", DOWN, ENTER, " Re"], settings=settings
+        )
+
+        self.assertIn("Region__c", self.offered(tui))
+
+    async def test_esc_closes_the_list_and_keeps_the_editor(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE Nam", ESCAPE], settings=settings
+        )
+
+        self.assertIsNone(tui.editor.buffer.complete_state)
+        self.assertTrue(tui.app.layout.has_focus(tui.editor))
+
+    async def test_esc_leaves_the_editor_when_no_list_is_open(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive([ENTER, "SELECT ", ESCAPE], settings=settings)
+
+        self.assertTrue(tui.app.layout.has_focus(tui.login_filter))
+
+    async def test_enter_with_nothing_marked_makes_a_new_line(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE Nam", ENTER], settings=settings
+        )
+
+        self.assertEqual(tui.editor.text, "SELECT Id FROM Account WHERE Nam\n")
+
+    async def test_up_moves_a_line_when_no_list_is_open(self):
+        settings = make_settings(self.tmp)
+
+        tui = await self.drive([ENTER, "zzz", ENTER, "zzz", UP], settings=settings)
+
+        self.assertEqual(tui.editor.text, "zzz\nzzz")
+        self.assertEqual(tui.editor.buffer.cursor_position, 3)
