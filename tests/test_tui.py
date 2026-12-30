@@ -596,6 +596,26 @@ class RunTest(TuiTestCase):
 
         self.assertEqual(tui.output_view.buffer.lines(), ["one", "two"])
 
+    async def test_the_status_line_does_not_report_how_the_run_ended(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive(
+            [ENTER, ENTER, CTRL_ENTER], settings=settings, history=history
+        )
+
+        self.assertNotIn("exit", row_text(tui._status_text()))
+
+    async def test_the_output_box_still_says_how_the_run_ended(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive(
+            [ENTER, ENTER, CTRL_ENTER], settings=settings, history=history
+        )
+
+        self.assertIn("exit 0 in", tui._output_name())
+
     async def test_a_second_run_is_refused_until_the_first_is_drained(self):
         settings = make_settings(self.tmp)
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")

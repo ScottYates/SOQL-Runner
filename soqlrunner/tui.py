@@ -774,6 +774,8 @@ class Tui:
         self._browsing: tuple[str, int] | None = None
         self._status = ""
         self._last_result = ""
+        # How the last run ended, for the output box alone.
+        self._last_exit = ""
         self._output_view = OutputView()
         # The column widths set by hand for the current login, by column name.
         # The output view is handed the mapping itself, so a width changed in
@@ -1352,6 +1354,8 @@ class Tui:
             title += "    running"
         elif self._last_result:
             title += f"    {self._last_result}"
+        elif self._last_exit:
+            title += f"    {self._last_exit}"
         return title
 
     def _output_position(self, room: int) -> str:
@@ -3201,7 +3205,11 @@ class Tui:
         elif result is not None:
             if result.exit_code != 0:
                 view.append_lines([f"[exit code {result.exit_code}]"])
-            self._last_result = (
+            # How the run ended belongs on the output box, not in the status
+            # line of the main view, so it is kept apart from what a stop or a
+            # problem leaves behind.
+            self._last_result = ""
+            self._last_exit = (
                 f"exit {result.exit_code} in {result.duration_seconds:.1f}s"
             )
         self._refresh_status()
