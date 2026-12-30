@@ -52,8 +52,15 @@ from .objects import COLUMNS as OBJECT_COLUMNS, Object, object_table, parse_obje
 from .outputview import OutputView
 from . import sqlserver
 from .sqltypes import has_prefix, prefixed_name, quote_identifier, split_table_name
-from .tablegrid import TableGrid, describe_sort
-from .celltext import NON_ASCII, SPACE, marked_line, wrap_value
+from .tablegrid import EMPTY_CELL, TableGrid, describe_sort
+from .celltext import (
+    NON_ASCII,
+    SPACE,
+    describe_char,
+    line_spans,
+    marked_line,
+    wrap_value,
+)
 from .runner import ScriptRunner
 from .schema import Field, parse_schema
 from .scriptdef import build_argv, build_objects_argv, build_schema_argv, describe_command
@@ -780,6 +787,11 @@ class Tui:
         self._cell_value = ""
         self._cell_top = 0
         self._cell_height = 1
+        # The place in the value the cursor sits on, the width the pane was
+        # last drawn at, and whether the cell holds nothing at all.
+        self._cell_index = 0
+        self._cell_width = 80
+        self._cell_empty = False
 
         # Sending the table to SQL Server. The state is one of idle, server,
         # loading, tables, name, verify, mode, sending or failed.
@@ -1023,6 +1035,11 @@ class Tui:
         cell_view = HSplit(
             [
                 self.cell_box,
+                Window(
+                    StatusLines(self._cell_inspect_text),
+                    height=Dimension(min=1, max=HINT_ROWS),
+                    dont_extend_height=True,
+                ),
                 Window(
                     StatusLines(self._cell_legend_text),
                     height=Dimension(min=1, max=HINT_ROWS),
@@ -1458,7 +1475,8 @@ class Tui:
 
     def _cell_hint_text(self) -> StyleAndTextTuples:
         return _hotkey_fragments(
-            " {Up/Down} scroll   {PgUp/PgDn} page   {Enter} or {Esc} close"
+            " {Left/Right} character   {Up/Down} line   {Home/End} line ends   "
+            "{PgUp/PgDn} page   {Enter} or {Esc} close"
         )
 
     def _cell_legend_text(self) -> StyleAndTextTuples:
@@ -1473,16 +1491,30 @@ class Tui:
         )
 
     def _cell_rows(self, height: int, width: int) -> list[StyleAndTextTuples]:
-        # The pane's own size is only known here, so it is kept for the page
-        # keys, and the top is clamped to what the wrapped value holds.
+        # The pane's own size is only known here, so it is kept for the keys
+        # that move the cursor, and the cursor is brought into view.
         self._cell_height = max(1, height)
-        lines = wrap_value(self._cell_value, max(1, width))
-        most = max(len(lines) - self._cell_height, 0)
-        self._cell_top = min(max(self._cell_top, 0), most)
-        return [
-            marked_line(line)
-            for line in lines[self._cell_top : self._cell_top + self._cell_height]
-        ]
+        self._cell_width = max(1, width)
+        lines = wrap_value(self._cell_value, self._cell_width)
+        spans = line_spans(self._cell_value, self._cell_width)
+        self._reveal_cell_cursor(spans)
+        rows = []
+        for place in range(
+            self._cell_top, min(self._cell_top + self._cell_height, len(lines))
+        ):
+            start, end = spans[place]
+            cursor = None
+            if not self._cell_empty and start <= self._cell_index < end:
+                cursor = self._cell_index - start
+            rows.append(marked_line(lines[place], cursor))
+        return rows
+
+    def _cell_inspect_text(self) -> StyleAndTextTuples:
+        """What the character under the cursor is."""
+        if self._cell_empty:
+            return self._status_row([("class:hint", "   the cell is empty")])
+        char = self._cell_value[self._cell_index]
+        return self._status_row([("", "   " + describe_char(char))])
 
     def open_cell(self) -> None:
         """Enter on a cell of the table: show its whole value."""
@@ -1491,6 +1523,8 @@ class Tui:
             return
         self._cell_title, self._cell_value = cell
         self._cell_top = 0
+        self._cell_index = 0
+        self._cell_empty = self._cell_value == EMPTY_CELL
         self._view = "cell"
 
     def close_cell(self) -> None:
@@ -1498,16 +1532,94 @@ class Tui:
         self._view = "output"
         self.app.layout.focus(self.search_field)
 
-    def _move_cell(self, step: int) -> None:
-        self._cell_top = max(0, self._cell_top + step)
+    def _cell_places(self) -> list[int]:
+        """Every place of the value the cursor can sit on: all but the line breaks."""
+        if self._cell_empty:
+            return []
+        return [
+            index for index, char in enumerate(self._cell_value) if char != "\n"
+        ]
 
-    def _page_cell(self, direction: int) -> None:
-        self._cell_top = max(0, self._cell_top + direction * self._cell_height)
+    def _cell_line(self, spans: list[tuple[int, int]]) -> int:
+        """The line the cursor is on."""
+        for index, (start, end) in enumerate(spans):
+            if start <= self._cell_index < end:
+                return index
+        return 0
 
-    def _jump_cell(self, last: bool) -> None:
-        # The rows clamp the offset to what the wrapped value holds, so a large
-        # number is the bottom.
-        self._cell_top = 10**6 if last else 0
+    def _move_cell_cursor(self, step: int) -> None:
+        """Left and Right: move the cursor one character."""
+        places = self._cell_places()
+        if not places:
+            return
+        if step > 0:
+            later = [place for place in places if place > self._cell_index]
+            self._cell_index = later[0] if later else places[-1]
+            return
+        earlier = [place for place in places if place < self._cell_index]
+        self._cell_index = earlier[-1] if earlier else places[0]
+
+    def _move_cell_cursor_line(self, step: int) -> None:
+        """Up and Down: move the cursor a line, keeping its place in the line."""
+        if self._cell_empty:
+            return
+        spans = line_spans(self._cell_value, self._cell_width)
+        if not spans:
+            return
+        line = self._cell_line(spans)
+        target = line + step
+        while 0 <= target < len(spans) and spans[target][0] == spans[target][1]:
+            target += step
+        if not 0 <= target < len(spans):
+            return
+        start, end = spans[target]
+        offset = self._cell_index - spans[line][0]
+        self._cell_index = min(start + offset, end - 1)
+
+    def _jump_cell_cursor(self, last: bool) -> None:
+        """Home and End: the first or last character of the cursor's line."""
+        if self._cell_empty:
+            return
+        spans = line_spans(self._cell_value, self._cell_width)
+        if not spans:
+            return
+        start, end = spans[self._cell_line(spans)]
+        if end > start:
+            self._cell_index = end - 1 if last else start
+
+    def _jump_cell_cursor_edge(self, last: bool) -> None:
+        """Ctrl+Home and Ctrl+End: the first or last character of the value."""
+        places = self._cell_places()
+        if not places:
+            return
+        self._cell_index = places[-1] if last else places[0]
+
+    def _page_cell_cursor(self, direction: int) -> None:
+        """PgUp and PgDn: move the cursor a pane of lines."""
+        if self._cell_empty:
+            return
+        spans = line_spans(self._cell_value, self._cell_width)
+        if not spans:
+            return
+        line = self._cell_line(spans)
+        room = max(1, self._cell_height)
+        target = min(max(line + direction * room, 0), len(spans) - 1)
+        start, end = spans[target]
+        if end == start:
+            return
+        offset = self._cell_index - spans[line][0]
+        self._cell_index = min(start + offset, end - 1)
+
+    def _reveal_cell_cursor(self, spans: list[tuple[int, int]]) -> None:
+        """Scroll just far enough to show the line the cursor is on."""
+        line = self._cell_line(spans)
+        room = max(1, self._cell_height)
+        most = max(len(spans) - room, 0)
+        self._cell_top = min(max(self._cell_top, 0), most)
+        if line < self._cell_top:
+            self._cell_top = line
+        elif line >= self._cell_top + room:
+            self._cell_top = line - room + 1
 
     def _fields_name(self) -> str:
         if self._schema_state == "ready":
@@ -3906,19 +4018,35 @@ class Tui:
 
         @bindings.add("up", filter=cell)
         def _cell_up(event):
-            self._move_cell(-1)
+            self._move_cell_cursor_line(-1)
 
         @bindings.add("down", filter=cell)
         def _cell_down(event):
-            self._move_cell(1)
+            self._move_cell_cursor_line(1)
+
+        @bindings.add("left", filter=cell)
+        def _cell_left(event):
+            self._move_cell_cursor(-1)
+
+        @bindings.add("right", filter=cell)
+        def _cell_right(event):
+            self._move_cell_cursor(1)
+
+        @bindings.add("home", filter=cell)
+        def _cell_line_home(event):
+            self._jump_cell_cursor(False)
+
+        @bindings.add("end", filter=cell)
+        def _cell_line_end(event):
+            self._jump_cell_cursor(True)
 
         @bindings.add("pageup", filter=cell)
         def _cell_page_up(event):
-            self._page_cell(-1)
+            self._page_cell_cursor(-1)
 
         @bindings.add("pagedown", filter=cell)
         def _cell_page_down(event):
-            self._page_cell(1)
+            self._page_cell_cursor(1)
 
         @bindings.add("enter", filter=cell)
         @bindings.add("escape", filter=cell)
@@ -3927,11 +4055,11 @@ class Tui:
 
         @bindings.add("c-home", filter=cell)
         def _cell_home(event):
-            self._jump_cell(False)
+            self._jump_cell_cursor_edge(False)
 
         @bindings.add("c-end", filter=cell)
         def _cell_end(event):
-            self._jump_cell(True)
+            self._jump_cell_cursor_edge(True)
 
         @bindings.add("<any>", filter=cell)
         def _cell_ignore(event):

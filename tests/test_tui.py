@@ -100,6 +100,8 @@ CTRL_DELETE = "\x1b[3;5~"
 CTRL_RIGHT = "\x1b[1;5C"
 CTRL_0 = "\x1b[1;5p"
 TAB = "\t"
+PAGEUP = "\x1b[5~"
+PAGEDOWN = "\x1b[6~"
 
 _EOF = object()
 
@@ -2682,28 +2684,123 @@ class CellDialogTest(TuiTestCase):
         self.assertEqual(tui.view, "cell")
         self.assertEqual(tui.search_field.text, "")
 
-    async def test_the_arrows_scroll_the_dialog(self):
-        # Long enough to overflow the pane, so the offset is not clamped back.
+    async def test_the_cursor_starts_on_the_first_character(self):
+        tui = await self.table_tui([ENTER])
+
+        self.assertEqual(tui._cell_index, 0)
+        self.assertIn("DIGIT ZERO", row_text(tui._cell_inspect_text()))
+
+    async def test_right_and_left_move_the_cursor(self):
+        tui = await self.table_tui([ENTER, RIGHT, RIGHT])
+
+        self.assertEqual(tui._cell_index, 2)
+        self.assertIn("DIGIT SIX", row_text(tui._cell_inspect_text()))
+
+        tui = await self.table_tui([ENTER, RIGHT, LEFT])
+
+        self.assertEqual(tui._cell_index, 0)
+
+    async def test_the_cursor_stops_at_both_ends(self):
+        tui = await self.table_tui([ENTER, LEFT, LEFT])
+
+        self.assertEqual(tui._cell_index, 0)
+
+        tui = await self.table_tui([ENTER, RIGHT, RIGHT, RIGHT, RIGHT])
+
+        self.assertEqual(tui._cell_index, 2)
+
+    async def test_the_character_under_the_cursor_is_drawn_as_selected(self):
+        records = '[{"Name": "café"}]'
+
+        tui = await self.table_tui([ENTER, RIGHT, RIGHT, RIGHT], records=records)
+
+        rows = tui._cell_rows(5, 80)
+
+        self.assertEqual(
+            rows[0],
+            [("", "caf"), (celltext.NON_ASCII + " " + celltext.CURSOR, "é")],
+        )
+
+    async def test_down_moves_the_cursor_a_line(self):
+        # Long enough to overflow the pane, so the value has many lines.
         long_value = "word " * 4000
         records = '[{"Name": "%s"}]' % long_value
 
         tui = await self.table_tui([ENTER, DOWN, DOWN], records=records)
 
-        self.assertEqual(tui._cell_top, 2)
+        spans = celltext.line_spans(tui._cell_value, tui._cell_width)
 
-    async def test_ctrl_home_and_ctrl_end_take_the_dialog_to_the_top_and_bottom(self):
+        self.assertEqual(tui._cell_index, spans[2][0])
+
+    async def test_the_pane_follows_the_cursor(self):
         long_value = "word " * 4000
         records = '[{"Name": "%s"}]' % long_value
 
-        tui = await self.table_tui([ENTER, DOWN, DOWN, CTRL_END], records=records)
-        rows = [row_text(row) for row in tui._cell_rows(5, 80)]
-        self.assertTrue(tui._cell_value.rstrip().endswith(rows[-1].rstrip()))
+        tui = await self.table_tui([ENTER] + [DOWN] * 12, records=records)
 
-        tui = await self.table_tui(
-            [ENTER, DOWN, DOWN, CTRL_END, CTRL_HOME], records=records
+        tui._cell_rows(5, 80)
+        spans = celltext.line_spans(tui._cell_value, 80)
+        line = next(
+            index
+            for index, (start, end) in enumerate(spans)
+            if start <= tui._cell_index < end
         )
-        rows = [row_text(row) for row in tui._cell_rows(5, 80)]
-        self.assertTrue(tui._cell_value.startswith(rows[0].rstrip()))
+
+        self.assertGreaterEqual(line, tui._cell_top)
+        self.assertLess(line, tui._cell_top + 5)
+
+    async def test_page_down_and_page_up_move_the_cursor_a_pane_of_lines(self):
+        long_value = "word " * 4000
+        records = '[{"Name": "%s"}]' % long_value
+
+        tui = await self.table_tui([ENTER, PAGEDOWN], records=records)
+
+        spans = celltext.line_spans(tui._cell_value, tui._cell_width)
+        room = max(1, tui._cell_height)
+
+        self.assertEqual(tui._cell_index, spans[room][0])
+
+        tui = await self.table_tui([ENTER, PAGEDOWN, PAGEUP], records=records)
+
+        self.assertEqual(tui._cell_index, 0)
+
+    async def test_home_and_end_go_to_the_ends_of_the_line(self):
+        records = '[{"Name": "abcdef"}]'
+
+        tui = await self.table_tui([ENTER, END], records=records)
+
+        self.assertEqual(tui._cell_index, 5)
+
+        tui = await self.table_tui([ENTER, END, HOME], records=records)
+
+        self.assertEqual(tui._cell_index, 0)
+
+    async def test_ctrl_home_and_ctrl_end_go_to_the_ends_of_the_value(self):
+        records = '[{"Name": "abcdef"}]'
+
+        tui = await self.table_tui([ENTER, CTRL_END], records=records)
+
+        self.assertEqual(tui._cell_index, 5)
+
+        tui = await self.table_tui([ENTER, CTRL_END, CTRL_HOME], records=records)
+
+        self.assertEqual(tui._cell_index, 0)
+
+    async def test_an_empty_cell_has_no_cursor(self):
+        records = '[{"Id": "006", "Name": ""}]'
+
+        tui = await self.table_tui([RIGHT, ENTER], records=records)
+
+        self.assertTrue(tui._cell_empty)
+        self.assertIn("the cell is empty", row_text(tui._cell_inspect_text()))
+
+    async def test_the_hint_line_names_the_cursor_keys(self):
+        tui = await self.table_tui([ENTER])
+
+        hint = row_text(tui._cell_hint_text())
+
+        self.assertIn("Left/Right", hint)
+        self.assertIn("Home/End", hint)
 
     async def test_an_empty_cell_says_so(self):
         records = '[{"Id": "006", "Name": ""}]'
@@ -2719,8 +2816,16 @@ class CellDialogTest(TuiTestCase):
 
         rows = tui._cell_rows(5, 80)
 
+        # The cursor sits on the first character, so that one is drawn as
+        # selected; the space keeps its own mark.
         self.assertEqual(
-            rows[0], [("", "First"), (celltext.SPACE, " "), ("", "Second")]
+            rows[0],
+            [
+                (celltext.CURSOR, "F"),
+                ("", "irst"),
+                (celltext.SPACE, " "),
+                ("", "Second"),
+            ],
         )
 
     async def test_a_non_ascii_character_in_the_value_is_marked(self):
@@ -2730,7 +2835,10 @@ class CellDialogTest(TuiTestCase):
 
         rows = tui._cell_rows(5, 80)
 
-        self.assertEqual(rows[0], [("", "caf"), (celltext.NON_ASCII, "é")])
+        self.assertEqual(
+            rows[0],
+            [(celltext.CURSOR, "c"), ("", "af"), (celltext.NON_ASCII, "é")],
+        )
 
     async def test_the_legend_says_what_the_marks_mean(self):
         tui = await self.table_tui([ENTER])
