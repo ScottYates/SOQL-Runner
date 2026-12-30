@@ -306,11 +306,11 @@ WATCH_SECONDS = 0.5
 3. Directly after `self._completion_held = ""`, add:
 
 ```python
-        # The lists the box fetches for itself. `_fetch_running` is the tool
-        # that is out, `_fetch_note` what the hint says about a fetch that did
-        # not work, and `_fetch_table` the table of a fields fetch. Every
-        # attempt is remembered against the query text it was made at, so a
-        # failure is not tried again until the query changes.
+        # The lists the box fetches for itself. _fetch_running is the tool that
+        # is out, _fetch_note what the hint says about a fetch that did not
+        # work, and _fetch_table the table of a fields fetch. Every attempt is
+        # remembered against the query text it was made at, so a failure is not
+        # tried again until the query changes.
         self._fetch_running = ""
         self._fetch_note = ""
         self._fetch_table = ""
@@ -600,14 +600,16 @@ from prompt_toolkit.filters import Condition
     def _refresh_completions(self) -> None:
         """Rebuild an open completion list from the cache, keeping the mark.
 
-        A list that is closed is left closed, and a list that comes back with
-        no names in it closes.
+        The list is rebuilt for the word it was opened for, because a marked
+        name is written into the query as it is marked and would otherwise be
+        taken for a word the user typed. A list that is closed is left closed,
+        and a list that comes back with no names in it closes.
         """
         buffer = self.editor.buffer
         state = buffer.complete_state
         if state is None:
             return
-        document = buffer.document
+        document = state.original_document
         marked = None
         if state.complete_index is not None:
             marked = state.completions[state.complete_index].text
@@ -637,6 +639,7 @@ from prompt_toolkit.filters import Condition
             completions=completions,
             complete_index=index,
         )
+        buffer.go_to_completion(index)
         self.app.invalidate()
 ```
 
@@ -773,3 +776,8 @@ git rev-list --left-right --count origin/main...HEAD
 ```
 
 Expected: `0	0`.
+
+## Notes from the build
+
+- `_refresh_completions()` rebuilds the list for `state.original_document`, not for the buffer's text, and calls `buffer.go_to_completion(index)` afterwards. prompt_toolkit writes a marked name into the query as it is marked, so the buffer's own text is the marked name and not the word the user typed; the first draft used it and the test that keeps a mark found the mistake.
+- The comment that introduces the fetch state in Task 2 is written without backticks around the attribute names, which is how it was built.
