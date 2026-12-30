@@ -221,9 +221,10 @@ The output view is full screen while the script runs.
 | F1 | sorts the column under the bar: ascending, descending, then the order the tool printed; the sorted column's header carries ▲ or ▼ and blank cells sort above everything else |
 | F6 | in the table, switches the search between the column under the bar and every column |
 | F12 | clears every true/false filter |
+| Ctrl+N | in the table, shows only the rows with a character outside ASCII in one of their values, and back |
 
 The option row names the key that flips each box in front of it, as
-`F2 [x] case   F3 [ ] regex   F4 [ ] hide   F5 [x] table   F6 [ ] all columns`.
+`F2 [x] case   F3 [ ] regex   F4 [ ] hide   F5 [x] table   F6 [ ] all columns   Ctrl+N [ ] non-ASCII rows`.
 
 Every key the tool names is drawn in bold bright cyan, so the keys on a hint
 line read as keys to press. A status line that does not fit the terminal wraps
@@ -278,6 +279,15 @@ so it stays while more output arrives and while the table is turned off and on
 with F5; a filter whose column is no longer a true/false one is dropped. A new
 run starts with no filters.
 
+Ctrl+N shows only the rows that hold a character outside ASCII in one of
+their values, whatever column it sits in; a column name is not looked at. It
+is a switch, so pressing it again shows every row. It works with the search
+and the true/false filters, the bar stays on the record it was on, and it
+stays on while more output arrives and while the table is turned off and on
+with F5. The option row ticks its box while it is on, and the note at the end
+of that row says `non-ASCII rows only`, `all rows`, or `no row holds a
+non-ASCII character` when nothing qualifies. F12 leaves it alone.
+
 Windows Terminal binds Ctrl+0 to its own *Reset font size* action and never
 passes the key on, so there Ctrl+0 does nothing at all. F9 always arrives. To
 have Ctrl+0 as well, unbind it: add `{ "keys": "ctrl+0", "id": null }` to the
@@ -322,7 +332,8 @@ the rows.
 Ctrl+S saves into the output folder (`output_dir`). R writes the raw output as
 `soql-output-<stamp>.txt`. T writes the table as `soql-output-<stamp>.csv`: one
 header row of column names, then the rows the pane is showing, so with F4 hide
-on, a search or a true/false filter only the records on screen are written.
+on, a search, a true/false filter or Ctrl+N only the records on screen are
+written.
 The CSV is UTF-8 with a
 BOM, so Excel reads accented characters. When the output holds no JSON list of
 records, T writes nothing and the flags line says `not a JSON list of records`.

@@ -1401,6 +1401,9 @@ class Tui:
             flags.append(
                 (f"[{'x' if view.search_all_columns else ' '}] all columns", "F6")
             )
+            flags.append(
+                (f"[{'x' if view.non_ascii_only else ' '}] non-ASCII rows", "Ctrl+N")
+            )
         return flags
 
     def _search_line_text(self) -> StyleAndTextTuples:
@@ -3680,6 +3683,10 @@ class Tui:
         @bindings.add("f12", filter=output & table)
         def _clear_filters(event):
             self._output_view.clear_filters()
+
+        @bindings.add("c-n", filter=output & table)
+        def _non_ascii_rows(event):
+            self._output_view.toggle_non_ascii()
 
         @bindings.add("pageup", filter=output & table)
         def _bar_page_up(event):

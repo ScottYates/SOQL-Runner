@@ -1679,6 +1679,7 @@ SPACE = " "
 PAGE_UP = "\x1b[5~"
 PAGE_DOWN = "\x1b[6~"
 CTRL_A = "\x01"
+CTRL_N = "\x0e"
 CTRL_SPACE = "\x00"
 
 
@@ -2866,6 +2867,67 @@ class BooleanFilterKeysTest(TuiTestCase):
         tui = await self.table([])
 
         self.assertIn("F10", row_text(tui._output_hint_text()))
+
+
+class NonAsciiRowsKeysTest(TuiTestCase):
+    RECORDS = (
+        '[{"Id": "1", "Name": "plain"},'
+        ' {"Id": "2", "Name": "café"},'
+        ' {"Id": "3", "Name": "other"}]'
+    )
+
+    async def table(self, chunks):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        return await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, F5, *chunks],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+        )
+
+    async def test_ctrl_n_keeps_only_the_rows_with_a_non_ascii_value(self):
+        tui = await self.table([CTRL_N])
+
+        self.assertTrue(tui.output_view.non_ascii_only)
+        self.assertEqual(tui.output_view.grid.shown_rows(), [1])
+        self.assertIn("non-ASCII rows only", row_text(tui._search_line_text()))
+
+    async def test_ctrl_n_again_shows_every_row(self):
+        tui = await self.table([CTRL_N, CTRL_N])
+
+        self.assertFalse(tui.output_view.non_ascii_only)
+        self.assertEqual(tui.output_view.grid.shown_rows(), [0, 1, 2])
+        self.assertIn("all rows", row_text(tui._search_line_text()))
+
+    async def test_ctrl_n_does_nothing_in_the_text_view(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive(
+            [ENTER, ENTER, CTRL_ENTER, CTRL_N],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(lambda: FakeRunner(lines=[self.RECORDS])),
+        )
+
+        self.assertFalse(tui.output_view.non_ascii_only)
+        self.assertIsNone(tui.output_view.grid)
+
+    async def test_the_option_row_names_the_key_and_ticks_the_flag(self):
+        tui = await self.table([])
+
+        self.assertIn("Ctrl+N [ ] non-ASCII rows", row_text(tui._search_line_text()))
+
+        tui = await self.table([CTRL_N])
+
+        self.assertIn("Ctrl+N [x] non-ASCII rows", row_text(tui._search_line_text()))
+
+    async def test_the_hint_line_does_not_repeat_the_key(self):
+        tui = await self.table([])
+
+        self.assertNotIn("non-ASCII", row_text(tui._output_hint_text()))
+
 
 class SqlSaveTest(TuiTestCase):
     RECORDS = (
@@ -4201,7 +4263,8 @@ class HotkeyRowsTest(TuiTestCase):
         fragments = tui._search_line_text()
 
         self.assertEqual(
-            self.keys(fragments), ["F2", "F3", "F4", "F5", "F6", "arrows"]
+            self.keys(fragments),
+            ["F2", "F3", "F4", "F5", "F6", "Ctrl+N", "arrows"],
         )
         self.assertIn("arrows move the bar", row_text(fragments))
 
@@ -5415,12 +5478,12 @@ class OptionRowKeysTest(TuiTestCase):
             self.assertEqual(row.count(key), 1)
         self.assertNotIn("F6", row)
 
-    async def test_the_table_shows_five_keys(self):
+    async def test_the_table_shows_six_keys(self):
         tui = await self.output_tui([F5])
 
         row = row_text(tui._search_line_text())
 
-        for key in ("F2", "F3", "F4", "F5", "F6"):
+        for key in ("F2", "F3", "F4", "F5", "F6", "Ctrl+N"):
             self.assertEqual(row.count(key), 1)
 
     async def test_the_keys_are_hotkeys_and_the_boxes_are_not(self):
