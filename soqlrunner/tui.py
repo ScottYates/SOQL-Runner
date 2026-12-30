@@ -3090,9 +3090,10 @@ class Tui:
         if self._login is not None and self.settings.scripts:
             script = self.settings.scripts[self._script_index]
             try:
-                argv = build_argv(script, self._login, self.editor.text)
-                parts.append("Will run: " + " ".join(describe_command(argv).split()))
+                build_argv(script, self._login, self.editor.text)
             except ValueError as exc:
+                # A parameter template that cannot be read is still worth
+                # saying, but the command itself is not shown.
                 parts.append(f"[error] {exc}")
         if self._last_result:
             parts.append(self._last_result)

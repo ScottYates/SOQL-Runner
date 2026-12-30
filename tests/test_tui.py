@@ -5022,6 +5022,31 @@ class StatusTailTest(TuiTestCase):
         self.assertEqual(row_text(tui._status_text()), " Will run: xxxxxxxxxx")
 
 
+class StatusCommandTest(TuiTestCase):
+    """The status row does not show the command that would run."""
+
+    async def editor_tui(self, settings):
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id FROM Account")
+        return await self.drive([ENTER, ENTER], settings=settings, history=history)
+
+    async def test_the_command_is_not_shown(self):
+        tui = await self.editor_tui(make_settings(self.tmp))
+
+        row = row_text(tui._status_text())
+
+        self.assertNotIn("Will run", row)
+        self.assertNotIn("export.py", row)
+
+    async def test_a_broken_parameter_template_still_says_so(self):
+        settings = make_settings(self.tmp)
+        script = replace(settings.scripts[0], params='--login {login} --soql "{soql}')
+        settings = replace(settings, scripts=(script,))
+
+        tui = await self.editor_tui(settings)
+
+        self.assertIn("[error]", row_text(tui._status_text()))
+
+
 class CopyFailureNoteTest(TuiTestCase):
     """A copy that cannot reach the system clipboard says so in the status line."""
 
