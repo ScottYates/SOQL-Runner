@@ -77,6 +77,12 @@ class TokensTest(unittest.TestCase):
             with self.subTest(word=word):
                 self.assertEqual(tokens(word), [(KEYWORD_STYLE, word)])
 
+    def test_every_word_of_every_keyword_is_a_keyword_word(self):
+        for entry in KEYWORDS:
+            for word in entry.split():
+                with self.subTest(word=word):
+                    self.assertIn(word, KEYWORD_WORDS)
+
     def test_a_name_is_left_as_it_is(self):
         self.assertEqual(tokens("Id"), [("", "Id")])
 
@@ -261,7 +267,7 @@ class SoqlLexer(Lexer):
 
 Run: `python -m unittest tests.test_highlight`
 
-Expected: PASS, 21 tests.
+Expected: PASS, 22 tests.
 
 - [ ] **Step 5: Commit**
 
@@ -407,7 +413,7 @@ need no login and no cached schema.
 
 Run: `python -m unittest tests.test_highlight tests.test_tui.EditorHighlightTest`
 
-Expected: PASS, 24 tests.
+Expected: PASS, 25 tests.
 
 - [ ] **Step 3: Check the line endings of what changed**
 
@@ -443,3 +449,7 @@ git rev-list --left-right --count origin/main...HEAD
 ```
 
 Expected: `0	0`.
+
+## Notes from the build
+
+- The plan's test file imported `KEYWORDS` and never used it. The build added `test_every_word_of_every_keyword_is_a_keyword_word`, which checks that every word of every entry of `KEYWORDS` is in `KEYWORD_WORDS`, so the two cannot drift apart. The counts in the steps above count that test.
