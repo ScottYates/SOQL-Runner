@@ -408,7 +408,7 @@ git -c user.name='Scott Yates' -c user.email='ScottYates@users.noreply.github.co
 
 **Files:**
 - Modify: `soqlrunner/tui.py` - a binding after `_clear_filters` (`soqlrunner/tui.py:3680`) and the flag list `_search_flags()` (`soqlrunner/tui.py:1390`)
-- Test: `tests/test_tui.py` - the constant `CTRL_N` after `CTRL_A` (`tests/test_tui.py:85`), a new `NonAsciiRowsKeysTest` after `BooleanFilterKeysTest` (`tests/test_tui.py:2869`), and two existing tests updated: `HotkeyRowsTest.test_the_option_row_marks_its_keys_and_arrows` (`tests/test_tui.py:4201`) and `OptionRowKeysTest.test_the_table_shows_five_keys` (`tests/test_tui.py:5418`)
+- Test: `tests/test_tui.py` - the constant `CTRL_N` after `CTRL_A` (`tests/test_tui.py:1681`), a new `NonAsciiRowsKeysTest` after `BooleanFilterKeysTest` (`tests/test_tui.py:2869`), and two existing tests updated: `HotkeyRowsTest.test_the_option_row_marks_its_keys_and_arrows` (`tests/test_tui.py:4201`) and `OptionRowKeysTest.test_the_table_shows_five_keys` (`tests/test_tui.py:5418`)
 - Modify: `README.md` - the output view key table (`README.md:204`), the option row example (`README.md:226`), the F10 paragraph (`README.md:270`) and the Ctrl+S paragraph (`README.md:322`)
 
 **Interfaces:**
@@ -644,3 +644,9 @@ git rev-list --left-right --count origin/main...HEAD
 ```
 
 Expected: `0	0`.
+
+## Notes from the build
+
+- The `CTRL_A` constant sits at `tests/test_tui.py:1681`, not at line 85 as Task 3's file list said. The step names the line to follow, so the build was not affected. The other anchors are within a few dozen lines of the code they name, and every step quotes the exact text to find.
+- Task 3's red run failed exactly where the plan said it would: the two Ctrl+N tests and the option-row test failed, and the text-view and hint-line tests passed already.
+- The hint line is untouched, so `HotkeyHintsTest.test_the_table_hint_marks_every_key`, which compares the whole table hint, still passes.
