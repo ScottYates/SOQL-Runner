@@ -3872,6 +3872,13 @@ class Tui:
         def _menu_page_down(event):
             self._page_completion(1)
 
+        # Ctrl+Space, which Windows sends as c-@. prompt_toolkit's own binding
+        # for that key starts a selection, which is no use in the query.
+        @bindings.add("c-@", filter=main & editor)
+        def _menu_ctrl_space(event):
+            if self.editor.buffer.complete_state is None:
+                self.editor.buffer.start_completion(select_first=True)
+
         # The save offer. These come last on purpose: of two bindings for the
         # same key the later one wins, so while the offer is open Esc cancels
         # it instead of leaving the view, and the catch-all keeps every other

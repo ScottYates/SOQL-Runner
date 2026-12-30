@@ -1679,6 +1679,7 @@ SPACE = " "
 PAGE_UP = "\x1b[5~"
 PAGE_DOWN = "\x1b[6~"
 CTRL_A = "\x01"
+CTRL_SPACE = "\x00"
 
 
 def schema_rows(count, first="Id"):
@@ -5771,6 +5772,45 @@ class EditorCompletionTest(TuiTestCase):
 
         self.assertEqual(tui.editor.text, "zzz")
         self.assertEqual(tui.editor.buffer.cursor_position, 3)
+
+    async def test_ctrl_space_opens_the_list_and_marks_the_first_name(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Acco", DOWN, ENTER, CTRL_SPACE],
+            settings=settings,
+        )
+
+        self.assertIn("Account", self.offered(tui))
+        self.assertEqual(self.marked(tui), 0)
+
+    async def test_ctrl_space_leaves_an_open_list_alone(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE c", DOWN, CTRL_SPACE],
+            settings=settings,
+        )
+
+        self.assertEqual(self.marked(tui), 0)
+
+    async def test_ctrl_space_does_not_arm_a_selection(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE Nam", CTRL_SPACE],
+            settings=settings,
+        )
+
+        self.assertIsNone(tui.editor.buffer.selection_state)
+
+    async def test_ctrl_space_leaves_the_query_alone(self):
+        settings = make_settings(self.tmp)
+
+        tui = await self.drive([ENTER, "SELECT Id", CTRL_SPACE], settings=settings)
+
+        self.assertEqual(tui.editor.text, "SELECT Id")
+        self.assertEqual(tui.editor.buffer.cursor_position, len("SELECT Id"))
 
 
 class EditorHighlightTest(TuiTestCase):
