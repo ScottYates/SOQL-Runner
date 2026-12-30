@@ -806,6 +806,90 @@ class BooleanFilterTest(unittest.TestCase):
             ],
         )
 
+
+class NonAsciiRowsTest(unittest.TestCase):
+    RECORDS = [
+        '[{"Id": "1", "Name": "plain"},',
+        ' {"Id": "2", "Name": "café"},',
+        ' {"Id": "3", "Name": "other"}]',
+    ]
+
+    def setUp(self):
+        TMP_ROOT.mkdir(parents=True, exist_ok=True)
+        self._scratch = TemporaryDirectory(dir=TMP_ROOT)
+        self.addCleanup(self._scratch.cleanup)
+        self.tmp = Path(self._scratch.name)
+
+    def view(self):
+        view = OutputView()
+        view.append_lines(self.RECORDS)
+        view.toggle_table()
+        return view
+
+    def test_it_is_off_to_begin_with(self):
+        view = self.view()
+
+        self.assertFalse(view.non_ascii_only)
+        self.assertEqual(view.grid.shown_rows(), [0, 1, 2])
+
+    def test_toggling_keeps_only_the_rows_with_a_non_ascii_value(self):
+        view = self.view()
+
+        view.toggle_non_ascii()
+
+        self.assertTrue(view.non_ascii_only)
+        self.assertEqual(view.grid.shown_rows(), [1])
+        self.assertEqual(view.message, "non-ASCII rows only")
+
+    def test_toggling_again_puts_every_row_back(self):
+        view = self.view()
+        view.toggle_non_ascii()
+
+        view.toggle_non_ascii()
+
+        self.assertFalse(view.non_ascii_only)
+        self.assertEqual(view.grid.shown_rows(), [0, 1, 2])
+        self.assertEqual(view.message, "all rows")
+
+    def test_the_note_says_when_no_row_is_left(self):
+        view = OutputView()
+        view.append_lines(['[{"Id": "1", "Name": "plain"}]'])
+        view.toggle_table()
+
+        view.toggle_non_ascii()
+
+        self.assertEqual(view.grid.shown_rows(), [])
+        self.assertEqual(view.message, "no row holds a non-ASCII character")
+
+    def test_it_survives_more_output(self):
+        view = self.view()
+        view.toggle_non_ascii()
+
+        view.append_lines(["done"])
+
+        self.assertTrue(view.non_ascii_only)
+        self.assertEqual(view.grid.shown_rows(), [1])
+
+    def test_it_survives_turning_the_table_off_and_on(self):
+        view = self.view()
+        view.toggle_non_ascii()
+
+        view.toggle_table()
+        view.toggle_table()
+
+        self.assertTrue(view.non_ascii_only)
+        self.assertEqual(view.grid.shown_rows(), [1])
+
+    def test_the_export_holds_only_the_rows_left(self):
+        view = self.view()
+        view.toggle_non_ascii()
+
+        columns, rows = view.export_table()
+
+        self.assertEqual(columns, ["Id", "Name"])
+        self.assertEqual(rows, [["2", "café"]])
+
+
 class ExportTableTest(unittest.TestCase):
     RECORDS = [
         '[{"Id": "1", "Name": "a", "Active": true},',

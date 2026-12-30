@@ -73,6 +73,8 @@ class OutputView:
         self.hide_non_matching = False
         # Whether the search looks at every column or only the bar's.
         self.search_all_columns = False
+        # Whether only the rows with a non-ASCII character in a value show.
+        self.non_ascii_only = False
         self.top = 0
         self.follow = True
         self.height = 1
@@ -138,6 +140,7 @@ class OutputView:
                 self.hide_non_matching,
                 self.search_all_columns,
             )
+        grid.set_non_ascii_only(self.non_ascii_only)
         # A filter whose column has gone, or is no longer a true/false one,
         # cannot be kept.
         grid.prune_filters()
@@ -343,6 +346,18 @@ class OutputView:
         self.search_all_columns = not self.search_all_columns
         self.apply_search(self.needle)
 
+    def toggle_non_ascii(self) -> None:
+        """Ctrl+N: show only the rows with a non-ASCII character in a value."""
+        self.non_ascii_only = not self.non_ascii_only
+        if self.grid is not None:
+            self.grid.set_non_ascii_only(self.non_ascii_only)
+        if not self.non_ascii_only:
+            self.message = "all rows"
+        elif self.grid is None or not self.grid.shown_rows():
+            self.message = "no row holds a non-ASCII character"
+        else:
+            self.message = "non-ASCII rows only"
+
     def scroll(self, lines: int) -> None:
         """Scroll by a number of lines. At the bottom the pane follows again."""
         most = max(0, len(self.buffer.visible_rows()) - self._room())
@@ -455,6 +470,7 @@ class OutputView:
         )
         grid.set_filters(self.filters)
         grid.set_sort(self.sort_column, self.sort_descending)
+        grid.set_non_ascii_only(self.non_ascii_only)
         return grid.columns, grid.csv_rows()
 
     def save_table_csv(self, folder: Path) -> None:
