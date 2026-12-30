@@ -273,6 +273,36 @@ class StatusLines(UIControl):
             show_cursor=False,
         )
 
+
+class LegendLines(UIControl):
+    """Draws a row of fragments exactly as they were written, cut to the width.
+
+    A legend carries swatches - a space drawn with a background of its own -
+    and the wrapping a status row gets re-flows every space and would paint the
+    gaps with the swatch's style, so this one keeps what it is given.
+    """
+
+    def __init__(self, row: Callable[[], StyleAndTextTuples]) -> None:
+        self._row = row
+
+    def preferred_height(
+        self,
+        width: int,
+        max_available_height: int,
+        wrap_lines: bool,
+        get_line_prefix,
+    ) -> int:
+        return 1
+
+    def create_content(self, width: int, height: int) -> UIContent:
+        line = _clip_fragments(self._row(), width)
+        return UIContent(
+            get_line=lambda index: line if index == 0 else [],
+            line_count=1,
+            show_cursor=False,
+        )
+
+
 def _every_row(dimension: Dimension) -> Dimension:
     """The same dimension, preferring every row it is offered."""
     return Dimension(
@@ -1052,8 +1082,8 @@ class Tui:
                     dont_extend_height=True,
                 ),
                 Window(
-                    StatusLines(self._cell_legend_text),
-                    height=Dimension(min=1, max=HINT_ROWS),
+                    LegendLines(self._cell_legend_text),
+                    height=1,
                     dont_extend_height=True,
                 ),
                 Window(

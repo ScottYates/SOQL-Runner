@@ -48,6 +48,7 @@ from soqlrunner.settings import (
 from tests.test_sqlserver import FakeConnection
 from soqlrunner.tui import (
     HintLines,
+    LegendLines,
     STYLE,
     StatusLines,
     Tui,
@@ -2937,6 +2938,17 @@ class CellDialogTest(TuiTestCase):
         ]
 
         self.assertEqual(marked, [(celltext.SPACE, " "), (celltext.NON_ASCII, "é")])
+
+    async def test_the_legend_row_draws_one_grey_cell_and_one_amber_cell(self):
+        tui = await self.table_tui([ENTER])
+
+        row = LegendLines(tui._cell_legend_text).create_content(80, 1).get_line(0)
+        grey = sum(len(text) for style, text in row if style == celltext.SPACE)
+        amber = sum(len(text) for style, text in row if style == celltext.NON_ASCII)
+
+        self.assertIn("space or tab", row_text(row))
+        self.assertEqual(grey, 1)
+        self.assertEqual(amber, 1)
 
     async def test_enter_without_a_table_does_nothing(self):
         settings = make_settings(self.tmp)
