@@ -162,6 +162,7 @@ rows.
 | Enter | editor | new line, or takes the name marked in the completion list |
 | Tab | editor | opens the completion list, marks the first name and takes the marked one |
 | PgUp / PgDn | editor | moves a page through the completion list while it is open |
+| Ctrl+Space | editor | opens the completion list and marks the first name |
 | Ctrl+Enter | editor | runs |
 | F5 | three boxes | runs |
 | F7 | three boxes | opens the field picker for the table in the query |
@@ -335,10 +336,10 @@ the SOQL keywords. What you type picks them the way a filter does, so `bpc`
 finds `BillingPostalCode` and the best match comes first. Each row shows what
 the name is: the type of a field, the label of a table, or `keyword`.
 
-The list only uses what the cache already holds, the entries F7 and F8 keep for
-a day. Nothing is fetched while you type, so a table whose schema has never
-been fetched offers no fields, and a query with no `FROM` in it yet offers
-keywords and table names only. A word inside a quoted string offers nothing.
+The list offers what the cache already holds, the entries F7 and F8 keep for a
+day, and fetches what it lacks while you type. A query with no `FROM` in it yet
+offers keywords and table names only, and a word inside a quoted string offers
+nothing.
 
 While the list is open, PgUp and PgDn move a page through it, as many names as
 the list is showing, and stop at the first and the last name.
@@ -353,6 +354,24 @@ strings in green, and numbers, decimals and dates such as `2026-01-01` in
 yellow. Field and table names are left as they are, and nothing inside a
 quoted string is picked out. The colours come from the text alone, so they
 need no login and no cached schema.
+
+## Fetching names while you type
+
+While the SOQL box has the focus, the tool looks about once a second for a
+list it cannot offer. When the login's object list is not cached, it starts
+the objects tool; once that has come back, it starts the schema tool for the
+table the query names, if those fields are not cached either. Nothing is
+fetched while you are still typing, and a tool that is already running is
+never started again: F7 and F8 share the same run.
+
+The hint line ends with `fetching the object list ...` or `fetching the fields
+of <table> ...` while one runs. When a list comes back and the completion list
+is open, the list is rebuilt in place and the name you had marked stays
+marked. A list you closed stays closed.
+
+A tool that cannot be started, ends with an error, or prints no table writes
+nothing to the cache. The hint says what could not be fetched, and it is not
+tried again until the query changes.
 
 ## Sending the table to SQL Server
 
