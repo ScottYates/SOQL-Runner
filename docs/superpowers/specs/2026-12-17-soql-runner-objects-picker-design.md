@@ -71,11 +71,15 @@ Createable, Updateable and Deletable.
 - The name after FROM is replaced by the chosen one, and the cursor sits after
   it.
 - A query with a SELECT and no FROM gets § FROM <name>§ at its end.
+- A FROM with nothing after it yet gets the name right after it, so a query
+  typed as far as §SELECT id, name from§ takes the table.
 - An empty editor gets §SELECT Id FROM <name>§, so a new query can be started
   from the list.
-- Anything else, a query with no SELECT at all or a FROM that names no table
-  such as a subquery, is left alone: the picker says "The query has no SELECT
-  to put a table in." and stays open.
+- Anything else, a query with no SELECT at all or a FROM that already holds
+  something a table name cannot replace such as a subquery, is left alone and
+  stays open. The picker says "The query has no SELECT to put a table in." for
+  the first, and "The query's FROM already holds something a table name cannot
+  replace." for the second.
 - Esc leaves the query alone.
 
 ## Testing
@@ -102,7 +106,9 @@ New cases in §tests/test_soql.py§:
 - §set_table§ replaces the table and leaves the rest of the query alone.
 - It works whatever the case of the keywords.
 - A query with a SELECT and no FROM gets the FROM at its end.
-- A query with no SELECT, and a FROM that names no table, give None.
+- A FROM with nothing after it gets the name right after it.
+- A query with no SELECT, and a FROM that already holds something else, give
+  None, and §table_problem§ says which.
 
 New cases in §tests/test_tui.py§:
 
@@ -116,8 +122,9 @@ New cases in §tests/test_tui.py§:
 - The filter narrows the list, and the bar moves, pages and jumps as it does
   in the field picker.
 - Esc cancels and leaves the query alone.
-- Enter swaps the table, appends a FROM, fills an empty editor, and says so
-  when the query has no SELECT.
+- Enter swaps the table, appends a FROM, names the table after a bare FROM,
+  fills an empty editor, and says so when the query has no SELECT or the FROM
+  holds something else.
 - Quitting stops the tool.
 
 The whole suite stays green.

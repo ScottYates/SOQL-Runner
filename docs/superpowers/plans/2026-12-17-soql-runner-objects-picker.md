@@ -1814,3 +1814,7 @@ git rev-list --left-right --count origin/main...HEAD
 ```
 
 Expected: `0	0`.
+
+## Notes from the build
+
+- A query typed as far as `SELECT id, name from` was refused, and the picker said "The query has no SELECT to put a table in." while the SOQL box plainly held a SELECT. `set_table()` treated a FROM with nothing after it as a FROM that names no table, which is only true of a subquery. It now puts the name right after a bare FROM, and `table_problem()` tells the two refusals apart so the note says which one it was.

@@ -23,6 +23,7 @@ This supersedes the rule in the completion design that nothing is ever fetched w
 - In the SOQL box it opens the completion list and marks the first name, the way Tab does when it opens.
 - With a list already open it does nothing.
 - It never arms a selection in the SOQL box, and it does not change the query text.
+- With no word before the cursor - after `FROM `, say - a list that was asked for offers every name the cache holds: the fields of the query's table, the tables of the login, then the keywords, with nothing filtered. Inside a quoted string it still offers nothing.
 - Every other box keeps the key as it is.
 
 ## The background fetch
