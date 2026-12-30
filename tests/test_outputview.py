@@ -1089,3 +1089,60 @@ class SearchScopeTest(unittest.TestCase):
         _columns, rows = view.export_table()
 
         self.assertEqual(rows, [["1", "alpha"]])
+
+
+class ViewCycleTest(unittest.TestCase):
+    """F5 goes raw, formatted, table, raw."""
+
+    def test_the_cycle_goes_raw_formatted_table_raw(self):
+        view = OutputView()
+        view.append_lines(['[{"Id": "1", "Name": "a"}]'])
+
+        self.assertEqual(view.view_name(), "raw")
+        view.toggle_view()
+        self.assertEqual(view.view_name(), "formatted")
+        view.toggle_view()
+        self.assertEqual(view.view_name(), "table")
+        view.toggle_view()
+        self.assertEqual(view.view_name(), "raw")
+
+    def test_the_formatted_view_draws_the_laid_out_text(self):
+        view = OutputView()
+        view.append_lines(['{"Id": "006", "Name": "First"}'])
+
+        view.toggle_view()
+
+        rows = [row_text(row) for row in view.rows(10, 80)]
+
+        self.assertEqual(rows[1], '  "Id":   "006",')
+
+    def test_the_search_runs_over_the_formatted_text(self):
+        view = OutputView()
+        view.append_lines(['{"Id": "006", "Name": "First"}'])
+        view.toggle_view()
+
+        view.apply_search("First")
+
+        self.assertEqual(view.match_count(), 1)
+        self.assertEqual(view.error, "")
+
+    def test_output_that_is_not_json_skips_the_table_and_says_so(self):
+        view = OutputView()
+        view.append_lines(["one", "two"])
+        view.toggle_view()
+
+        view.toggle_view()
+
+        self.assertEqual(view.view_name(), "raw")
+        self.assertEqual(view.message, "not a JSON list of records")
+
+    def test_more_output_reaches_the_formatted_view(self):
+        view = OutputView()
+        view.append_lines(['{"Id": "1"}'])
+        view.toggle_view()
+
+        view.append_lines(['{"Name": "two"}'])
+
+        rows = [row_text(row) for row in view.rows(10, 80)]
+
+        self.assertIn('  "Name": "two"', rows)

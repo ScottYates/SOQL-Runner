@@ -13,6 +13,7 @@ from pathlib import Path
 
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 
+from .jsonformat import formatted_lines
 from .jsontable import table_data
 from .output import Match, OutputBuffer
 from .tablegrid import TableGrid, describe_sort
@@ -67,6 +68,9 @@ class OutputView:
         self.buffer = buffer if buffer is not None else OutputBuffer()
         self.grid: TableGrid | None = None
         self.table = False
+        # Whether the text view draws the output laid out instead of as it came.
+        self.formatted = False
+        self._formatted: OutputBuffer | None = None
         self.needle = ""
         self.match_case = False
         self.use_regex = False
@@ -97,8 +101,52 @@ class OutputView:
         """The captured text; while the table is on the grid draws instead."""
         return self.buffer
 
+    @property
+    def text(self) -> OutputBuffer:
+        """The buffer the text view draws: the laid-out one while formatted."""
+        if not self.formatted:
+            return self.buffer
+        if self._formatted is None:
+            buffer = OutputBuffer()
+            buffer.append_lines(formatted_lines(self.buffer.lines()))
+            buffer.set_filter(
+                self.needle, self.match_case, self.use_regex, self.hide_non_matching
+            )
+            self._formatted = buffer
+        return self._formatted
+
+    def view_name(self) -> str:
+        """Which of the three views is on: raw, formatted or table."""
+        if self.table:
+            return "table"
+        return "formatted" if self.formatted else "raw"
+
+    def toggle_view(self) -> None:
+        """F5: the raw text, then the same text laid out, then the table."""
+        if self.table:
+            # The table is the last stop, so the cycle starts again.
+            self.table = False
+            self.grid = None
+            self.formatted = False
+            self.apply_search(self.needle)
+            return
+        if not self.formatted:
+            self.formatted = True
+            self._formatted = None
+            self.apply_search(self.needle)
+            return
+        self.formatted = False
+        if not self._rebuild_table():
+            self.message = "not a JSON list of records"
+            return
+        self.message = ""
+
     def append_lines(self, lines: list[str]) -> None:
         self.buffer.append_lines(lines)
+        if self.formatted:
+            # The laid-out text is built from the whole capture, so it is
+            # thrown away here and made again on the next draw.
+            self._formatted = None
         if self.table:
             self._rebuild_table()
 
@@ -163,14 +211,15 @@ class OutputView:
         self.width = width
         if self.table and self.grid is not None:
             return self.grid.rows(height, width)
-        scrolling = self.buffer.visible_rows()
+        text = self.text
+        scrolling = text.visible_rows()
         room = self._room()
         most = max(0, len(scrolling) - room)
         if self.follow:
             self.top = most
         self.top = min(max(self.top, 0), most)
-        by_line = self.buffer.matches_by_line()
-        current = self.buffer.current()
+        by_line = text.matches_by_line()
+        current = text.current()
         rows: list[StyleAndTextTuples] = []
         for row in range(self.top, min(self.top + room, len(scrolling))):
             line_index, text = scrolling[row]
@@ -191,7 +240,7 @@ class OutputView:
             )
             self.error = error or ""
             return
-        error = self.buffer.set_filter(
+        error = self.text.set_filter(
             needle, self.match_case, self.use_regex, self.hide_non_matching
         )
         self.error = error or ""
@@ -204,20 +253,20 @@ class OutputView:
         """How many matches the search has, in the table or in the text."""
         if self.table and self.grid is not None:
             return self.grid.match_count()
-        return self.buffer.match_count()
+        return self.text.match_count()
 
     def next_match(self) -> None:
         if self.table and self.grid is not None:
             self.grid.next_match()
             return
-        self.buffer.next_match()
+        self.text.next_match()
         self._reveal_current()
 
     def previous_match(self) -> None:
         if self.table and self.grid is not None:
             self.grid.previous_match()
             return
-        self.buffer.previous_match()
+        self.text.previous_match()
         self._reveal_current()
 
     def select_row(self, step: int) -> None:
@@ -360,7 +409,7 @@ class OutputView:
 
     def scroll(self, lines: int) -> None:
         """Scroll by a number of lines. At the bottom the pane follows again."""
-        most = max(0, len(self.buffer.visible_rows()) - self._room())
+        most = max(0, len(self.text.visible_rows()) - self._room())
         self.top = min(max(self.top + lines, 0), most)
         self.follow = self.top >= most
 
@@ -375,7 +424,7 @@ class OutputView:
     def scroll_end(self) -> None:
         """Go to the last page and follow the tail again."""
         self.follow = True
-        self.top = max(0, len(self.buffer.visible_rows()) - self._room())
+        self.top = max(0, len(self.text.visible_rows()) - self._room())
 
     def position(self) -> Position:
         """Where the pane is right now, without waiting for the next draw.
@@ -395,7 +444,7 @@ class OutputView:
                 spot.last_column,
                 spot.columns,
             )
-        scrolling = self.buffer.visible_rows()
+        scrolling = self.text.visible_rows()
         total = len(scrolling)
         room = self._room()
         most = max(0, total - room)
@@ -497,10 +546,10 @@ class OutputView:
         self.message = f"saved {path}"
 
     def _reveal_current(self) -> None:
-        current = self.buffer.current()
+        current = self.text.current()
         if current is None:
             return
-        row = self.buffer.visible_row(current.line_index)
+        row = self.text.visible_row(current.line_index)
         if row is None:
             return
         self.follow = False
