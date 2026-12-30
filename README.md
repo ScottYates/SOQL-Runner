@@ -153,19 +153,20 @@ rows.
 | Ctrl+Home / Ctrl+End | login or history filter | jumps the highlight to the first or the last match |
 | Home / End | editor | start or end of the line |
 | Ctrl+Home / Ctrl+End | editor | start or end of the whole query |
-| Up / Down | editor | moves by display line, so a long line that wraps moves too |
+| Up / Down | editor | moves through the completion list while it is open; otherwise by display line, so a long line that wraps moves too |
 | Left / Right | editor | moves by character |
 | Ctrl+Left / Ctrl+Right | any text box | moves to the start of the previous or the next word |
 | Enter | login | picks the highlighted login and moves to its history |
 | Enter | history | puts the highlighted query in the editor |
 | Ctrl+Delete | history | deletes the highlighted saved query and rewrites the history file |
-| Enter | editor | new line |
+| Enter | editor | new line, or takes the name marked in the completion list |
+| Tab | editor | opens the completion list, marks the first name and takes the marked one |
 | Ctrl+Enter | editor | runs |
 | F5 | three boxes | runs |
 | F7 | three boxes | opens the field picker for the table in the query |
 | F8 | three boxes | opens the objects picker for the selected login |
 | F2 | three boxes | next script, when more than one is configured |
-| Esc | history or editor | moves up one box; with no saved queries the editor goes straight back to the login box; at the top it clears the filter |
+| Esc | history or editor | closes the completion list in the editor; otherwise moves up one box; with no saved queries the editor goes straight back to the login box; at the top it clears the filter |
 | Ctrl+Q | anywhere | quits |
 | Ctrl+C | any text box | copies the selected text to the clipboard; twice in a row quits |
 
@@ -324,6 +325,22 @@ The CSV is UTF-8 with a
 BOM, so Excel reads accented characters. When the output holds no JSON list of
 records, T writes nothing and the flags line says `not a JSON list of records`.
 Any key other than R, T or S closes the offer.
+
+## Completing names in the query
+
+While you type in the SOQL box, a list drops down under the cursor. It offers
+the field names of the table the query names, the table names of the login and
+the SOQL keywords. What you type picks them the way a filter does, so `bpc`
+finds `BillingPostalCode` and the best match comes first. Each row shows what
+the name is: the type of a field, the label of a table, or `keyword`.
+
+The list only uses what the cache already holds, the entries F7 and F8 keep for
+a day. Nothing is fetched while you type, so a table whose schema has never
+been fetched offers no fields, and a query with no `FROM` in it yet offers
+keywords and table names only. A word inside a quoted string offers nothing.
+
+The list stays shut for the text a name you took leaves behind, and opens
+again with the next keystroke or with Tab.
 
 ## Sending the table to SQL Server
 
