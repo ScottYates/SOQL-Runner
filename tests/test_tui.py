@@ -1344,6 +1344,72 @@ class ListWindowTest(TuiTestCase):
         self.assertEqual(tui.history_index, 0)
         self.assertEqual(tui.history_top, 0)
 
+    async def test_page_down_moves_the_login_bar_a_page(self):
+        tui = await self.drive([], settings=self.many_logins())
+
+        tui._login_rows(5, 40)  # the list is five rows tall
+        tui._page_highlight(1)
+
+        self.assertEqual(tui.login_index, 5)
+        self.assertEqual(tui.login_top, 1)
+
+        tui._page_highlight(-1)
+
+        self.assertEqual(tui.login_index, 0)
+        self.assertEqual(tui.login_top, 0)
+
+    async def test_page_down_moves_the_history_bar_and_the_preview(self):
+        settings = make_settings(self.tmp)
+        tui = await self.drive(
+            [ENTER], settings=settings, history=self.many_queries(settings)
+        )
+
+        tui._history_rows(5, 60)
+        tui._page_highlight(1)
+
+        self.assertEqual(tui.history_index, 5)
+        self.assertEqual(tui.editor.text, tui.history_matches[tui.history_index].text)
+
+    async def test_the_page_keys_move_the_login_bar_a_page(self):
+        tui = await self.drive([PAGE_DOWN], settings=self.many_logins())
+
+        self.assertEqual(tui.login_index, tui._login_height)
+
+        tui = await self.drive([PAGE_DOWN, PAGE_UP], settings=self.many_logins())
+
+        self.assertEqual(tui.login_index, 0)
+
+    async def test_the_page_keys_stop_at_the_ends(self):
+        tui = await self.drive([PAGE_UP], settings=self.many_logins())
+
+        self.assertEqual(tui.login_index, 0)
+
+        tui = await self.drive(
+            [PAGE_DOWN, PAGE_DOWN, PAGE_DOWN], settings=self.many_logins()
+        )
+
+        self.assertEqual(tui.login_index, 19)
+
+    async def test_the_page_keys_move_within_the_matches(self):
+        tui = await self.drive(
+            ["LOGIN-1", PAGE_DOWN, PAGE_DOWN, PAGE_DOWN],
+            settings=self.many_logins(),
+        )
+
+        self.assertLess(len(tui.login_matches), 20)
+        self.assertEqual(tui.login_index, len(tui.login_matches) - 1)
+
+    async def test_the_page_keys_leave_the_editor_alone(self):
+        settings = make_settings(self.tmp)
+        tui = await self.drive(
+            [ENTER, ENTER, PAGE_DOWN, PAGE_UP],
+            settings=settings,
+            history=self.many_queries(settings),
+        )
+
+        self.assertEqual(tui.history_index, 0)
+        self.assertEqual(tui.editor.text, tui.history_matches[0].text)
+
 
 class EmptyHistoryTest(TuiTestCase):
     async def test_enter_on_a_login_with_no_queries_goes_to_the_editor(self):

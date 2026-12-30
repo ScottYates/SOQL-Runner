@@ -1835,6 +1835,13 @@ class Tui:
             )
             self._preview_history()
 
+    def _page_highlight(self, direction: int) -> None:
+        """Move the highlight of the focused list a page of its rows."""
+        if self.app.layout.has_focus(self.login_filter):
+            self._move_highlight(direction * self._login_height)
+        else:
+            self._move_highlight(direction * self._history_height)
+
     def _jump_highlight(self, last: bool) -> None:
         """Put the highlight on the first or the last match of the focused list."""
         if self.app.layout.has_focus(self.login_filter):
@@ -3212,6 +3219,14 @@ class Tui:
         @bindings.add("c-end", filter=main & (login | history))
         def _list_end(event):
             self._jump_highlight(True)
+
+        @bindings.add("pageup", filter=main & (login | history))
+        def _list_page_up(event):
+            self._page_highlight(-1)
+
+        @bindings.add("pagedown", filter=main & (login | history))
+        def _list_page_down(event):
+            self._page_highlight(1)
 
         @bindings.add("enter", filter=main & login)
         def _enter_login(event):
