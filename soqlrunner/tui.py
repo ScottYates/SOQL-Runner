@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from prompt_toolkit.application import Application
@@ -18,15 +18,22 @@ from prompt_toolkit.formatted_text import StyleAndTextTuples
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.keys import Keys
 from prompt_toolkit.layout import HSplit, Layout, Window
-from prompt_toolkit.layout.containers import ConditionalContainer, VSplit
+from prompt_toolkit.layout.containers import (
+    ConditionalContainer,
+    Float,
+    FloatContainer,
+    VSplit,
+)
 from prompt_toolkit.layout.controls import FormattedTextControl, UIContent, UIControl
 from prompt_toolkit.layout.dimension import Dimension
+from prompt_toolkit.layout.menus import CompletionsMenu
 from prompt_toolkit.mouse_events import MouseButton, MouseEventType, MouseModifier
 from prompt_toolkit.styles import Style
 from prompt_toolkit.utils import get_cwidth
 from prompt_toolkit.widgets import TextArea
 
 from .cache import ResultCache, age_note, default_cache_path
+from .complete import SchemaCompleter
 from .console_input import (
     console_mouse_input,
     create_key_input,
@@ -104,6 +111,11 @@ STYLE = Style.from_dict(
         "match.login": "ansicyan bold",
         "match.sql": "ansicyan bold",
         "match.history": "ansimagenta bold",
+        "match.editor": "ansigreen bold",
+        "completion-menu": "bg:#1c1c1c #d0d0d0",
+        "completion-menu.completion.current": "bg:#005f87 #ffffff",
+        "completion-menu.meta.completion": "bg:#1c1c1c #808080",
+        "completion-menu.meta.completion.current": "bg:#005f87 #d0d0d0",
         "row.selected": "reverse",
         "row.dimmed": "fg:#767676",
         "cell.selected": "reverse",
@@ -713,6 +725,9 @@ class Tui:
         # The query the history preview last wrote into the editor, or None
         # when the editor holds text that is the user's own.
         self._preview: str | None = None
+        # The text an accepted name left behind. The list stays shut for it
+        # until the next keystroke changes it.
+        self._completion_held = ""
         # The editor text and the place of its cursor, kept while the history
         # box is browsed so that leaving the box without picking a query puts
         # them back. None when there is nothing to put back.
@@ -821,7 +836,10 @@ class Tui:
             multiline=False, prompt=[("class:label", " filter ")]
         )
         self.editor = TextArea(
-            multiline=True, wrap_lines=True, height=Dimension(min=3, weight=6)
+            multiline=True,
+            wrap_lines=True,
+            height=Dimension(min=3, weight=6),
+            completer=SchemaCompleter(self._completion_sources),
         )
         self.search_field = TextArea(multiline=False, prompt=self._search_prompt)
         self.fields_filter = TextArea(
@@ -1040,7 +1058,19 @@ class Tui:
         )
 
         self.app = Application(
-            layout=Layout(root, focused_element=self.login_filter),
+            layout=Layout(
+                FloatContainer(
+                    root,
+                    floats=[
+                        Float(
+                            xcursor=True,
+                            ycursor=True,
+                            content=CompletionsMenu(max_height=8, scroll_offset=1),
+                        )
+                    ],
+                ),
+                focused_element=self.login_filter,
+            ),
             key_bindings=self._build_key_bindings(),
             style=STYLE,
             full_screen=True,
@@ -1806,6 +1836,25 @@ class Tui:
         if self._preview is not None and self.editor.text != self._preview:
             self._preview = None
         self._refresh_status()
+
+    def _completion_sources(
+        self, requested: bool
+    ) -> tuple[Sequence[Field], Sequence[Object]]:
+        """The cached fields of the query's table and the cached objects of the login.
+
+        Nothing is fetched here: an entry that is not in the cache, or is older
+        than a day, offers nothing, and so does a query with no table in it.
+        `requested` is True when the user asked for the list with Tab; typing
+        does not open it again for the text an accepted name left behind.
+        """
+        if not requested and self.editor.text == self._completion_held:
+            return (), ()
+        if self._login is None:
+            return (), ()
+        table = table_name(self.editor.text)
+        fields = () if table is None else (self._cache.fields(self._login, table) or ())
+        objects = self._cache.objects(self._login) or ()
+        return fields, objects
 
     def _on_search_changed(self, _buffer) -> None:
         self._output_view.apply_search(self.search_field.text)

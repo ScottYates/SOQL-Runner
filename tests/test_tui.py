@@ -5494,3 +5494,85 @@ class OptionRowKeysTest(TuiTestCase):
 
         self.assertTrue(row.endswith("   Ctrl+C again to quit"))
         self.assertNotIn("...", row)
+
+class EditorCompletionTest(TuiTestCase):
+    """The names the editor offers while a query is typed."""
+
+    def cached_settings(self, fields=True, objects=True):
+        settings = make_settings(self.tmp, schema=True, objects=True)
+        cache = ResultCache(default_cache_path(settings.config_path))
+        if fields:
+            cache.put_fields("ABC-DEV-UAT", "Account", SCHEMA_ROWS)
+        if objects:
+            cache.put_objects("ABC-DEV-UAT", OBJECTS_ROWS)
+        cache.save()
+        return settings
+
+    def offered(self, tui):
+        """The names in the list, or none when it is closed."""
+        state = tui.editor.buffer.complete_state
+        return [] if state is None else [item.text for item in state.completions]
+
+    async def test_a_field_name_is_offered(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE Nam"], settings=settings
+        )
+
+        self.assertIn("Name", self.offered(tui))
+
+    async def test_a_table_name_is_offered(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive([ENTER, "SELECT Id FROM Acco"], settings=settings)
+
+        self.assertIn("Account", self.offered(tui))
+
+    async def test_a_keyword_is_offered_with_nothing_cached(self):
+        settings = make_settings(self.tmp)
+
+        tui = await self.drive([ENTER, "sel"], settings=settings)
+
+        self.assertIn("SELECT", self.offered(tui))
+
+    async def test_no_field_is_offered_when_the_schema_is_not_cached(self):
+        settings = self.cached_settings(fields=False)
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE Nam"], settings=settings
+        )
+
+        self.assertNotIn("Name", self.offered(tui))
+
+    async def test_typing_starts_no_tool(self):
+        settings = self.cached_settings()
+
+        await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE Nam"], settings=settings
+        )
+
+        self.assertEqual(self.runners, [])
+
+    async def test_an_empty_word_offers_nothing(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive([ENTER, "SELECT "], settings=settings)
+
+        self.assertEqual(self.offered(tui), [])
+
+    async def test_a_word_inside_a_quoted_string_offers_nothing(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE Name = 'Nam"], settings=settings
+        )
+
+        self.assertEqual(self.offered(tui), [])
+
+    async def test_only_the_editor_completes(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(["ABC"], settings=settings)
+
+        self.assertIsNone(tui.login_filter.buffer.complete_state)
