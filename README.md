@@ -161,6 +161,7 @@ rows.
 | Ctrl+Delete | history | deletes the highlighted saved query and rewrites the history file |
 | Enter | editor | new line, or takes the name marked in the completion list |
 | Tab | editor | opens the completion list, marks the first name and takes the marked one |
+| PgUp / PgDn | editor | moves a page through the completion list while it is open |
 | Ctrl+Enter | editor | runs |
 | F5 | three boxes | runs |
 | F7 | three boxes | opens the field picker for the table in the query |
@@ -338,6 +339,9 @@ The list only uses what the cache already holds, the entries F7 and F8 keep for
 a day. Nothing is fetched while you type, so a table whose schema has never
 been fetched offers no fields, and a query with no `FROM` in it yet offers
 keywords and table names only. A word inside a quoted string offers nothing.
+
+While the list is open, PgUp and PgDn move a page through it, as many names as
+the list is showing, and stop at the first and the last name.
 
 The list stays shut for the text a name you took leaves behind, and opens
 again with the next keystroke or with Tab.
