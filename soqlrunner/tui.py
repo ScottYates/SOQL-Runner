@@ -91,6 +91,10 @@ ROW_BOX_ROWS = 4
 # before it is treated as Esc. The two keys of Ctrl+Enter arrive together.
 KEY_TIMEOUT = 0.05
 POLL_SECONDS = 0.05
+# The frames the working indicator turns through while data is being pulled.
+WORKING_FRAMES = "|/-\\"
+# How long one frame of the working indicator stays on screen.
+WORKING_FRAME_SECONDS = 0.15
 # How long one Ctrl+C keeps the quit armed, unless another key comes first.
 QUIT_ARM_SECONDS = 3
 STOP_WAIT_SECONDS = 5
@@ -694,6 +698,11 @@ def _hotkey_fragments(text: str, style: str = "class:hint") -> StyleAndTextTuple
     if rest:
         fragments.append((style, rest))
     return fragments
+
+
+def _working_frame(at: float) -> str:
+    """The frame of the working indicator at a moment of the clock."""
+    return WORKING_FRAMES[int(at / WORKING_FRAME_SECONDS) % len(WORKING_FRAMES)]
 
 
 def _indent_fragments(
@@ -1351,7 +1360,7 @@ class Tui:
     def _output_name(self) -> str:
         title = f"Output - {self._login or ''}"
         if self._runner is not None and self._runner.is_running:
-            title += "    running"
+            title += f"    working {_working_frame(time.monotonic())}"
         elif self._last_result:
             title += f"    {self._last_result}"
         elif self._last_exit:
@@ -3189,6 +3198,7 @@ class Tui:
         view = self._output_view
         if runner is None:
             return
+        shown = _working_frame(time.monotonic())
         while True:
             lines = runner.read_lines()
             if lines:
@@ -3197,6 +3207,12 @@ class Tui:
             if runner.finished:
                 break
             await asyncio.sleep(POLL_SECONDS)
+            # The working indicator turns while the child is out, so the screen
+            # is redrawn even when no line has arrived.
+            frame = _working_frame(time.monotonic())
+            if frame != shown:
+                shown = frame
+                self.app.invalidate()
         self._draining = False
         result = runner.result
         if self._stopping:

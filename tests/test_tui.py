@@ -51,12 +51,15 @@ from soqlrunner.tui import (
     STYLE,
     StatusLines,
     Tui,
+    WORKING_FRAMES,
+    WORKING_FRAME_SECONDS,
     _clip_fragments,
     _config_action_text,
     _hotkey_fragments,
     _wrap_hint,
     _wrap_hint_fragments,
     _wrap_status_fragments,
+    _working_frame,
     ask_config_action,
 )
 
@@ -615,6 +618,58 @@ class RunTest(TuiTestCase):
         )
 
         self.assertIn("exit 0 in", tui._output_name())
+
+    async def test_the_output_box_says_working_while_the_data_is_pulled(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive(
+            [ENTER, ENTER, CTRL_ENTER],
+            settings=settings,
+            history=history,
+            runner_factory=self.factory(HangingRunner),
+        )
+
+        self.assertIn("working", tui._output_name())
+
+    async def test_the_output_box_stops_saying_working_when_the_run_ends(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+
+        tui = await self.drive(
+            [ENTER, ENTER, CTRL_ENTER], settings=settings, history=history
+        )
+
+        self.assertNotIn("working", tui._output_name())
+
+    async def test_the_working_indicator_keeps_redrawing_while_it_waits(self):
+        settings = make_settings(self.tmp)
+        history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
+        redraws = []
+
+        with create_pipe_input() as pipe_input:
+            tui = Tui(
+                settings,
+                history,
+                runner_factory=self.factory(HangingRunner),
+                input=pipe_input,
+                output=DummyOutput(),
+            )
+            original = tui.app.invalidate
+            tui.app.invalidate = lambda: (redraws.append(1), original())[1]
+            task = asyncio.create_task(tui.app.run_async())
+            try:
+                for chunk in (ENTER, ENTER, CTRL_ENTER):
+                    pipe_input.send_text(chunk)
+                    await asyncio.sleep(PAUSE)
+                redraws.clear()
+                await asyncio.sleep(1.0)
+            finally:
+                if tui.app.future is not None and not tui.app.future.done():
+                    tui.app.exit()
+                await task
+
+        self.assertGreaterEqual(len(redraws), 3)
 
     async def test_a_second_run_is_refused_until_the_first_is_drained(self):
         settings = make_settings(self.tmp)
@@ -4234,6 +4289,23 @@ class HotkeyFragmentsTest(unittest.TestCase):
             _hotkey_fragments(" {R} retry", ""),
             [("", " "), ("class:hotkey", "R"), ("", " retry")],
         )
+
+
+class WorkingFrameTest(unittest.TestCase):
+    """The working indicator turns with the clock."""
+
+    def test_the_frame_turns_with_the_clock(self):
+        self.assertEqual(_working_frame(0.0), WORKING_FRAMES[0])
+        self.assertEqual(_working_frame(WORKING_FRAME_SECONDS), WORKING_FRAMES[1])
+        self.assertEqual(
+            _working_frame(WORKING_FRAME_SECONDS * len(WORKING_FRAMES)),
+            WORKING_FRAMES[0],
+        )
+
+    def test_every_moment_shows_a_frame(self):
+        for moment in (0.0, 0.01, 1.0, 12.34, 999.9):
+            with self.subTest(moment=moment):
+                self.assertIn(_working_frame(moment), WORKING_FRAMES)
 
 
 class HotkeyHintsTest(TuiTestCase):
