@@ -183,3 +183,43 @@ class SchemaCompleterTest(unittest.TestCase):
         )
 
         self.assertEqual(seen, [False, True])
+
+class AskedForListTest(unittest.TestCase):
+    """A list asked for with no word typed offers every name there is."""
+
+    def asked_for(self, text, fields=(), objects=()):
+        completer = SchemaCompleter(lambda requested: (tuple(fields), tuple(objects)))
+        document = Document(text, len(text))
+        return list(
+            completer.get_completions(document, CompleteEvent(completion_requested=True))
+        )
+
+    def test_every_name_is_offered_when_no_word_is_typed(self):
+        found = self.asked_for(
+            "SELECT Id FROM ",
+            fields=[make_field("Name")],
+            objects=[make_object("Account")],
+        )
+
+        self.assertEqual([item.text for item in found], ["Name", "Account", *KEYWORDS])
+
+    def test_nothing_is_replaced(self):
+        found = self.asked_for("SELECT Id FROM ", objects=[make_object("Account")])
+
+        self.assertTrue(all(item.start_position == 0 for item in found))
+
+    def test_the_source_is_told_the_list_was_asked_for(self):
+        seen = []
+
+        def source(requested):
+            seen.append(requested)
+            return (), ()
+
+        completer = SchemaCompleter(source)
+        document = Document("SELECT Id FROM ", len("SELECT Id FROM "))
+        list(completer.get_completions(document, CompleteEvent(completion_requested=True)))
+
+        self.assertEqual(seen, [True])
+
+    def test_nothing_is_offered_inside_a_quoted_string(self):
+        self.assertEqual(self.asked_for("WHERE Name = 'Nam"), [])

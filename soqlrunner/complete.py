@@ -73,13 +73,21 @@ class Candidate:
     positions: tuple[int, ...]
 
 
+def inside_string(text_before_cursor: str) -> bool:
+    """Whether the cursor sits inside a quoted string.
+
+    A string literal takes text rather than names, and SOQL writes a quote
+    inside a string as \'.
+    """
+    return len(_QUOTE.findall(text_before_cursor)) % 2 == 1
+
+
 def word_before(text_before_cursor: str) -> str:
     """The word being typed, or "" when there is none to complete.
 
-    A word inside a quoted string is not one: a string literal takes text
-    rather than names, and SOQL writes a quote inside a string as \'.
+    A word inside a quoted string is not one.
     """
-    if len(_QUOTE.findall(text_before_cursor)) % 2:
+    if inside_string(text_before_cursor):
         return ""
     match = _WORD.search(text_before_cursor)
     return match.group(0) if match is not None else ""
@@ -126,6 +134,21 @@ def candidates(
     found.sort(key=lambda pair: -pair[0])
     return [candidate for _score, candidate in found]
 
+def every_candidate(
+    fields: Iterable[Field] = (),
+    objects: Iterable[Object] = (),
+    keywords: Sequence[str] = KEYWORDS,
+) -> list[Candidate]:
+    """Every name there is, in the order they are found: fields, tables, keywords.
+
+    Nothing is matched, so no character is picked out.
+    """
+    return [
+        *[Candidate(field.api_name, "field", field.type, ()) for field in fields],
+        *[Candidate(item.api_name, "table", item.label, ()) for item in objects],
+        *[Candidate(keyword, "keyword", "keyword", ()) for keyword in keywords],
+    ]
+
 
 def marked(candidate: Candidate) -> StyleAndTextTuples:
     """The name as the list draws it, with the characters that matched picked out."""
@@ -141,7 +164,8 @@ class SchemaCompleter(Completer):
 
     The source is asked for the fields and the objects to offer, and is told
     whether the user asked for the list or typed a character, so that it can
-    keep the list shut for a word that has just been completed.
+    keep the list shut for a word that has just been completed. A list that was
+    asked for with no word typed offers every name the source has.
     """
 
     def __init__(
@@ -152,8 +176,24 @@ class SchemaCompleter(Completer):
     def get_completions(
         self, document: Document, complete_event: CompleteEvent
     ) -> Iterable[Completion]:
-        word = word_before(document.text_before_cursor)
+        text_before_cursor = document.text_before_cursor
+        word = word_before(text_before_cursor)
         if not word:
+            # Nothing is typed to match against. A list nobody asked for stays
+            # shut; one that was asked for offers every name there is, unless
+            # the cursor sits inside a string literal.
+            if not complete_event.completion_requested or inside_string(
+                text_before_cursor
+            ):
+                return
+            fields, objects = self._source(True)
+            for candidate in every_candidate(fields, objects):
+                yield Completion(
+                    candidate.text,
+                    start_position=0,
+                    display=marked(candidate),
+                    display_meta=candidate.meta,
+                )
             return
         fields, objects = self._source(complete_event.completion_requested)
         for candidate in candidates(word, fields, objects):

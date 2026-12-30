@@ -2572,6 +2572,27 @@ class ObjectsViewTest(TuiTestCase):
         self.assertEqual(
             tui.objects_message, "The query has no SELECT to put a table in."
         )
+    async def test_enter_names_the_table_after_a_bare_from(self):
+        tui = await self.open_objects()
+        tui.editor.text = "SELECT id, name from"
+
+        tui._choose_object()
+
+        self.assertEqual(tui.editor.text, "SELECT id, name from Account")
+        self.assertEqual(tui.view, "main")
+        self.assertEqual(tui.editor.buffer.cursor_position, len(tui.editor.text))
+
+    async def test_enter_says_when_the_from_holds_something_else(self):
+        tui = await self.open_objects()
+        tui.editor.text = "SELECT Id FROM (SELECT Name FROM Contact)"
+
+        tui._choose_object()
+
+        self.assertEqual(tui.view, "objects")
+        self.assertEqual(
+            tui.objects_message,
+            "The query's FROM already holds something a table name cannot replace.",
+        )
 
     async def test_enter_through_the_keyboard_uses_the_row_under_the_bar(self):
         tui = await self.open_objects(chunks=[DOWN, ENTER])
@@ -5899,6 +5920,14 @@ class EditorCompletionTest(TuiTestCase):
 
         self.assertEqual(tui.editor.text, "SELECT Id")
         self.assertEqual(tui.editor.buffer.cursor_position, len("SELECT Id"))
+    async def test_ctrl_space_with_no_word_offers_the_tables(self):
+        settings = self.cached_settings()
+
+        tui = await self.drive(
+            [ENTER, "SELECT id, name from ", CTRL_SPACE], settings=settings
+        )
+
+        self.assertIn("Account", self.offered(tui))
 
 
 class EditorHighlightTest(TuiTestCase):
