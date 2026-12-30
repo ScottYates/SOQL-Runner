@@ -43,6 +43,7 @@ from .console_input import (
 from .desktop import copy_text, open_folder
 from .editing import move_word, move_wrapped_line
 from .fuzzy import FuzzyMatch, fuzzy_filter, fuzzy_ranks
+from .highlight import SoqlLexer
 from .history import History
 from .objects import COLUMNS as OBJECT_COLUMNS, Object, object_table, parse_objects
 from .outputview import OutputView
@@ -112,6 +113,9 @@ STYLE = Style.from_dict(
         "match.sql": "ansicyan bold",
         "match.history": "ansimagenta bold",
         "match.editor": "ansigreen bold",
+        "soql.keyword": "ansicyan bold",
+        "soql.string": "ansigreen",
+        "soql.number": "ansiyellow",
         "completion-menu": "bg:#1c1c1c #d0d0d0",
         "completion-menu.completion.current": "bg:#005f87 #ffffff",
         "completion-menu.meta.completion": "bg:#1c1c1c #808080",
@@ -842,6 +846,7 @@ class Tui:
             multiline=True,
             wrap_lines=True,
             height=Dimension(min=3, weight=6),
+            lexer=SoqlLexer(),
             completer=SchemaCompleter(self._completion_sources),
         )
         self.search_field = TextArea(multiline=False, prompt=self._search_prompt)

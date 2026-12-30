@@ -30,6 +30,12 @@ from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from soqlrunner import celltext
 from soqlrunner.cache import ResultCache, default_cache_path
+from soqlrunner.highlight import (
+    KEYWORD_STYLE,
+    NUMBER_STYLE,
+    STRING_STYLE,
+    SoqlLexer,
+)
 from soqlrunner.history import History
 from soqlrunner.runner import RunResult, ScriptRunner
 from soqlrunner.settings import (
@@ -5765,3 +5771,31 @@ class EditorCompletionTest(TuiTestCase):
 
         self.assertEqual(tui.editor.text, "zzz")
         self.assertEqual(tui.editor.buffer.cursor_position, 3)
+
+
+class EditorHighlightTest(TuiTestCase):
+    """The colours of the SOQL box."""
+
+    async def test_the_editor_carries_the_soql_lexer(self):
+        tui = await self.drive([ENTER, "SELECT"], settings=make_settings(self.tmp))
+
+        self.assertIsInstance(tui.editor.lexer, SoqlLexer)
+
+    async def test_a_typed_query_comes_back_coloured(self):
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account WHERE Name = 'x' LIMIT 1"],
+            settings=make_settings(self.tmp),
+        )
+
+        pieces = tui.editor.lexer.lex_document(tui.editor.buffer.document)(0)
+
+        self.assertEqual([style for style, _text in pieces].count(KEYWORD_STYLE), 4)
+        self.assertIn((STRING_STYLE, "'x'"), pieces)
+        self.assertIn((NUMBER_STYLE, "1"), pieces)
+
+    def test_the_colours_are_in_the_style(self):
+        rules = dict(STYLE.style_rules)
+
+        self.assertEqual(rules["soql.keyword"], "ansicyan bold")
+        self.assertEqual(rules["soql.string"], "ansigreen")
+        self.assertEqual(rules["soql.number"], "ansiyellow")
