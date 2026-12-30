@@ -5839,3 +5839,134 @@ class EditorHighlightTest(TuiTestCase):
         self.assertEqual(rules["soql.keyword"], "ansicyan bold")
         self.assertEqual(rules["soql.string"], "ansigreen")
         self.assertEqual(rules["soql.number"], "ansiyellow")
+
+
+class ToolRunner(FakeRunner):
+    """A runner that prints the output of whichever tool was started."""
+
+    def __init__(self, schema=SCHEMA_ROWS, objects=OBJECTS_ROWS, exit_code=0,
+                 blocking=False):
+        super().__init__(lines=(), exit_code=exit_code, blocking=blocking)
+        self._schema = schema
+        self._objects = objects
+
+    def start(self, argv, cwd):
+        self.lines = list(
+            self._schema if "schema" in Path(argv[1]).name else self._objects
+        )
+        super().start(argv, cwd)
+
+
+class EditorFetchTest(TuiTestCase):
+    """The lists the box fetches for itself while a query is typed."""
+
+    # The watcher looks every half second and waits a second of stillness, so
+    # a fetch starts about a second and a half after the last keystroke.
+    SETTLE = 3.5
+
+    def tool_factory(self, schema=SCHEMA_ROWS, objects=OBJECTS_ROWS, exit_code=0,
+                     blocking=False):
+        def make():
+            runner = ToolRunner(schema, objects, exit_code, blocking)
+            self.runners.append(runner)
+            return runner
+
+        return make
+
+    def started(self):
+        """The scripts the runners were asked to run, in order."""
+        return [
+            Path(argv[1]).name
+            for runner in self.runners
+            for argv, _cwd in runner.calls
+        ]
+
+    def hint_text(self, tui):
+        return "".join(text for _style, text in tui._hint_text())
+
+    async def test_the_object_list_is_fetched_first_and_the_hint_says_so(self):
+        settings = make_settings(self.tmp, schema=True, objects=True)
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account"],
+            settings=settings,
+            runner_factory=self.tool_factory(blocking=True),
+            settle=self.SETTLE,
+        )
+
+        self.assertEqual(self.started(), ["objects.py"])
+        self.assertIn("fetching the object list", self.hint_text(tui))
+
+    async def test_the_fields_follow_the_objects(self):
+        settings = make_settings(self.tmp, schema=True, objects=True)
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account"],
+            settings=settings,
+            runner_factory=self.tool_factory(),
+            settle=self.SETTLE,
+        )
+
+        self.assertEqual(self.started(), ["objects.py", "schema.py"])
+
+    async def test_the_fields_of_the_query_table_are_fetched(self):
+        settings = make_settings(self.tmp, schema=True, objects=True)
+        cache = ResultCache(default_cache_path(settings.config_path))
+        cache.put_objects("ABC-DEV-UAT", OBJECTS_ROWS)
+        cache.save()
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id FROM Account"],
+            settings=settings,
+            runner_factory=self.tool_factory(),
+            settle=self.SETTLE,
+        )
+
+        self.assertEqual(self.started(), ["schema.py"])
+        self.assertIsNotNone(tui._cache.fields("ABC-DEV-UAT", "Account"))
+
+    async def test_nothing_is_fetched_when_the_cache_holds_the_lists(self):
+        settings = make_settings(self.tmp, schema=True, objects=True)
+        cache = ResultCache(default_cache_path(settings.config_path))
+        cache.put_objects("ABC-DEV-UAT", OBJECTS_ROWS)
+        cache.put_fields("ABC-DEV-UAT", "Account", SCHEMA_ROWS)
+        cache.save()
+
+        await self.drive(
+            [ENTER, "SELECT Id FROM Account"],
+            settings=settings,
+            runner_factory=self.tool_factory(),
+            settle=self.SETTLE,
+        )
+
+        self.assertEqual(self.started(), [])
+
+    async def test_nothing_is_fetched_when_the_box_does_not_have_the_focus(self):
+        settings = make_settings(self.tmp, schema=True, objects=True)
+
+        await self.drive(
+            [ENTER, "SELECT Id FROM Account ", ESCAPE],
+            settings=settings,
+            runner_factory=self.tool_factory(),
+            settle=self.SETTLE,
+        )
+
+        self.assertEqual(self.started(), [])
+
+    async def test_a_failed_fetch_is_not_tried_again_until_the_query_changes(self):
+        settings = make_settings(self.tmp, objects=True)
+
+        tui = await self.drive(
+            [ENTER, "SELECT Id"],
+            settings=settings,
+            runner_factory=self.tool_factory(exit_code=1),
+            settle=self.SETTLE,
+        )
+
+        self.assertEqual(self.started(), ["objects.py"])
+        self.assertIn("could not fetch the object list", self.hint_text(tui))
+        self.assertTrue(tui._fetch_settled(("objects", "ABC-DEV-UAT")))
+
+        tui.editor.text = "SELECT Id "
+
+        self.assertFalse(tui._fetch_settled(("objects", "ABC-DEV-UAT")))

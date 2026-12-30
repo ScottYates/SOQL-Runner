@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -137,6 +138,11 @@ HINT_ROWS = 3
 
 # The most rows the completion list of the editor may show.
 COMPLETION_ROWS = 8
+
+# How long the box must sit unchanged before a list it lacks is fetched.
+FETCH_PAUSE = 1.0
+# How often the box is looked at for a list it lacks.
+WATCH_SECONDS = 0.5
 
 
 class SlicedLines(UIControl):
@@ -735,6 +741,17 @@ class Tui:
         # The text an accepted name left behind. The list stays shut for it
         # until the next keystroke changes it.
         self._completion_held = ""
+        # The lists the box fetches for itself. _fetch_running is the tool that
+        # is out, _fetch_note what the hint says about a fetch that did not
+        # work, and _fetch_table the table of a fields fetch. Every attempt is
+        # remembered against the query text it was made at, so a failure is not
+        # tried again until the query changes.
+        self._fetch_running = ""
+        self._fetch_note = ""
+        self._fetch_table = ""
+        self._fetch_tried: dict[tuple[str, ...], str] = {}
+        self._watching = False
+        self._editor_changed_at = time.monotonic()
         # The editor text and the place of its cursor, kept while the history
         # box is browsed so that leaving the box without picking a query puts
         # them back. None when there is nothing to put back.
@@ -1087,6 +1104,7 @@ class Tui:
             enable_page_navigation_bindings=False,
             input=input if input is not None else create_key_input(),
             output=output,
+            before_render=self._start_fetches,
         )
         self.app.timeoutlen = KEY_TIMEOUT
         # Clicks only reach the record reader this tool uses on Windows when
@@ -1296,7 +1314,11 @@ class Tui:
         if len(self.settings.scripts) > 1:
             hints.append("{F2} next script")
         hints.append("{Ctrl+Q} quit")
-        return _hotkey_fragments(" " + "   ".join(hints))
+        fragments = _hotkey_fragments(" " + "   ".join(hints))
+        note = self._fetch_hint()
+        if note:
+            fragments.append(("", f"   {note}"))
+        return fragments
 
     def _output_name(self) -> str:
         title = f"Output - {self._login or ''}"
@@ -1844,6 +1866,8 @@ class Tui:
     def _on_editor_changed(self, _buffer) -> None:
         if self._preview is not None and self.editor.text != self._preview:
             self._preview = None
+        self._editor_changed_at = time.monotonic()
+        self._fetch_note = ""
         self._refresh_status()
 
     def _completion_sources(
@@ -1893,6 +1917,111 @@ class Tui:
         else:
             target = min(max(index + direction * self._completion_rows(), 0), last)
         self.editor.buffer.go_to_completion(target)
+
+    def _start_fetches(self, _sender) -> None:
+        """Start the watcher that fetches the lists the box lacks, once."""
+        if self._watching:
+            return
+        self._watching = True
+        self.app.create_background_task(self._watch_fetches())
+
+    async def _watch_fetches(self) -> None:
+        """Look for a list the box lacks, once the box has sat still."""
+        while True:
+            await asyncio.sleep(WATCH_SECONDS)
+            if time.monotonic() - self._editor_changed_at < FETCH_PAUSE:
+                continue
+            self._maybe_fetch()
+
+    def _fetch_busy(self) -> bool:
+        """Whether a fetch of the box's own, or of a picker's, is still out."""
+        if self._fetch_running:
+            return True
+        for runner in (self._schema_runner, self._objects_runner):
+            if runner is not None and runner.is_running:
+                return True
+        return False
+
+    def _fetch_settled(self, key: tuple[str, ...]) -> bool:
+        """Whether a list is cached, or was tried for the query as it is now."""
+        if key[0] == "objects":
+            if self._cache.objects(key[1]) is not None:
+                return True
+        elif self._cache.fields(key[1], key[2]) is not None:
+            return True
+        return self._fetch_tried.get(key) == self.editor.text
+
+    def _maybe_fetch(self) -> None:
+        """Start the fetch of a list the box lacks: objects before fields."""
+        if self._view != "main" or not self.app.layout.has_focus(self.editor):
+            return
+        if self._login is None or self._fetch_busy():
+            return
+        if not self._fetch_settled(("objects", self._login)):
+            self._fetch_objects(self._login)
+            return
+        table = table_name(self.editor.text)
+        if table is None:
+            return
+        if not self._fetch_settled(("fields", self._login, table)):
+            self._fetch_fields(self._login, table)
+
+    def _fetch_objects(self, login: str) -> None:
+        """Start the objects tool for the box's own list, without a picker."""
+        self._fetch_tried[("objects", login)] = self.editor.text
+        entry = self.settings.objects
+        if entry is None:
+            self._fetch_note = "no objects tool is configured"
+            return
+        if self._objects_problem(entry) is not None:
+            self._fetch_note = "could not fetch the object list"
+            return
+        runner = self._runner_factory()
+        try:
+            runner.start(
+                build_objects_argv(entry, login), cwd=entry.resolved_path.parent
+            )
+        except (OSError, RuntimeError):
+            self._fetch_note = "could not fetch the object list"
+            return
+        self._objects_runner = runner
+        self._objects_login = login
+        self._fetch_running = "objects"
+        self._fetch_table = ""
+        self.app.create_background_task(self._drain_objects())
+
+    def _fetch_fields(self, login: str, table: str) -> None:
+        """Start the schema tool for the box's own list, without a picker."""
+        self._fetch_tried[("fields", login, table)] = self.editor.text
+        entry = self.settings.schema
+        if entry is None:
+            self._fetch_note = "no schema tool is configured"
+            return
+        if self._schema_problem(entry) is not None:
+            self._fetch_note = f"could not fetch the fields of {table}"
+            return
+        runner = self._runner_factory()
+        try:
+            runner.start(
+                build_schema_argv(entry, login, table), cwd=entry.resolved_path.parent
+            )
+        except (OSError, RuntimeError):
+            self._fetch_note = f"could not fetch the fields of {table}"
+            return
+        self._schema_runner = runner
+        self._schema_key = (login, table)
+        self._schema_table = table
+        self._fetch_running = "fields"
+        self._fetch_table = table
+        self.app.create_background_task(self._drain_schema())
+
+    def _fetch_hint(self) -> str:
+        """What the hint line says about a fetch, when there is anything."""
+        if self._fetch_running == "objects":
+            return "fetching the object list ..."
+        if self._fetch_running == "fields":
+            return f"fetching the fields of {self._fetch_table} ..."
+        return self._fetch_note
 
     def _on_search_changed(self, _buffer) -> None:
         self._output_view.apply_search(self.search_field.text)
@@ -2345,6 +2474,10 @@ class Tui:
         if not note:
             self._cache.put_fields(key[0], key[1], lines)
             self._cache.save()
+        if self._fetch_running == "fields":
+            self._fetch_running = ""
+            if note and self._fetch_tried.get(("fields", *key)) == self.editor.text:
+                self._fetch_note = f"could not fetch the fields of {key[1]}"
         if self._schema_key != key:
             # The picker has moved on to another table, so this result only
             # stays in the cache.
@@ -2830,6 +2963,10 @@ class Tui:
         if not note:
             self._cache.put_objects(key, lines)
             self._cache.save()
+        if self._fetch_running == "objects":
+            self._fetch_running = ""
+            if note and self._fetch_tried.get(("objects", key)) == self.editor.text:
+                self._fetch_note = "could not fetch the object list"
         if self._objects_login != key:
             # The picker has moved on to another login, so this result only
             # stays in the cache.
