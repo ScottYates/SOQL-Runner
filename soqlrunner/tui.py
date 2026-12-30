@@ -1483,9 +1483,9 @@ class Tui:
         """What the marks in the value mean."""
         return self._status_row(
             [
-                (SPACE, "   "),
-                ("class:hint", " space or tab   "),
-                (NON_ASCII, " é "),
+                (SPACE, " "),
+                ("class:hint", "   space or tab   "),
+                (NON_ASCII, "é"),
                 ("class:hint", " non-ASCII"),
             ]
         )

@@ -2851,6 +2851,18 @@ class CellDialogTest(TuiTestCase):
         self.assertIn(celltext.SPACE, styles)
         self.assertIn(celltext.NON_ASCII, styles)
 
+    async def test_the_legend_marks_one_space_and_the_letter_only(self):
+        tui = await self.table_tui([ENTER])
+
+        legend = tui._cell_legend_text()
+        marked = [
+            (style, text)
+            for style, text in legend
+            if style in (celltext.SPACE, celltext.NON_ASCII)
+        ]
+
+        self.assertEqual(marked, [(celltext.SPACE, " "), (celltext.NON_ASCII, "é")])
+
     async def test_enter_without_a_table_does_nothing(self):
         settings = make_settings(self.tmp)
         history = self.history_with(settings, "ABC-DEV-UAT", "SELECT Id")
